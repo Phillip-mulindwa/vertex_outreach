@@ -4,8 +4,9 @@
 import frappe
 
 from vertex_outreach.access import restrict_standard_workspaces
+from vertex_outreach.meetings import seed_options
 
-ROLES = ("Outreach User", "Outreach Manager")
+ROLES = ("Outreach User", "Outreach Manager", "Meeting Logger")
 DEFAULT_EXCLUDED_COUNTRIES = ("Uganda", "South Africa")
 WEEKLY_REPORT = "Weekly outreach summary"
 
@@ -21,6 +22,7 @@ def ensure_role():
 
 def after_install():
 	setup_outreach_settings()
+	seed_options()
 	setup_weekly_report()
 	# a fresh site marks patches as done without running them
 	restrict_standard_workspaces()
@@ -61,3 +63,8 @@ def setup_weekly_report():
 	)
 	doc.flags.ignore_mandatory = True  # email_to: the recipient is set by hand
 	doc.insert(ignore_permissions=True, set_name=WEEKLY_REPORT)
+
+
+def after_migrate():
+	restrict_standard_workspaces()
+	seed_options()

@@ -84,7 +84,7 @@ app_include_js = "vertex_outreach.bundle.js"
 
 before_install = "vertex_outreach.install.ensure_role"
 before_migrate = "vertex_outreach.install.ensure_role"
-after_migrate = "vertex_outreach.access.restrict_standard_workspaces"
+after_migrate = "vertex_outreach.install.after_migrate"
 after_app_install = "vertex_outreach.access.after_app_install"
 after_install = "vertex_outreach.install.after_install"
 
@@ -159,6 +159,8 @@ permission_query_conditions = {
 
 scheduler_events = {
 	"daily": ["vertex_outreach.contacts.release_stale_claims"],
+	# sends only at 08:00 Europe/London, whatever the system time zone
+	"hourly": ["vertex_outreach.meetings.send_follow_up_reminders"],
 }
 
 # scheduler_events = {

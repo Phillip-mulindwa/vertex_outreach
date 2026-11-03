@@ -7,7 +7,13 @@
   "release_claimed_after_days",
   "column_break_1",
   "excluded_countries_section",
-  "excluded_countries"
+  "excluded_countries",
+  "meetings_section",
+  "send_followup_reminders",
+  "time_slots",
+  "column_break_meetings",
+  "contacted_via_options",
+  "mailbox_options"
  ],
  "fields": [
   {
@@ -33,12 +39,48 @@
    "fieldtype": "Table",
    "label": "Excluded Countries",
    "options": "Outreach Excluded Country"
+  },
+  {
+   "description": "Options for the Time, Contacted via and From email fields of a Meeting Log.",
+   "fieldname": "meetings_section",
+   "fieldtype": "Section Break",
+   "label": "Meetings"
+  },
+  {
+   "default": "0",
+   "description": "Every day at 08:00 London time, email each Meeting Logger the meetings they logged that still need a follow-up. Needs an outgoing email account.",
+   "fieldname": "send_followup_reminders",
+   "fieldtype": "Check",
+   "label": "Send Follow-up Reminders"
+  },
+  {
+   "fieldname": "time_slots",
+   "fieldtype": "Table",
+   "label": "Time Slots",
+   "options": "Meeting Log Option"
+  },
+  {
+   "fieldname": "column_break_meetings",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "contacted_via_options",
+   "fieldtype": "Table",
+   "label": "Contacted Via Options",
+   "options": "Meeting Log Option"
+  },
+  {
+   "description": "Mailboxes for the From email field.",
+   "fieldname": "mailbox_options",
+   "fieldtype": "Table",
+   "label": "Mailbox Options",
+   "options": "Meeting Log Option"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-02 12:00:00.000000",
+ "modified": "2026-11-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Settings",

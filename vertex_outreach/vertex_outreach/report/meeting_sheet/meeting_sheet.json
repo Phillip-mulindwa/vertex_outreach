@@ -1,0 +1,35 @@
+{
+ "add_total_row": 0,
+ "add_translate_data": 0,
+ "columns": [],
+ "creation": "2026-11-03 10:26:31.315538",
+ "disabled": 0,
+ "docstatus": 0,
+ "doctype": "Report",
+ "filters": [],
+ "idx": 0,
+ "is_standard": "Yes",
+ "json": "{\"filters\": [], \"fields\": [[\"name\", \"Meeting Log\"], [\"meeting_date\", \"Meeting Log\"], [\"time_slot\", \"Meeting Log\"], [\"country\", \"Meeting Log\"], [\"company_name\", \"Meeting Log\"], [\"email\", \"Meeting Log\"], [\"contact_person\", \"Meeting Log\"], [\"contacted_via\", \"Meeting Log\"], [\"contact_details\", \"Meeting Log\"], [\"note\", \"Meeting Log\"], [\"status\", \"Meeting Log\"], [\"follow_up_date\", \"Meeting Log\"], [\"follow_up_sent\", \"Meeting Log\"], [\"answered\", \"Meeting Log\"], [\"outcome\", \"Meeting Log\"], [\"from_email\", \"Meeting Log\"], [\"meeting_round\", \"Meeting Log\"], [\"lead\", \"Meeting Log\"]], \"order_by\": \"`tabMeeting Log`.`meeting_date` desc\", \"add_totals_row\": 0, \"page_length\": 100, \"column_widths\": {}, \"group_by\": null}",
+ "letterhead": null,
+ "modified": "2026-11-03 10:26:31.315538",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Meeting Sheet",
+ "owner": "Administrator",
+ "prepared_report": 0,
+ "ref_doctype": "Meeting Log",
+ "report_name": "Meeting Sheet",
+ "report_type": "Report Builder",
+ "roles": [
+  {
+   "role": "Meeting Logger"
+  },
+  {
+   "role": "Outreach Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "timeout": 0
+}

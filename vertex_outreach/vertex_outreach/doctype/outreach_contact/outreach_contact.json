@@ -197,7 +197,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-02 12:00:00.000000",
+ "modified": "2026-11-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",
@@ -237,6 +237,10 @@
    "role": "Outreach Manager",
    "share": 1,
    "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Meeting Logger"
   }
  ],
  "row_format": "Dynamic",

@@ -121,11 +121,12 @@ class TestCheckerDesk(CheckerTestCase):
 		self.assertEqual([p.name for p in get_workspace_sidebar_items()["pages"]], ["Outreach"])
 		frappe.set_user(MANAGER)
 		self.assertEqual(
-			[p.name for p in get_workspace_sidebar_items()["pages"]], ["Outreach", "Outreach Admin"]
+			[p.name for p in get_workspace_sidebar_items()["pages"]],
+			["Outreach", "Outreach Admin", "Meetings"],
 		)
 		frappe.set_user("Administrator")
 		names = [p.name for p in get_workspace_sidebar_items()["pages"]]
-		self.assertTrue({"Users", "Build", "Outreach", "Outreach Admin"} <= set(names))
+		self.assertTrue({"Users", "Build", "Outreach", "Outreach Admin", "Meetings"} <= set(names))
 
 	def test_checker_lands_on_check_leads_after_login(self):
 		for user, home_page in ((CHECKER, access.CHECK_LEADS_ROUTE), (MANAGER, "/app")):

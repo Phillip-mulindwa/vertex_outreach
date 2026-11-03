@@ -16,6 +16,9 @@ frappe.ui.form.on("Outreach Contact", {
 				vertex_outreach.mark_contacted([frm.doc.name]).then(() => frm.reload_doc())
 			);
 		}
+		if (!frm.is_new() && frappe.model.can_create("Meeting Log")) {
+			frm.add_custom_button(__("Log Meeting"), () => vertex_outreach.log_meeting(frm.doc.name));
+		}
 	},
 	open_whatsapp(frm) {
 		window.open(`https://wa.me/${frm.doc.whatsapp.replace(/\D/g, "")}`, "_blank", "noopener");
