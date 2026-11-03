@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"mhdr000001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Meetings</b></span>\", \"col\": 12}}, {\"id\": \"mcard000000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Meetings This Week\", \"col\": 4}}, {\"id\": \"mcard000001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Follow-ups Overdue\", \"col\": 4}}, {\"id\": \"mcard000002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Awaiting Answer\", \"col\": 4}}, {\"id\": \"mshortsht0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Meeting Sheet\", \"col\": 4}}, {\"id\": \"mshort00000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"New Meeting Log\", \"col\": 4}}, {\"id\": \"mshort00001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Today\", \"col\": 4}}, {\"id\": \"mshort00002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Needs follow-up\", \"col\": 4}}, {\"id\": \"mshort00003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Awaiting answer\", \"col\": 4}}, {\"id\": \"mshort00004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"This week\", \"col\": 4}}, {\"id\": \"mshort00005\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Meeting Log Report\", \"col\": 4}}]",
+ "content": "[{\"id\": \"mhdr000001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Meetings</b></span>\", \"col\": 12}}, {\"id\": \"mcard00010\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Meetings Today\", \"col\": 6}}, {\"id\": \"mcard00011\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Follow-ups Pending\", \"col\": 6}}, {\"id\": \"mshort10000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Log Meeting\", \"col\": 3}}, {\"id\": \"mshort10001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Today\", \"col\": 3}}, {\"id\": \"mshort10002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Follow-up pending\", \"col\": 3}}, {\"id\": \"mshort10003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"All meetings\", \"col\": 3}}]",
  "creation": "2026-11-03 10:26:33.735492",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,22 +12,18 @@
  "is_hidden": 0,
  "label": "Meetings",
  "links": [],
- "modified": "2026-11-03 14:00:00.000000",
+ "modified": "2026-11-03 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meetings",
  "number_cards": [
   {
-   "label": "Meetings This Week",
-   "number_card_name": "Meetings This Week"
+   "label": "Meetings Today",
+   "number_card_name": "Meetings Today"
   },
   {
-   "label": "Follow-ups Overdue",
-   "number_card_name": "Follow-ups Overdue"
-  },
-  {
-   "label": "Awaiting Answer",
-   "number_card_name": "Awaiting Answer"
+   "label": "Follow-ups Pending",
+   "number_card_name": "Follow-ups Pending"
   }
  ],
  "owner": "Administrator",
@@ -49,16 +45,9 @@
   {
    "color": "Green",
    "doctype": "Workspace Shortcut",
-   "label": "Meeting Sheet",
-   "link_to": "meeting-sheet",
+   "label": "Log Meeting",
+   "link_to": "log-meeting",
    "type": "Page"
-  },
-  {
-   "color": "Green",
-   "doc_view": "New",
-   "label": "New Meeting Log",
-   "link_to": "Meeting Log",
-   "type": "DocType"
   },
   {
    "color": "Blue",
@@ -66,39 +55,25 @@
    "label": "Today",
    "link_to": "Meeting Log",
    "stats_filter": "{\"meeting_date\": frappe.datetime.get_today()}",
-   "type": "DocType"
+   "type": "DocType",
+   "doctype": "Workspace Shortcut"
   },
   {
    "color": "Orange",
    "doc_view": "List",
-   "label": "Needs follow-up",
+   "label": "Follow-up pending",
    "link_to": "Meeting Log",
-   "stats_filter": "{\"status\": \"Done\", \"follow_up_sent\": 0, \"follow_up_date\": [\"<=\", frappe.datetime.get_today()]}",
-   "type": "DocType"
-  },
-  {
-   "color": "Yellow",
-   "doc_view": "List",
-   "label": "Awaiting answer",
-   "link_to": "Meeting Log",
-   "stats_filter": "{\"follow_up_sent\": 1, \"answered\": \"Pending\"}",
-   "type": "DocType"
-  },
-  {
-   "color": "Cyan",
-   "doc_view": "List",
-   "label": "This week",
-   "link_to": "Meeting Log",
-   "stats_filter": "{\"meeting_date\": [\"Timespan\", \"this week\"]}",
-   "type": "DocType"
+   "stats_filter": "{\"follow_up\": \"Pending\"}",
+   "type": "DocType",
+   "doctype": "Workspace Shortcut"
   },
   {
    "color": "Grey",
-   "doc_view": "",
-   "label": "Meeting Log Report",
-   "link_to": "Meeting Log Report",
-   "report_ref_doctype": "Meeting Log",
-   "type": "Report"
+   "doc_view": "List",
+   "label": "All meetings",
+   "link_to": "Meeting Log",
+   "type": "DocType",
+   "doctype": "Workspace Shortcut"
   }
  ],
  "title": "Meetings"

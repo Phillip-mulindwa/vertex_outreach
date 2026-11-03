@@ -159,8 +159,6 @@ permission_query_conditions = {
 
 scheduler_events = {
 	"daily": ["vertex_outreach.contacts.release_stale_claims"],
-	# sends only at 08:00 Europe/London, whatever the system time zone
-	"hourly": ["vertex_outreach.meetings.send_follow_up_reminders"],
 }
 
 # scheduler_events = {

@@ -4,30 +4,43 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import escape_html, today
+from frappe.utils import escape_html
 
-from vertex_outreach.contacts import drop_inherited_countries
+from vertex_outreach.contacts import country_region, drop_inherited_countries
+from vertex_outreach.identifiers import normalize_phone
 from vertex_outreach.meetings import (
 	apply_to_lead,
-	clean_contact_details,
 	clean_email,
+	clean_number,
 	create_lead,
+	current_time_slot,
 	match_lead,
-	options,
+	time_slots,
 )
 
 
 class MeetingLog(Document):
 	def before_insert(self):
-		drop_inherited_countries(self)
+		# keep a country the number is from, even when it is the system default
+		region = normalize_phone(self.number).region if self.number else None
+		if not (region and country_region(self.country) == region):
+			drop_inherited_countries(self)
+
+	def before_validate(self):
+		if self.is_new() and not self.time_slot:
+			self.time_slot = current_time_slot()
 
 	def validate(self):
-		self._validate_options()
-		self.company_name = (self.company_name or "").strip() or None
+		self._validate_time_slot()
+		self.company = (self.company or "").strip() or None
+		self.contacted_by = (self.contacted_by or "").strip() or None
 		self.email = clean_email(self.email)
-		self.contact_details, whatsapp = clean_contact_details(self.contact_details, self.country)
-		if not self.email and not self.contact_details:
-			frappe.throw(_("Enter an email, the contact details, or both."), title=_("Missing contact"))
+		self.number, whatsapp = clean_number(self.number, self.country)
+		if not self.email and not self.number:
+			frappe.throw(_("Enter an email, a number, or both."), title=_("Missing contact"))
+		if not self.company:
+			# before any lead is found or created
+			frappe.throw(_("Enter the company."), frappe.MandatoryError, title=_("Missing company"))
 
 		# The lead is whichever has this email or WhatsApp number, never one picked by company name
 		lead = match_lead(self.email, whatsapp)
@@ -36,28 +49,24 @@ class MeetingLog(Document):
 				_(
 					"{0} is not a full phone number, so no lead can be found or added for it. "
 					"Add the country code (like +256) or pick the Country, or enter an email."
-				).format(escape_html(self.contact_details)),
+				).format(escape_html(self.number)),
 				title=_("No lead"),
 			)
 		self.flags.matched_lead = bool(lead)
 		self.lead = lead.name if lead else create_lead(self, whatsapp)
 
-		if not self.follow_up_sent:
-			self.follow_up_sent_on = None
-		elif not self.follow_up_sent_on:
-			self.follow_up_sent_on = today()
-
 	def on_update(self):
 		apply_to_lead(self)
 
-	def _validate_options(self):
-		"""Time, Contacted via and From email take the options listed in Outreach Settings."""
-		for field, allowed in options().items():
-			value = self.get(field)
-			if value and value not in allowed:
-				frappe.throw(
-					_("{0} is not an option for {1}. The options are set in Outreach Settings.").format(
-						escape_html(value), _(self.meta.get_label(field))
-					),
-					title=_("Not an option"),
-				)
+	def _validate_time_slot(self):
+		"""Time takes the slots listed in Outreach Settings; one removed since stays on old meetings."""
+		if not self.time_slot or self.time_slot in time_slots():
+			return
+		if not self.is_new() and self.time_slot == self.get_db_value("time_slot"):
+			return
+		frappe.throw(
+			_("{0} is not one of the time slots. They are set in Outreach Settings.").format(
+				escape_html(self.time_slot)
+			),
+			title=_("Not a time slot"),
+		)

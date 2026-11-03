@@ -6,36 +6,32 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "meeting_section",
+  "row_date",
   "meeting_date",
+  "column_break_date",
   "time_slot",
-  "column_break_meeting",
-  "lead",
-  "contact_section",
-  "country",
-  "company_name",
+  "row_contact",
   "email",
   "column_break_contact",
-  "contact_person",
-  "contact_details",
-  "contacted_via",
-  "meeting_round",
-  "outcome_section",
-  "note",
+  "number",
+  "row_company",
+  "company",
+  "column_break_company",
+  "country",
+  "row_contacted_by",
+  "contacted_by",
+  "column_break_contacted_by",
+  "row_result",
   "status",
-  "column_break_outcome",
-  "follow_up_date",
-  "follow_up_sent",
-  "follow_up_sent_on",
-  "answered",
+  "follow_up",
   "outcome",
-  "from_email"
+  "lead"
  ],
  "fields": [
   {
-   "fieldname": "meeting_section",
+   "fieldname": "row_date",
    "fieldtype": "Section Break",
-   "label": "Meeting"
+   "hide_border": 1
   },
   {
    "fieldname": "meeting_date",
@@ -47,31 +43,56 @@
    "in_standard_filter": 1
   },
   {
+   "fieldname": "column_break_date",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "time_slot",
    "fieldtype": "Select",
    "label": "Time",
    "reqd": 1,
    "in_list_view": 1,
-   "description": "Slots are set in Outreach Settings."
+   "description": "UK time. The slots are set in Outreach Settings."
   },
   {
-   "fieldname": "column_break_meeting",
+   "fieldname": "row_contact",
+   "fieldtype": "Section Break",
+   "hide_border": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "in_list_view": 1,
+   "description": "Enter an email, a number, or both."
+  },
+  {
+   "fieldname": "column_break_contact",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "lead",
-   "fieldtype": "Link",
-   "label": "Lead",
-   "options": "Outreach Contact",
-   "reqd": 1,
-   "read_only": 1,
-   "ignore_user_permissions": 1,
-   "description": "Found by the email or the contact details on save, or created when there is none."
+   "fieldname": "number",
+   "fieldtype": "Data",
+   "label": "Number",
+   "in_list_view": 1,
+   "description": "Phone or WhatsApp. Saved as +256772123456."
   },
   {
-   "fieldname": "contact_section",
+   "fieldname": "row_company",
    "fieldtype": "Section Break",
-   "label": "Contact"
+   "hide_border": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "label": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_company",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "country",
@@ -79,59 +100,28 @@
    "label": "Country",
    "options": "Country",
    "ignore_user_permissions": 1,
+   "in_list_view": 1,
    "in_standard_filter": 1
   },
   {
-   "fieldname": "company_name",
-   "fieldtype": "Data",
-   "label": "Company Name",
-   "in_list_view": 1,
-   "allow_in_quick_entry": 1
+   "fieldname": "row_contacted_by",
+   "fieldtype": "Section Break",
+   "hide_border": 1
   },
   {
-   "fieldname": "email",
+   "fieldname": "contacted_by",
    "fieldtype": "Data",
-   "label": "Email",
-   "allow_in_quick_entry": 1,
-   "description": "Enter an email, the contact details, or both."
+   "label": "Contacted by",
+   "in_list_view": 1
   },
   {
-   "fieldname": "column_break_contact",
+   "fieldname": "column_break_contacted_by",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "contact_person",
-   "fieldtype": "Data",
-   "label": "Contact Person"
-  },
-  {
-   "fieldname": "contact_details",
-   "fieldtype": "Data",
-   "label": "Contact Details (phone/WhatsApp)",
-   "allow_in_quick_entry": 1,
-   "description": "Saved as +256772123456 when it is a phone number."
-  },
-  {
-   "fieldname": "contacted_via",
-   "fieldtype": "Select",
-   "label": "Contacted via"
-  },
-  {
-   "fieldname": "meeting_round",
-   "fieldtype": "Select",
-   "label": "Meeting Round",
-   "options": "First\nSecond\nThird",
-   "default": "First"
-  },
-  {
-   "fieldname": "outcome_section",
+   "fieldname": "row_result",
    "fieldtype": "Section Break",
-   "label": "Outcome"
-  },
-  {
-   "fieldname": "note",
-   "fieldtype": "Small Text",
-   "label": "Note"
+   "hide_border": 1
   },
   {
    "fieldname": "status",
@@ -140,54 +130,40 @@
    "options": "Done\nNo-show\nRescheduled\nCancelled",
    "default": "Done",
    "in_list_view": 1,
-   "in_standard_filter": 1,
-   "allow_in_quick_entry": 1
+   "in_standard_filter": 1
   },
   {
-   "fieldname": "column_break_outcome",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "follow_up_date",
-   "fieldtype": "Date",
-   "label": "Follow Up"
-  },
-  {
-   "fieldname": "follow_up_sent",
-   "fieldtype": "Check",
-   "label": "Follow-up Sent",
-   "default": "0"
-  },
-  {
-   "fieldname": "follow_up_sent_on",
-   "fieldtype": "Date",
-   "label": "Follow-up Sent On",
-   "read_only": 1,
-   "no_copy": 1,
-   "depends_on": "eval:doc.follow_up_sent"
-  },
-  {
-   "fieldname": "answered",
+   "fieldname": "follow_up",
    "fieldtype": "Select",
-   "label": "Answered",
-   "options": "Pending\nYes\nNo",
-   "default": "Pending"
+   "label": "Follow-up",
+   "options": "Pending\nSent\nReplied\nNot needed",
+   "default": "Pending",
+   "in_list_view": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "outcome",
    "fieldtype": "Select",
-   "label": "Outcome (Status 2)",
-   "options": "\nInterested\nNot interested\nSigned\nUndecided"
+   "label": "Outcome",
+   "options": "Undecided\nInterested\nNot interested\nSigned",
+   "default": "Undecided",
+   "in_list_view": 1,
+   "in_standard_filter": 1
   },
   {
-   "fieldname": "from_email",
-   "fieldtype": "Select",
-   "label": "From email"
+   "fieldname": "lead",
+   "fieldtype": "Link",
+   "label": "Lead",
+   "options": "Outreach Contact",
+   "hidden": 1,
+   "read_only": 1,
+   "ignore_user_permissions": 1,
+   "search_index": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-03 12:00:00.000000",
+ "modified": "2026-11-03 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meeting Log",
@@ -231,11 +207,11 @@
  ],
  "quick_entry": 1,
  "row_format": "Dynamic",
- "search_fields": "company_name,email,contact_person",
+ "search_fields": "company,email,number",
  "show_title_field_in_link": 0,
  "sort_field": "meeting_date",
  "sort_order": "DESC",
  "states": [],
- "title_field": "company_name",
+ "title_field": "company",
  "track_changes": 1
 }

@@ -1,10 +1,25 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
+// New meetings are entered in the Log Meeting dialog; the form is for changing one.
 frappe.ui.form.on("Meeting Log", {
-	setup(frm) {
-		// Set on save from the email or contact details (found or created), so not asked for
-		frm.toggle_reqd("lead", false);
+	onload(frm) {
+		vertex_outreach.meeting_options().then((options) => {
+			const slots = ["", ...options.time_slots];
+			// a slot removed from the settings still shows on meetings that have it
+			if (frm.doc.time_slot && !slots.includes(frm.doc.time_slot)) {
+				slots.push(frm.doc.time_slot);
+			}
+			frm.set_df_property("time_slot", "options", slots.join("\n"));
+			if (frm.is_new()) {
+				if (!frm.doc.time_slot) {
+					frm.set_value("time_slot", options.default_time_slot);
+				}
+				if (!frm.doc.contacted_by) {
+					frm.set_value("contacted_by", frappe.session.user_fullname);
+				}
+			}
+		});
 	},
 	onload_post_render(frm) {
 		// As on the lead form: don't keep the system country Frappe fills into any "country" field
@@ -16,46 +31,4 @@ frappe.ui.form.on("Meeting Log", {
 			frm.set_value("country", "");
 		}
 	},
-	onload(frm) {
-		vertex_outreach.meeting_options().then((options) => {
-			vertex_outreach.set_meeting_options(frm, options);
-		});
-	},
-	email(frm) {
-		find_lead(frm);
-	},
-	contact_details(frm) {
-		find_lead(frm);
-	},
-	follow_up_sent(frm) {
-		frm.set_value(
-			"follow_up_sent_on",
-			frm.doc.follow_up_sent ? frappe.datetime.get_today() : ""
-		);
-	},
 });
-
-function find_lead(frm) {
-	const { email, contact_details, country } = frm.doc;
-	if (!email && !contact_details) {
-		return;
-	}
-	frappe
-		.xcall("vertex_outreach.meetings.find_lead", { email, contact_details, country })
-		.then((r) => {
-			if (r.error) {
-				frappe.show_alert({ message: r.error, indicator: "orange" }, 7);
-				return;
-			}
-			frm.set_value("lead", r.lead || "");
-			// keep what was typed; fill only what is still empty
-			for (const [field, value] of Object.entries(r.values || {})) {
-				if (value && !frm.doc[field]) {
-					frm.set_value(field, value);
-				}
-			}
-			if (r.lead) {
-				frappe.show_alert({ message: __("Lead {0} found", [r.lead]), indicator: "green" });
-			}
-		});
-}

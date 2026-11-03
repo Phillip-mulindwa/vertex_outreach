@@ -1,52 +1,123 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-const MEETING_VIEWS = [
-	["today", __("Today")],
-	["needs_follow_up", __("Needs follow-up")],
-	["awaiting_answer", __("Awaiting answer")],
-	["this_week", __("This week")],
+// Columns in this order; the first (Date) opens the meeting
+const MEETING_COLUMNS = [
+	"meeting_date",
+	"time_slot",
+	"company",
+	"country",
+	"email",
+	"number",
+	"contacted_by",
+	"status",
+	"follow_up",
+	"outcome",
 ];
+const MEETING_COLOURS = {
+	status: { Done: "green", "No-show": "red", Rescheduled: "orange", Cancelled: "gray" },
+	follow_up: { Pending: "orange", Sent: "blue", Replied: "green", "Not needed": "gray" },
+	outcome: { Interested: "blue", Signed: "green" },
+};
+const FOLLOW_UP_ACTIONS = {
+	Pending: __("Mark follow-up sent"),
+	Sent: __("Mark replied"),
+};
+
+function meeting_pill(fieldname) {
+	return (value) => {
+		if (!value) {
+			return "";
+		}
+		const colour = MEETING_COLOURS[fieldname][value] || "gray";
+		return `<span class="indicator-pill ${colour} ellipsis">${frappe.utils.escape_html(
+			__(value)
+		)}</span>`;
+	};
+}
 
 frappe.listview_settings["Meeting Log"] = {
-	add_fields: ["status"],
-	get_indicator(doc) {
-		const colours = {
-			Done: "green",
-			"No-show": "red",
-			Rescheduled: "orange",
-			Cancelled: "gray",
-		};
-		return [__(doc.status), colours[doc.status] || "gray", `status,=,${doc.status}`];
+	add_fields: MEETING_COLUMNS,
+	hide_name_column: true,
+	formatters: {
+		status: meeting_pill("status"),
+		follow_up: meeting_pill("follow_up"),
+		outcome: meeting_pill("outcome"),
+	},
+	button: {
+		show: (doc) => Boolean(FOLLOW_UP_ACTIONS[doc.follow_up]),
+		get_label: (doc) => FOLLOW_UP_ACTIONS[doc.follow_up],
+		get_description: (doc) => FOLLOW_UP_ACTIONS[doc.follow_up],
+		action(doc) {
+			frappe
+				.xcall("vertex_outreach.meetings.advance_follow_up", { name: doc.name }, "POST")
+				.then(() => cur_list.refresh());
+		},
 	},
 	onload(listview) {
+		// the time slots, for editing in the report view
 		vertex_outreach.meeting_options();
+		show_meeting_columns(listview);
+		sort_by_time_too(listview);
 
-		// the filters are defined on the server, with the workspace and number cards
-		frappe.xcall("vertex_outreach.meetings.list_filters").then((views) => {
-			for (const [key, label] of MEETING_VIEWS) {
-				listview.page.add_inner_button(
-					label,
-					() => {
-						const filters = Object.entries(views[key]).map(([field, value]) =>
-							Array.isArray(value)
-								? ["Meeting Log", field, value[0], value[1]]
-								: ["Meeting Log", field, "=", value]
-						);
-						listview.filter_area
-							.clear(false)
-							.then(() => listview.filter_area.set(filters));
-					},
-					__("Views")
+		// "+ Log Meeting" opens the dialog, in place of the standard new form
+		listview.set_primary_action = function () {
+			if (this.can_create && !frappe.boot.read_only) {
+				this.page.set_primary_action(
+					__("Log Meeting"),
+					() => vertex_outreach.log_meeting(),
+					"add"
 				);
+			} else {
+				this.page.clear_primary_action();
 			}
-		});
+		};
+		listview.settings.primary_action = () => vertex_outreach.log_meeting();
+		listview.set_primary_action();
+
+		const filter = (filters) =>
+			listview.filter_area.clear(false).then(() => listview.filter_area.set(filters));
+		listview.page.add_inner_button(__("Today"), () =>
+			filter([["Meeting Log", "meeting_date", "=", frappe.datetime.get_today()]])
+		);
+		listview.page.add_inner_button(__("Follow-up pending"), () =>
+			filter([["Meeting Log", "follow_up", "=", "Pending"]])
+		);
+		listview.page.add_inner_button(__("All"), () => listview.filter_area.clear());
 
 		if (frappe.user.has_role(vertex_outreach.MANAGER_ROLES)) {
 			listview.page.add_inner_button(__("Import"), () => import_dialog(listview));
 		}
 	},
 };
+
+// Frappe's list puts the title field first and keeps 4 to 10 columns by screen width: show the ten
+// meeting columns, in order, with the date as the link to the meeting
+function show_meeting_columns(listview) {
+	listview.setup_columns = function () {
+		const get_df = (fieldname) => frappe.meta.get_docfield("Meeting Log", fieldname);
+		const [first, ...rest] = MEETING_COLUMNS.map(get_df);
+		this.columns = [
+			{ type: "Subject", df: first },
+			{ type: "Tag" },
+			...rest.map((df) => ({ type: "Field", df })),
+		];
+	};
+	listview.setup_columns();
+	listview.render_header(true);
+}
+
+// Newest first by date, then by time within a day
+function sort_by_time_too(listview) {
+	const sort_selector = listview.sort_selector;
+	const get_sql_string = sort_selector.get_sql_string.bind(sort_selector);
+	sort_selector.get_sql_string = function () {
+		const order = get_sql_string();
+		return this.sort_by === "meeting_date"
+			? `${order}, \`tabMeeting Log\`.\`time_slot\` ${this.sort_order}`
+			: order;
+	};
+}
 
 function import_dialog(listview) {
 	const dialog = new frappe.ui.Dialog({
@@ -55,7 +126,7 @@ function import_dialog(listview) {
 			{
 				fieldtype: "HTML",
 				options: `<p class="text-muted">${__(
-					"An XLSX or CSV with the columns Date, Time, Country, Company Name, Email, Contact Person, Contacted via, Contact Details, Note, Status, Follow Up, Answered, Status, From email."
+					"An XLSX or CSV with the columns Date, Time, Country, Company Name, Email, Contact Details, Status, Follow Up, Answered and a second Status (the outcome). Other columns are ignored."
 				)}</p>`,
 			},
 			{

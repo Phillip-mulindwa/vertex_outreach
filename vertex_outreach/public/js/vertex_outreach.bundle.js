@@ -1,10 +1,9 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Desk-wide helpers shared by Check Leads, the Outreach Lead list and form, the Meeting Log and
-// Sheet, and the checker route guard. Built by `bench build` into a content-hashed file, so browsers
+// Desk-wide helpers shared by Check Leads, the Outreach Lead list and form, the Meeting Log, and
+// the checker route guard. Built by `bench build` into a content-hashed file, so browsers
 // never keep a stale copy.
 import "./check_leads";
 import "./checker_routes";
 import "./meetings";
-import "./meeting_sheet";

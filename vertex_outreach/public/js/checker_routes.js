@@ -7,7 +7,7 @@
 // vertex_outreach.access.trim_checker_boot.
 //
 // A Meeting Logger with no other outreach role (frappe.boot.outreach_home) lands on the Meeting
-// Sheet instead of a workspace when opening /app.
+// Log list instead of a workspace when opening /app.
 const route = frappe.router.route;
 
 frappe.router.route = function () {

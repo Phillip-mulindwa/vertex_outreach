@@ -19,10 +19,10 @@ FALLBACK_WORKSPACE = "Welcome Workspace"
 CHECK_LEADS_PAGE = "check-leads"
 CHECK_LEADS_ROUTE = f"/app/{CHECK_LEADS_PAGE}"
 MEETING_LOGGER = "Meeting Logger"
-# Roles that give a user more of the outreach desk than the Meeting Sheet
+# Roles that give a user more of the outreach desk than the Meeting Log
 OUTREACH_ROLES = (OUTREACH_USER, *ADMIN_ROLES)
-MEETING_SHEET_PAGE = "meeting-sheet"
-MEETING_SHEET_ROUTE = f"/app/{MEETING_SHEET_PAGE}"
+MEETING_LOG_PATH = "meeting-log"
+MEETING_LOG_ROUTE = f"/app/{MEETING_LOG_PATH}"
 # What the awesome bar ("Search or type a command") still offers a checker
 CHECKER_SEARCH = ("Outreach Contact",)
 CHECKER_PAGES = ("check-leads", "print")
@@ -52,7 +52,7 @@ def home_route(user: str | None = None) -> str | None:
 	if is_checker(user):
 		return CHECK_LEADS_ROUTE
 	if is_meeting_logger_only(user):
-		return MEETING_SHEET_ROUTE
+		return MEETING_LOG_ROUTE
 	return None
 
 
@@ -89,7 +89,7 @@ def after_app_install(app_name: str):
 
 
 def set_login_home_page():
-	"""before_request: land checkers on Check Leads and Meeting Loggers on the Meeting Sheet after
+	"""before_request: land checkers on Check Leads and Meeting Loggers on the Meeting Log after
 	logging in.
 
 	Frappe sets the login response's home_page after the on_login and on_session_creation hooks,
@@ -104,9 +104,9 @@ def trim_checker_boot(bootinfo):
 	"""boot_session: keep the awesome bar to the lead list and Check Leads.
 
 	Doesn't change any permission: it stops offering other lists, "New ..." items and pages.
-	Meeting Loggers only get the Meeting Sheet as the page /app opens."""
+	Meeting Loggers only get the Meeting Log list as the page /app opens."""
 	if is_meeting_logger_only():
-		bootinfo["outreach_home"] = MEETING_SHEET_PAGE  # read by checker_routes.js
+		bootinfo["outreach_home"] = MEETING_LOG_PATH  # read by checker_routes.js
 	if not is_checker():
 		return
 	user = bootinfo["user"]

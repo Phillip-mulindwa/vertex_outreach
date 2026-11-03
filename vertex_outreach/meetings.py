@@ -1,15 +1,15 @@
 # Copyright (c) 2026, Vertex International Recruitment and contributors
 # For license information, please see license.txt
 
-"""Meeting Log: the bosses' record of meetings held, kept after each meeting.
+"""Meeting Log: the bosses' record of meetings held, entered through the Log Meeting dialog.
 
-A meeting belongs to a lead, found by its email OR WhatsApp number with the same normalizer and
-find_leads as everything else (never by company name), and created when there is none. Saving a
-meeting only ever moves its lead forward. Also the follow-up views, the daily reminder and the
-importer for the old Daily Meeting Schedule spreadsheet.
+A meeting belongs to a lead, found by its email OR number with the same normalizer and find_leads
+as everything else (never by company name), and created when there is none. Saving a meeting only
+ever moves its lead forward. Also the importer for the old Daily Meeting Schedule spreadsheet.
 """
 
 import csv
+import html
 import io
 import os
 import re
@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, get_url_to_list, getdate, now, now_datetime, today
+from frappe.utils import escape_html, get_system_timezone, getdate, now, now_datetime, strip_html_tags
 
 from vertex_outreach.contacts import (
 	CLAIMED,
@@ -45,33 +45,40 @@ IN_DISCUSSION = "In Discussion"
 NOT_INTERESTED = "Not Interested"
 
 DONE = "Done"
-PENDING = "Pending"
 SIGNED_OUTCOME = "Signed"
 NOT_INTERESTED_OUTCOME = "Not interested"
 
-# Outreach Settings table -> Meeting Log Select field it lists the options of
-OPTION_TABLES = {
-	"time_slots": "time_slot",
-	"contacted_via_options": "contacted_via",
-	"mailbox_options": "from_email",
-}
-DEFAULT_OPTIONS = {
-	"time_slots": [
-		f"{h:02d}:{m:02d} - {h + (m + 30) // 60:02d}:{(m + 30) % 60:02d}"
-		for h in range(7, 16)
-		for m in (0, 30)
-	],
-	"contacted_via_options": ["marketing", "admin", "Free WhatsApp", "Other"],
-	"mailbox_options": ["marketing", "admin"],
-}
+PENDING, SENT, REPLIED = "Pending", "Sent", "Replied"
+# The list's row action: follow-up -> the next one
+NEXT_FOLLOW_UP = {PENDING: SENT, SENT: REPLIED}
+
+# The fields a meeting is entered with, in the order of the form, the dialog and the list
+MEETING_FIELDS = (
+	"meeting_date",
+	"time_slot",
+	"email",
+	"number",
+	"company",
+	"country",
+	"contacted_by",
+	"status",
+	"follow_up",
+	"outcome",
+)
+
+TIME_SLOTS = "time_slots"
+DEFAULT_TIME_SLOTS = [
+	f"{h:02d}:{m:02d} - {h + (m + 30) // 60:02d}:{(m + 30) % 60:02d}" for h in range(7, 16) for m in (0, 30)
+]
+# The slots are UK time
+SLOT_TIMEZONE = ZoneInfo("Europe/London")
+SLOT_RE = re.compile("^\\s*(\\d{1,2})[:.](\\d{2})\\s*[-\u2013\u2014]\\s*(\\d{1,2})[:.](\\d{2})\\s*$")
 
 # What Excel shows a long number as once it stops being text: 2.55715E+11
 SCIENTIFIC_RE = re.compile(r"^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$")
 # A country code and number with the + lost: 11 to 15 digits, not starting with 0
 INTERNATIONAL_RE = re.compile(r"^[1-9]\d{10,14}$")
-
-# Lead fields copied onto a meeting: meeting field -> lead field
-AUTOFILL_FROM_LEAD = {"country": "country", "company_name": "organization", "contact_details": "whatsapp"}
+SAVEPOINT = "meeting_log_insert"
 
 
 def only_for(roles: tuple[str, ...]):
@@ -81,38 +88,56 @@ def only_for(roles: tuple[str, ...]):
 		raise frappe.PermissionError
 
 
-# Options
-# -------
+# Time slots
+# ----------
 
 
 def seed_options():
-	"""Fill each empty option table in Outreach Settings with its defaults. Idempotent: a table
-	that has any row is left as the managers edited it."""
+	"""Fill an empty time slot table in Outreach Settings with the defaults. Idempotent: a table
+	with any row is left as the managers edited it."""
 	settings = frappe.get_single(SETTINGS)
-	changed = False
-	for table, values in DEFAULT_OPTIONS.items():
-		if not settings.get(table):
-			for value in values:
-				settings.append(table, {"value": value})
-			changed = True
-	if changed:
-		settings.flags.ignore_mandatory = True
-		settings.save(ignore_permissions=True)
+	if settings.get(TIME_SLOTS):
+		return
+	for value in DEFAULT_TIME_SLOTS:
+		settings.append(TIME_SLOTS, {"value": value})
+	settings.flags.ignore_mandatory = True
+	settings.save(ignore_permissions=True)
 
 
-def options() -> dict[str, list[str]]:
-	"""{Meeting Log fieldname: [options]} from Outreach Settings."""
+def time_slots() -> list[str]:
 	settings = frappe.get_cached_doc(SETTINGS)
-	return {
-		field: [row.value for row in settings.get(table) or [] if row.value]
-		for table, field in OPTION_TABLES.items()
-	}
+	return [row.value for row in settings.get(TIME_SLOTS) or [] if row.value]
+
+
+def current_time_slot(at: datetime | None = None, slots: list[str] | None = None) -> str | None:
+	"""The slot London's clock is in now (or at `at`): the first slot before the day's first, the
+	last after its last."""
+	slots = time_slots() if slots is None else slots
+	at = at or now_datetime()
+	if at.tzinfo is None:  # in the system time zone, as now_datetime() is
+		at = at.replace(tzinfo=ZoneInfo(get_system_timezone()))
+	london = at.astimezone(SLOT_TIMEZONE)
+	minute = london.hour * 60 + london.minute
+	spans = []
+	for slot in slots:
+		if m := SLOT_RE.match(slot):
+			h1, m1, h2, m2 = map(int, m.groups())
+			spans.append((h1 * 60 + m1, h2 * 60 + m2, slot))
+	if not spans:
+		return slots[0] if slots else None
+	spans.sort()
+	for start, end, slot in spans:
+		if start <= minute < end:
+			return slot
+	return spans[0][2] if minute < spans[0][0] else spans[-1][2]
 
 
 @frappe.whitelist()
-def get_options() -> dict[str, list[str]]:
+def get_options() -> dict:
+	"""The time slots, and the one a new meeting starts on."""
 	only_for(MEETING_ROLES)
-	return options()
+	slots = time_slots()
+	return {"time_slots": slots, "default_time_slot": current_time_slot(slots=slots)}
 
 
 # Identifiers
@@ -120,7 +145,7 @@ def get_options() -> dict[str, list[str]]:
 
 
 def clean_email(raw: str | None) -> str | None:
-	"""The one normalized address in `raw`: '"FIPTTC" <fipttc2006@gmail.com>' -> 'fipttc2006@gmail.com'.
+	"""The one normalized address in `raw`: '"FIPTTC" <FIPTTC2006@gmail.com>' -> 'fipttc2006@gmail.com'.
 
 	Throws when there is text but no valid address, or more than one."""
 	raw = (raw or "").strip()
@@ -149,11 +174,11 @@ def scientific_message(text) -> str:
 	).format(escape_html(str(text).strip()))
 
 
-def clean_contact_details(raw, country: str | None = None) -> tuple[str | None, str | None]:
-	"""(text to store, E.164 WhatsApp number or None) for what was typed as contact details.
+def clean_number(raw, country: str | None = None) -> tuple[str | None, str | None]:
+	"""(text to store, E.164 number or None) for a typed phone/WhatsApp number.
 
 	A phone number is stored as +256772123456, read in `country` when it has no country code.
-	Anything else (a number without a country code and no country, a handle) is kept as typed.
+	Anything else (a number without a country code and no country) is kept as typed.
 	Excel's scientific notation (2.55715E+11) is refused: its digits are already lost."""
 	if isinstance(raw, float) and raw.is_integer():
 		raw = int(raw)
@@ -184,53 +209,6 @@ def match_lead(email: str | None, whatsapp: str | None):
 	return email_lead or whatsapp_lead
 
 
-def last_contact_person(lead: str) -> str | None:
-	"""Who the last meeting with this lead was with: leads have no contact person of their own."""
-	return frappe.db.get_value(
-		MEETING_LOG,
-		{"lead": lead, "contact_person": ["is", "set"]},
-		"contact_person",
-		order_by="meeting_date desc, creation desc",
-	)
-
-
-def lead_values(lead) -> dict:
-	"""What a new meeting with `lead` starts with."""
-	values = {field: lead.get(lead_field) for field, lead_field in AUTOFILL_FROM_LEAD.items()}
-	values["contact_person"] = last_contact_person(lead.name)
-	values["lead"] = lead.name
-	values["email"] = lead.email
-	return values
-
-
-@frappe.whitelist()
-def find_lead(email: str | None = None, contact_details: str | None = None, country: str | None = None):
-	"""For the form and the Meeting Sheet, as an email or contact details are typed: {"lead",
-	"lead_status", "values"} of the matching lead, {"lead": None} without one, or {"error"} for input
-	that can't be read or matches two leads."""
-	only_for(MEETING_ROLES)
-	try:
-		email = clean_email(email)
-		stored, whatsapp = clean_contact_details(contact_details, country)
-		lead = match_lead(email, whatsapp)
-	except frappe.ValidationError as e:
-		frappe.clear_messages()
-		return {"error": str(e)}
-	cleaned = {"email": email, "contact_details": stored}
-	if not lead:
-		return {"lead": None, "cleaned": cleaned}
-	values = lead_values(lead)
-	values.pop("email")
-	return {"lead": lead.name, "lead_status": lead.status, "values": values, "cleaned": cleaned}
-
-
-@frappe.whitelist()
-def new_meeting_values(lead: str) -> dict:
-	"""Prefill for "Log Meeting" on a lead's form."""
-	only_for(MEETING_ROLES)
-	return lead_values(frappe.get_doc(CONTACT, lead))
-
-
 def create_lead(meeting, whatsapp: str | None) -> str:
 	"""A Contacted lead for a meeting with someone not in the system yet."""
 	region = normalize_phone(whatsapp).region if whatsapp else None
@@ -238,7 +216,7 @@ def create_lead(meeting, whatsapp: str | None) -> str:
 		{
 			"doctype": CONTACT,
 			"status": CONTACTED,
-			"organization": meeting.company_name,
+			"organization": meeting.company,
 			"email": meeting.email,
 			"whatsapp": whatsapp,
 			"whatsapp_country": country_name(region),
@@ -250,6 +228,115 @@ def create_lead(meeting, whatsapp: str | None) -> str:
 	)
 	lead.insert(ignore_permissions=True)
 	return lead.name
+
+
+# The dialog
+# ----------
+
+
+def error_text(e: Exception) -> str:
+	"""The message the user would have seen for `e`, as plain text."""
+	messages = [frappe.parse_json(m) if isinstance(m, str) else m for m in frappe.local.message_log]
+	message = messages[-1].get("message") if messages and isinstance(messages[-1], dict) else str(e)
+	return html.unescape(strip_html_tags(str(message).replace("<br>", " "))).strip() or _("Not saved")
+
+
+def last_meeting(lead: str):
+	return frappe.db.get_value(
+		MEETING_LOG,
+		{"lead": lead},
+		["meeting_date", "contacted_by", "outcome", "company", "country"],
+		as_dict=True,
+		order_by="meeting_date desc, time_slot desc, creation desc",
+	)
+
+
+def found_message(company: str | None, country: str | None, meeting) -> str:
+	"""'Found: GRO Consult (Togo). Last meeting 3 Nov by Ann, outcome Interested.'"""
+	found = _("Found: {0}").format(company or _("a lead without a company name"))
+	if country:
+		found += f" ({_(country)})"
+	if not meeting:
+		return f"{found}. {_('No meetings logged with them yet.')}"
+	day = getdate(meeting.meeting_date)
+	when = day.strftime("%-d %b") if day.year == getdate().year else day.strftime("%-d %b %Y")
+	last = _("Last meeting {0}").format(when)
+	if meeting.contacted_by:
+		last += " " + _("by {0}").format(meeting.contacted_by)
+	if meeting.outcome:
+		last += ", " + _("outcome {0}").format(_(meeting.outcome))
+	return f"{found}. {last}."
+
+
+@frappe.whitelist()
+def search(email: str | None = None, number: str | None = None, country: str | None = None) -> dict:
+	"""The dialog's Search buttons: the lead with exactly this email OR number, normalized.
+
+	{"found": True, "lead", "message", "values": {company, country, email, number}, "cleaned"},
+	{"found": False, "message", "cleaned"}, or {"error"} for input that can't be read or matches
+	two leads. Never matches on an empty value or the company name."""
+	only_for(MEETING_ROLES)
+	try:
+		email = clean_email(email)
+		stored, whatsapp = clean_number(number, country)
+		lead = match_lead(email, whatsapp) if (email or whatsapp) else None
+	except frappe.ValidationError as e:
+		error = error_text(e)
+		frappe.clear_messages()
+		return {"error": error}
+	cleaned = {"email": email, "number": stored}
+	if not lead:
+		return {
+			"found": False,
+			"cleaned": cleaned,
+			"message": _("Not found. This is a new company; type its name and country."),
+		}
+	meeting = last_meeting(lead.name)
+	company = lead.organization or (meeting and meeting.company)
+	country = lead.country or (meeting and meeting.country)
+	return {
+		"found": True,
+		"lead": lead.name,
+		"cleaned": cleaned,
+		"message": found_message(company, country, meeting),
+		"values": {"company": company, "country": country, "email": lead.email, "number": lead.whatsapp},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def log_meeting(values) -> dict:
+	"""The dialog's Save: insert a Meeting Log as the form would, so its validation and the lead
+	logic run. {"name"} or, without saving anything, {"error"} for the dialog to show inline."""
+	only_for(MEETING_ROLES)
+	values = frappe.parse_json(values)
+	doc = frappe.get_doc(
+		{"doctype": MEETING_LOG, **{f: values.get(f) for f in MEETING_FIELDS if f in values}}
+	)
+	frappe.clear_messages()
+	frappe.db.savepoint(SAVEPOINT)
+	try:
+		doc.insert()
+	except frappe.ValidationError as e:
+		# undo it all, including a lead it created
+		frappe.db.rollback(save_point=SAVEPOINT)
+		error = error_text(e)
+		frappe.clear_messages()
+		return {"error": error}
+	return {"name": doc.name, "lead": doc.lead}
+
+
+@frappe.whitelist(methods=["POST"])
+def advance_follow_up(name: str) -> dict:
+	"""The list's row button: Pending -> Sent, Sent -> Replied."""
+	only_for(MEETING_ROLES)
+	doc = frappe.get_doc(MEETING_LOG, name)
+	doc.check_permission("write")
+	following = NEXT_FOLLOW_UP.get(doc.follow_up)
+	if not following:
+		frappe.throw(_("The follow-up of {0} is {1}; there is no next step.").format(name, _(doc.follow_up)))
+	doc.follow_up = following
+	doc.save()
+	return {"name": doc.name, "follow_up": doc.follow_up}
 
 
 # Effects on the lead
@@ -301,7 +388,7 @@ def upsert_signed_partner(lead, meeting):
 	lead a Signed Partner (SignedPartner.on_update)."""
 	by_email, by_whatsapp = find_partner_records([lead.email], [lead.whatsapp])
 	existing = by_email.get(lead.email) or by_whatsapp.get(lead.whatsapp)
-	organization = meeting.company_name or lead.organization
+	organization = meeting.company or lead.organization
 	if existing:
 		partner = frappe.get_doc(SIGNED_PARTNER_DOCTYPE, existing.name)
 		if organization and partner.organization != organization:
@@ -320,129 +407,27 @@ def upsert_signed_partner(lead, meeting):
 	).insert(ignore_permissions=True)
 
 
-# Views
-# -----
-
-
-def needs_follow_up_filters(as_of=None) -> dict:
-	"""Done meetings whose follow-up isn't sent and is due (or has no date).
-
-	Frappe compares an empty date as 0001-01-01, so `<= today` also matches meetings without one."""
-	return {"status": DONE, "follow_up_sent": 0, "follow_up_date": ["<=", str(getdate(as_of or today()))]}
-
-
-AWAITING_ANSWER_FILTERS = {"follow_up_sent": 1, "answered": PENDING}
-
-
-def this_week_filters() -> dict:
-	return {"meeting_date": ["Timespan", "this week"]}
-
-
-@frappe.whitelist()
-def list_filters() -> dict:
-	"""The named views of the Meeting Log list, for its view buttons."""
-	only_for(MEETING_ROLES)
-	return {
-		"today": {"meeting_date": today()},
-		"needs_follow_up": needs_follow_up_filters(),
-		"awaiting_answer": AWAITING_ANSWER_FILTERS,
-		"this_week": this_week_filters(),
-	}
-
-
-# Daily reminder
-# --------------
-
-REMINDER_TIMEZONE = ZoneInfo("Europe/London")
-REMINDER_HOUR = 8
-
-
-def send_follow_up_reminders(force: bool = False) -> int:
-	"""Hourly; at 08:00 London time, email each Meeting Logger their meetings needing a follow-up.
-
-	Off unless Outreach Settings > Send Follow-up Reminders is ticked. Skipped without a word when
-	there is no outgoing email account. Returns the number of emails queued."""
-	if not frappe.db.get_single_value(SETTINGS, "send_followup_reminders"):
-		return 0
-	if not force and now_datetime().astimezone(REMINDER_TIMEZONE).hour != REMINDER_HOUR:
-		return 0
-	if not frappe.db.exists("Email Account", {"enable_outgoing": 1}):
-		return 0
-
-	sent = 0
-	for user in users_with_role(MEETING_LOGGER):
-		meetings = frappe.get_all(
-			MEETING_LOG,
-			filters={**needs_follow_up_filters(), "owner": user},
-			fields=["name", "meeting_date", "company_name", "contact_person", "follow_up_date"],
-			order_by="follow_up_date asc, meeting_date asc",
-		)
-		if not meetings:
-			continue
-		frappe.sendmail(
-			recipients=[user],
-			subject=_("{0} meeting follow-ups due").format(len(meetings)),
-			message=_reminder_message(meetings),
-			reference_doctype=MEETING_LOG,
-		)
-		sent += 1
-	return sent
-
-
-def users_with_role(role: str) -> list[str]:
-	users = frappe.get_all(
-		"Has Role", filters={"role": role, "parenttype": "User"}, pluck="parent", distinct=True
-	)
-	return frappe.get_all(
-		"User",
-		filters={"name": ["in", users or [""]], "enabled": 1, "user_type": "System User"},
-		pluck="name",
-	)
-
-
-def _reminder_message(meetings) -> str:
-	rows = "".join(
-		"<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
-			frappe.utils.get_link_to_form(MEETING_LOG, m.name, escape_html(m.company_name or m.name)),
-			escape_html(m.contact_person or ""),
-			frappe.format(m.meeting_date, "Date"),
-			frappe.format(m.follow_up_date, "Date") if m.follow_up_date else _("not set"),
-		)
-		for m in meetings
-	)
-	return (
-		f"<p>{_('These meetings still need a follow-up:')}</p>"
-		f"<table><tr><th>{_('Company')}</th><th>{_('Contact Person')}</th>"
-		f"<th>{_('Met on')}</th><th>{_('Follow up by')}</th></tr>{rows}</table>"
-		f'<p><a href="{get_url_to_list(MEETING_LOG)}">{_("Open the Meeting Log")}</a></p>'
-	)
-
-
 # Importer for the old spreadsheet
 # --------------------------------
 
-# Header cell (letters and digits only, lower case) -> field. The sheet has two "Status" columns:
-# the first is the meeting's status, the second its outcome.
+# Header cell (letters and digits only, lower case) -> what it holds. The sheet has two "Status"
+# columns: the first is the meeting's status, the second its outcome. Other columns are ignored.
 IMPORT_HEADERS = {
 	"date": "meeting_date",
 	"time": "time_slot",
 	"country": "country",
-	"companyname": "company_name",
-	"company": "company_name",
+	"companyname": "company",
+	"company": "company",
 	"email": "email",
-	"contactperson": "contact_person",
-	"contactedvia": "contacted_via",
-	"contactdetails": "contact_details",
-	"note": "note",
-	"notes": "note",
+	"contactdetails": "number",
+	"number": "number",
 	"followup": "follow_up",
 	"answered": "answered",
-	"fromemail": "from_email",
 	"outcome": "outcome",
 }
 DATE_FORMATS = ("%d-%b-%y", "%d-%b-%Y", "%d %b %Y", "%d %b %y", "%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d")
-YES = {"yes", "y", "true", "1", "sent", "done", "x", "✓", "✔"}
-NO = {"no", "n", "false", "0"}
+YES = {"yes", "y", "true", "1", "sent", "done", "replied", "x", "✓", "✔"}
+NO = {"no", "n", "false", "0", "pending"}
 STATUS_ALIASES = {
 	"done": "Done",
 	"held": "Done",
@@ -458,7 +443,6 @@ OUTCOME_ALIASES = {
 	"signed": "Signed",
 	"undecided": "Undecided",
 }
-ROUND_ALIASES = {"first": "First", "second": "Second", "third": "Third"}
 CREATED, MATCHED, SKIPPED, PROBLEM = "created", "matched", "skipped", "problem"
 IMPORT_SAVEPOINT = "meeting_log_import_row"
 
@@ -495,21 +479,11 @@ def parse_date(value) -> date | None:
 def parse_time_slot(value) -> str:
 	"""'7:00-7:30', '07:00 - 07:30' with an en or em dash -> '07:00 - 07:30'."""
 	text = _text(value)
-	parts = re.split("\\s*[-\u2013\u2014]\\s*", text)
-	if len(parts) != 2:
+	m = SLOT_RE.match(text)
+	if not m:
 		return text
-	out = []
-	for part in parts:
-		m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", part.strip())
-		if not m:
-			return text
-		out.append(f"{int(m.group(1)):02d}:{m.group(2)}")
-	return " - ".join(out)
-
-
-def _option(text: str, allowed: list[str]) -> str | None:
-	"""The option in `allowed` that `text` names, ignoring case."""
-	return next((option for option in allowed if option.lower() == text.lower()), None)
+	h1, m1, h2, m2 = m.groups()
+	return f"{int(h1):02d}:{m1} - {int(h2):02d}:{m2}"
 
 
 def _yes_no(value) -> bool | None:
@@ -531,13 +505,22 @@ def find_header(rows: list[tuple]) -> tuple[int, dict[str, int]] | None:
 				field = "outcome" if "status" in columns else "status"
 			if field and field not in columns:
 				columns[field] = col
-		if "meeting_date" in columns and ("company_name" in columns or "email" in columns):
+		if "meeting_date" in columns and ("company" in columns or "email" in columns):
 			return i, columns
 	return None
 
 
-def parse_row(row: tuple, columns: dict[str, int], opts: dict[str, list[str]]) -> dict | None:
-	"""Meeting Log values for one sheet row, or None for a row with no company, email or contact.
+def follow_up_from(follow_up, answered) -> str:
+	"""Replied if they answered, Sent if a follow-up was noted, else Pending."""
+	if _yes_no(answered):
+		return REPLIED
+	if _text(follow_up) and _yes_no(follow_up) is not False:  # a date, "Yes", "sent 3 Nov"
+		return SENT
+	return PENDING
+
+
+def parse_row(row: tuple, columns: dict[str, int], slots: list[str]) -> dict | None:
+	"""Meeting Log values for one sheet row, or None for a row with no company, email or number.
 
 	Raises ValueError for a row that can't be imported."""
 
@@ -545,36 +528,28 @@ def parse_row(row: tuple, columns: dict[str, int], opts: dict[str, list[str]]) -
 		col = columns.get(field)
 		return row[col] if col is not None and col < len(row) else None
 
-	company, email_text, contact = (_text(cell(f)) for f in ("company_name", "email", "contact_details"))
-	if not (company or email_text or contact):
+	company, email_text, number = (_text(cell(f)) for f in ("company", "email", "number"))
+	if not (company or email_text or number):
 		return None
-
-	values = {"company_name": company or None, "contact_person": _text(cell("contact_person")) or None}
-	notes = [_text(cell("note"))]
+	if not company:
+		raise ValueError(_("No company name"))
+	values = {"company": company}
 
 	meeting_date = parse_date(cell("meeting_date"))
 	if not meeting_date:
 		raise ValueError(_("No date"))
 	values["meeting_date"] = meeting_date
 
-	if slot := parse_time_slot(cell("time_slot")):
-		if slot not in opts["time_slot"]:
-			raise ValueError(_("Time {0} is not one of the time slots in Outreach Settings").format(slot))
-		values["time_slot"] = slot
-	else:
+	slot = parse_time_slot(cell("time_slot"))
+	if not slot:
 		raise ValueError(_("No time"))
+	if slot not in slots:
+		raise ValueError(_("Time {0} is not one of the time slots in Outreach Settings").format(slot))
+	values["time_slot"] = slot
 
-	# "Second" in the Country column is the meeting round; "Myanmar time" is a note
-	country_text = _text(cell("country"))
-	if country_text:
-		words = _key(country_text)
-		round_ = next((r for k, r in ROUND_ALIASES.items() if k in words), None)
-		if round_:
-			values["meeting_round"] = round_
-		elif country_region(country_text):
-			values["country"] = country_name(country_region(country_text))
-		else:
-			notes.insert(0, country_text)
+	# "Second" or "Myanmar time" in the Country column is not a country: left empty
+	if region := country_region(_text(cell("country"))):
+		values["country"] = country_name(region)
 
 	if email_text:
 		try:
@@ -582,46 +557,19 @@ def parse_row(row: tuple, columns: dict[str, int], opts: dict[str, list[str]]) -
 		except frappe.ValidationError:
 			frappe.clear_messages()
 			raise ValueError(_("{0} is not a valid email address").format(email_text)) from None
-	if contact:
-		if is_scientific(contact):
-			raise ValueError(scientific_message(contact))
-		values["contact_details"] = contact
-
-	# an option not in Outreach Settings is kept in the note rather than lost
-	for field in ("contacted_via", "from_email"):
-		text = _text(cell(field))
-		if text:
-			choice = _option(text, opts[field])
-			if choice:
-				values[field] = choice
-			else:
-				notes.append(f"{field.replace('_', ' ').title()}: {text}")
+	if number:
+		if is_scientific(number):
+			raise ValueError(strip_html_tags(scientific_message(number)))
+		values["number"] = number
 
 	if status := _text(cell("status")):
 		values["status"] = STATUS_ALIASES.get(_key(status))
 		if not values["status"]:
 			raise ValueError(_("Unknown status {0}").format(status))
-	if outcome := _text(cell("outcome")):
-		values["outcome"] = OUTCOME_ALIASES.get(_key(outcome))
-		if not values["outcome"]:
-			notes.append(_("Outcome: {0}").format(outcome))
+	if outcome := OUTCOME_ALIASES.get(_key(cell("outcome"))):
+		values["outcome"] = outcome
 
-	follow_up = cell("follow_up")
-	if isinstance(follow_up, date | datetime):
-		values["follow_up_date"] = parse_date(follow_up)
-	elif (sent := _yes_no(follow_up)) is not None:
-		values["follow_up_sent"] = int(sent)
-	elif text := _text(follow_up):
-		try:
-			values["follow_up_date"] = parse_date(text)
-		except ValueError:
-			notes.append(_("Follow up: {0}").format(text))
-
-	answered = _yes_no(cell("answered"))
-	if answered is not None:
-		values["answered"] = "Yes" if answered else "No"
-
-	values["note"] = "\n".join(n for n in notes if n) or None
+	values["follow_up"] = follow_up_from(cell("follow_up"), cell("answered"))
 	return values
 
 
@@ -631,12 +579,12 @@ def import_rows(rows: list[tuple]) -> dict:
 	if not header:
 		frappe.throw(_("No header row with Date and Company Name or Email columns was found."))
 	header_row, columns = header
-	opts = options()
+	slots = time_slots()
 	result = {CREATED: 0, MATCHED: 0, SKIPPED: 0, PROBLEM: 0, "problems": []}
 	for number, row in enumerate(rows[header_row + 1 :], start=header_row + 2):
 		frappe.db.savepoint(IMPORT_SAVEPOINT)
 		try:
-			values = parse_row(row, columns, opts)
+			values = parse_row(row, columns, slots)
 			if values is None:
 				result[SKIPPED] += 1
 				continue
