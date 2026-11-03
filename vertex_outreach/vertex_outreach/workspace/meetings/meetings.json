@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"mhdr000001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Meetings</b></span>\", \"col\": 12}}, {\"id\": \"mcard000000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Meetings This Week\", \"col\": 4}}, {\"id\": \"mcard000001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Follow-ups Overdue\", \"col\": 4}}, {\"id\": \"mcard000002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Awaiting Answer\", \"col\": 4}}, {\"id\": \"mshort00000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"New Meeting Log\", \"col\": 4}}, {\"id\": \"mshort00001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Today\", \"col\": 4}}, {\"id\": \"mshort00002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Needs follow-up\", \"col\": 4}}, {\"id\": \"mshort00003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Awaiting answer\", \"col\": 4}}, {\"id\": \"mshort00004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"This week\", \"col\": 4}}, {\"id\": \"mshort00005\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Meeting Sheet\", \"col\": 4}}]",
+ "content": "[{\"id\": \"mhdr000001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Meetings</b></span>\", \"col\": 12}}, {\"id\": \"mcard000000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Meetings This Week\", \"col\": 4}}, {\"id\": \"mcard000001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Follow-ups Overdue\", \"col\": 4}}, {\"id\": \"mcard000002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Awaiting Answer\", \"col\": 4}}, {\"id\": \"mshortsht0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Meeting Sheet\", \"col\": 4}}, {\"id\": \"mshort00000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"New Meeting Log\", \"col\": 4}}, {\"id\": \"mshort00001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Today\", \"col\": 4}}, {\"id\": \"mshort00002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Needs follow-up\", \"col\": 4}}, {\"id\": \"mshort00003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Awaiting answer\", \"col\": 4}}, {\"id\": \"mshort00004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"This week\", \"col\": 4}}, {\"id\": \"mshort00005\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Meeting Log Report\", \"col\": 4}}]",
  "creation": "2026-11-03 10:26:33.735492",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,7 +12,7 @@
  "is_hidden": 0,
  "label": "Meetings",
  "links": [],
- "modified": "2026-11-03 10:26:33.735492",
+ "modified": "2026-11-03 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meetings",
@@ -46,6 +46,13 @@
  ],
  "sequence_id": 52.0,
  "shortcuts": [
+  {
+   "color": "Green",
+   "doctype": "Workspace Shortcut",
+   "label": "Meeting Sheet",
+   "link_to": "meeting-sheet",
+   "type": "Page"
+  },
   {
    "color": "Green",
    "doc_view": "New",
@@ -88,8 +95,8 @@
   {
    "color": "Grey",
    "doc_view": "",
-   "label": "Meeting Sheet",
-   "link_to": "Meeting Sheet",
+   "label": "Meeting Log Report",
+   "link_to": "Meeting Log Report",
    "report_ref_doctype": "Meeting Log",
    "type": "Report"
   }

@@ -37,6 +37,7 @@ from vertex_outreach.identifiers import extract_tables, normalize_phone, scan_em
 
 MEETING_LOG = "Meeting Log"
 MEETING_LOGGER = "Meeting Logger"
+MEETING_ROLES = (MEETING_LOGGER, "Outreach Manager", "System Manager")
 IMPORT_ROLES = ("Outreach Manager", "System Manager")
 LEAD_SOURCE = "Meeting Log"
 
@@ -73,6 +74,13 @@ INTERNATIONAL_RE = re.compile(r"^[1-9]\d{10,14}$")
 AUTOFILL_FROM_LEAD = {"country": "country", "company_name": "organization", "contact_details": "whatsapp"}
 
 
+def only_for(roles: tuple[str, ...]):
+	"""PermissionError (HTTP 403) unless the user has one of `roles`. Not frappe.only_for, which lets
+	everyone through in tests."""
+	if frappe.session.user != "Administrator" and set(roles).isdisjoint(frappe.get_roles()):
+		raise frappe.PermissionError
+
+
 # Options
 # -------
 
@@ -103,7 +111,7 @@ def options() -> dict[str, list[str]]:
 
 @frappe.whitelist()
 def get_options() -> dict[str, list[str]]:
-	frappe.has_permission(MEETING_LOG, "read", throw=True)
+	only_for(MEETING_ROLES)
 	return options()
 
 
@@ -197,9 +205,10 @@ def lead_values(lead) -> dict:
 
 @frappe.whitelist()
 def find_lead(email: str | None = None, contact_details: str | None = None, country: str | None = None):
-	"""For the form, as an email or contact details are typed: {"lead", "values"} of the matching
-	lead, {"lead": None} without one, or {"error"} for input that can't be read or matches two leads."""
-	frappe.has_permission(MEETING_LOG, "create", throw=True)
+	"""For the form and the Meeting Sheet, as an email or contact details are typed: {"lead",
+	"lead_status", "values"} of the matching lead, {"lead": None} without one, or {"error"} for input
+	that can't be read or matches two leads."""
+	only_for(MEETING_ROLES)
 	try:
 		email = clean_email(email)
 		stored, whatsapp = clean_contact_details(contact_details, country)
@@ -212,13 +221,13 @@ def find_lead(email: str | None = None, contact_details: str | None = None, coun
 		return {"lead": None, "cleaned": cleaned}
 	values = lead_values(lead)
 	values.pop("email")
-	return {"lead": lead.name, "values": values, "cleaned": cleaned}
+	return {"lead": lead.name, "lead_status": lead.status, "values": values, "cleaned": cleaned}
 
 
 @frappe.whitelist()
 def new_meeting_values(lead: str) -> dict:
 	"""Prefill for "Log Meeting" on a lead's form."""
-	frappe.has_permission(MEETING_LOG, "create", throw=True)
+	only_for(MEETING_ROLES)
 	return lead_values(frappe.get_doc(CONTACT, lead))
 
 
@@ -332,7 +341,7 @@ def this_week_filters() -> dict:
 @frappe.whitelist()
 def list_filters() -> dict:
 	"""The named views of the Meeting Log list, for its view buttons."""
-	frappe.has_permission(MEETING_LOG, "read", throw=True)
+	only_for(MEETING_ROLES)
 	return {
 		"today": {"meeting_date": today()},
 		"needs_follow_up": needs_follow_up_filters(),
@@ -689,8 +698,6 @@ def import_log(path: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 def import_meeting_log(file_url: str) -> dict:
 	"""The list's Import button: managers only."""
-	# not frappe.only_for, which lets everyone through in tests
-	if frappe.session.user != "Administrator" and set(IMPORT_ROLES).isdisjoint(frappe.get_roles()):
-		raise frappe.PermissionError
+	only_for(IMPORT_ROLES)
 	file_doc = frappe.get_doc("File", {"file_url": file_url})
 	return import_file(file_doc.file_name or file_url, file_doc.get_content())

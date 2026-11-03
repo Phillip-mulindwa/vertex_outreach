@@ -18,6 +18,11 @@ OWN_MODULE = "Vertex Outreach"
 FALLBACK_WORKSPACE = "Welcome Workspace"
 CHECK_LEADS_PAGE = "check-leads"
 CHECK_LEADS_ROUTE = f"/app/{CHECK_LEADS_PAGE}"
+MEETING_LOGGER = "Meeting Logger"
+# Roles that give a user more of the outreach desk than the Meeting Sheet
+OUTREACH_ROLES = (OUTREACH_USER, *ADMIN_ROLES)
+MEETING_SHEET_PAGE = "meeting-sheet"
+MEETING_SHEET_ROUTE = f"/app/{MEETING_SHEET_PAGE}"
 # What the awesome bar ("Search or type a command") still offers a checker
 CHECKER_SEARCH = ("Outreach Contact",)
 CHECKER_PAGES = ("check-leads", "print")
@@ -30,6 +35,25 @@ def is_checker(user: str | None = None) -> bool:
 		return False
 	roles = frappe.get_roles(user)
 	return OUTREACH_USER in roles and not any(role in roles for role in ADMIN_ROLES)
+
+
+def is_meeting_logger_only(user: str | None = None) -> bool:
+	"""Meeting Logger without Outreach User, Outreach Manager or System Manager: a boss who only
+	logs meetings. Administrator never is."""
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return False
+	roles = frappe.get_roles(user)
+	return MEETING_LOGGER in roles and not any(role in roles for role in OUTREACH_ROLES)
+
+
+def home_route(user: str | None = None) -> str | None:
+	"""Where this user lands after logging in, when it isn't the desk's default."""
+	if is_checker(user):
+		return CHECK_LEADS_ROUTE
+	if is_meeting_logger_only(user):
+		return MEETING_SHEET_ROUTE
+	return None
 
 
 def restrict_standard_workspaces() -> list[str]:
@@ -64,21 +88,25 @@ def after_app_install(app_name: str):
 	restrict_standard_workspaces()
 
 
-def send_checkers_to_check_leads():
-	"""before_request: land checkers on Check Leads after logging in.
+def set_login_home_page():
+	"""before_request: land checkers on Check Leads and Meeting Loggers on the Meeting Sheet after
+	logging in.
 
 	Frappe sets the login response's home_page after the on_login and on_session_creation hooks,
 	but before before_request hooks."""
 	if frappe.request.path != "/api/method/login" and frappe.form_dict.get("cmd") != "login":
 		return
-	if frappe.local.response.get("message") == "Logged In" and is_checker():
-		frappe.local.response["home_page"] = CHECK_LEADS_ROUTE
+	if frappe.local.response.get("message") == "Logged In" and (home := home_route()):
+		frappe.local.response["home_page"] = home
 
 
 def trim_checker_boot(bootinfo):
 	"""boot_session: keep the awesome bar to the lead list and Check Leads.
 
-	Doesn't change any permission: it stops offering other lists, "New ..." items and pages."""
+	Doesn't change any permission: it stops offering other lists, "New ..." items and pages.
+	Meeting Loggers only get the Meeting Sheet as the page /app opens."""
+	if is_meeting_logger_only():
+		bootinfo["outreach_home"] = MEETING_SHEET_PAGE  # read by checker_routes.js
 	if not is_checker():
 		return
 	user = bootinfo["user"]

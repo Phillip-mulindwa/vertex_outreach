@@ -211,7 +211,7 @@ scheduler_events = {
 
 # Request Events
 # ----------------
-before_request = ["vertex_outreach.access.send_checkers_to_check_leads"]
+before_request = ["vertex_outreach.access.set_login_home_page"]
 # after_request = ["vertex_outreach.utils.after_request"]
 
 # Job Events

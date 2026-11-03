@@ -13,3 +13,4 @@ vertex_outreach.patches.v1_2.backfill_whatsapp_country
 vertex_outreach.patches.v1_2.clear_default_lead_country
 vertex_outreach.patches.v1_3.restrict_standard_workspaces
 vertex_outreach.patches.v1_4.normalize_lead_identifiers
+vertex_outreach.patches.v1_5.drop_meeting_sheet_report

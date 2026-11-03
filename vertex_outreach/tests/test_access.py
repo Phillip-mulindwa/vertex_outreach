@@ -135,7 +135,7 @@ class TestCheckerDesk(CheckerTestCase):
 				patch.object(frappe, "request", SimpleNamespace(path="/api/method/login")),
 				patch.object(frappe.local, "response", frappe._dict(message="Logged In", home_page="/app")),
 			):
-				access.send_checkers_to_check_leads()
+				access.set_login_home_page()
 				self.assertEqual(frappe.local.response["home_page"], home_page)
 
 	def test_checker_boot_offers_only_leads_and_check_leads(self):
@@ -216,7 +216,7 @@ class TestCheckerRoutes(CheckerTestCase):
 			patch.object(frappe, "request", SimpleNamespace(path="/api/method/login")),
 			patch.object(frappe.local, "response", frappe._dict(message="Logged In", home_page="/app")),
 		):
-			access.send_checkers_to_check_leads()
+			access.set_login_home_page()
 			self.assertEqual(frappe.local.response["home_page"], access.CHECK_LEADS_ROUTE)
 		self.assertEqual(desk_opens(bootinfo, access.CHECK_LEADS_ROUTE), access.CHECK_LEADS_ROUTE)
 

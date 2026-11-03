@@ -232,6 +232,8 @@ class TestViews(MeetingTestCase):
 		self.meeting(email="answered@v-ml.example", follow_up_sent=1, answered="Yes")
 
 		def names(filters):
+			# only this test's meetings: the site may hold real ones
+			filters = {**filters, "email": ["like", "%@v-ml.example"]}
 			return set(frappe.get_list(MEETING_LOG, filters=filters, pluck="name"))
 
 		self.assertEqual(names(needs_follow_up_filters()), {due.name, undated.name})
