@@ -19,7 +19,7 @@ frappe.pages["check-leads"].on_page_load = function (wrapper) {
 
 	const many = new frappe.ui.FieldGroup({ body: $many, fields: vertex_outreach.check_fields() });
 	many.make();
-	many.fields_dict.text.$input.css("height", "220px");
+	vertex_outreach.size_check_boxes(many.fields_dict);
 	const run_many = (claim) =>
 		vertex_outreach.check_leads(many.get_values(), claim, many.fields_dict.results.$wrapper);
 

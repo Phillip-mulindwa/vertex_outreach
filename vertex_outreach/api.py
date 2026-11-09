@@ -7,6 +7,7 @@ from frappe.utils import cint, now
 
 from vertex_outreach import contacts
 from vertex_outreach.contacts import (
+	CONFLICT,
 	CONTACT,
 	FRESH,
 	claim_fresh,
@@ -17,38 +18,64 @@ from vertex_outreach.contacts import (
 from vertex_outreach.identifiers import (
 	NEEDS_COUNTRY_CODE,
 	LeadInput,
+	group_duplicates,
 	normalize_email,
 	normalize_phone,
+	parse_email_box,
 	parse_text,
+	parse_whatsapp_box,
 )
 
 ROLES = ("Outreach User", "Outreach Manager", "System Manager")
 MANUAL_SOURCE = "Manual check"
 MAX_ITEMS_PER_CHECK = 5000
+MAX_COMPANY_LINES = 100
 TEMPLATE_COLUMNS = ["Company", "Email", "WhatsApp", "Country"]
 
 
 @frappe.whitelist(methods=["POST"])
-def check_leads(text: str, claim: int = 0, default_country: str | None = None):
+def check_leads(
+	text: str | None = None,
+	claim: int = 0,
+	default_country: str | None = None,
+	emails: str | None = None,
+	whatsapps: str | None = None,
+	companies: str | None = None,
+):
 	"""Check pasted emails and WhatsApp numbers against existing leads; optionally claim the fresh ones.
 
-	`default_country` (a Country) is used for numbers without a country code, only when picked for
-	this check. Returns {"results": [{input, type, verdict, matched_on, proof, ...details}],
-	"summary": {verdict: count}, "claimed": [names of leads created by this call]}.
+	The desk sends three boxes: `emails` (only emails are read from it), `whatsapps` (only
+	numbers) and `companies` (company names, searched for information only). `text`, one box
+	holding both kinds, is still accepted for existing API users. `default_country` (a Country)
+	is used for numbers without a country code, only when picked for this check.
+
+	Entries that normalize to the same value are checked (and claimed) once, with every variant
+	as typed. Returns {"results": [{input, type, verdict, proof, count, variants, ...}],
+	"summary": {verdict: count}, "duplicates", "claimed": [new lead names], "companies": [...]}.
 	"""
 	claim = cint(claim)
 	# Checkers may claim without create on Outreach Lead and see who has any lead, so the role
 	# is the gate and the lookups and inserts don't apply doctype permissions
 	frappe.only_for(ROLES)
+	region = _country_region(default_country)
 
-	items = parse_text(text or "", _country_region(default_country))
-	if len(items) > MAX_ITEMS_PER_CHECK:
+	if emails is None and whatsapps is None and companies is None:
+		groups = [(item, [item.input]) for item in parse_text(text or "", region)]
+	else:
+		groups = group_duplicates(parse_email_box(emails or "")) + group_duplicates(
+			parse_whatsapp_box(whatsapps or "", region)
+		)
+	company_lines = _company_lines(companies)
+	if not groups and not company_lines:
+		frappe.throw(_("Paste some emails or WhatsApp numbers first."))
+	if len(groups) > MAX_ITEMS_PER_CHECK:
 		frappe.throw(
 			_("Too many leads ({0}). Check at most {1} at a time, or use an Email Upload.").format(
-				len(items), MAX_ITEMS_PER_CHECK
+				len(groups), MAX_ITEMS_PER_CHECK
 			)
 		)
 
+	items = [item for item, _variants in groups]
 	infos = classify_rows(items)
 	claimed = claim_fresh(items, infos, user=frappe.session.user, source=MANUAL_SOURCE) if claim else []
 
@@ -60,14 +87,68 @@ def check_leads(text: str, claim: int = 0, default_country: str | None = None):
 			"whatsapp": item.whatsapp,
 			**info,
 			"organization": info.get("organization") or item.organization,
+			"count": len(variants),
+			"variants": list(dict.fromkeys(variants)),
 		}
-		for item, info in zip(items, infos, strict=True)
+		for (item, variants), info in zip(groups, infos, strict=True)
 	]
+	_add_same_lead_notes(results)
 	summary = {}
 	for row in results:
 		summary[row["verdict"]] = summary.get(row["verdict"], 0) + 1
 
-	return {"results": results, "summary": summary, "claimed": claimed}
+	return {
+		"results": results,
+		"summary": summary,
+		"duplicates": sum(row["count"] - 1 for row in results),
+		"claimed": claimed,
+		"companies": [contacts.search_companies(line) for line in company_lines],
+	}
+
+
+def _add_same_lead_notes(results: list[dict]):
+	"""When an email and a number in one paste are on the same existing lead, say so on both rows."""
+	by_lead: dict[str, list[dict]] = {}
+	for row in results:
+		if row.get("lead") and not row.get("claimed") and row["verdict"] != CONFLICT:
+			by_lead.setdefault(row["lead"], []).append(row)
+	for rows in by_lead.values():
+		if len(rows) < 2:
+			continue
+		for row in rows:
+			others = [other["input"] for other in rows if other is not row]
+			row["same_lead_as"] = others
+			note = _("Same lead as {0}").format(", ".join(others))
+			row["note"] = f"{row['note']}. {note}" if row.get("note") else note
+
+
+def _company_lines(companies: str | None) -> list[str]:
+	"""Distinct non-blank lines of the Company names box, in order."""
+	seen, lines = set(), []
+	for line in (companies or "").splitlines():
+		line = " ".join(line.split())
+		if line and line.lower() not in seen:
+			seen.add(line.lower())
+			lines.append(line)
+	if len(lines) > MAX_COMPANY_LINES:
+		frappe.throw(
+			_("Too many company names ({0}). Search at most {1} at a time.").format(
+				len(lines), MAX_COMPANY_LINES
+			)
+		)
+	return lines
+
+
+@frappe.whitelist()
+def search_company(company: str):
+	"""Possible matches by company name, for information only: never a verdict, never a claim.
+
+	Returns {"query", "matches": [{organization, country, email, whatsapp, status, claimed_by_name,
+	claimed_on}], "total"}, best matches first and at most 20, or {"query", "error"}.
+	"""
+	# see check_leads
+	frappe.only_for(ROLES)
+	return contacts.search_companies(company)
 
 
 @frappe.whitelist(methods=["POST"])

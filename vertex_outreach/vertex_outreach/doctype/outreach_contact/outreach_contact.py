@@ -20,7 +20,13 @@ from vertex_outreach.contacts import (
 	full_names,
 	lead_details,
 )
-from vertex_outreach.identifiers import LeadInput, email_domain, normalize_email, normalize_phone
+from vertex_outreach.identifiers import (
+	LeadInput,
+	email_domain,
+	normalize_email,
+	normalize_phone,
+	organization_key,
+)
 
 STATUS_DATES = {
 	CLAIMED: "claimed_on",
@@ -63,6 +69,7 @@ class OutreachContact(Document):
 
 	def _normalize_identifiers(self):
 		self.organization = (self.organization or "").strip() or None
+		self.organization_key = organization_key(self.organization)
 		self._phone_region = None
 
 		if raw := (self.email or "").strip():

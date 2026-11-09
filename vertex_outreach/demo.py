@@ -28,6 +28,7 @@ from vertex_outreach.contacts import (
 	new_lead_names,
 	new_names,
 )
+from vertex_outreach.identifiers import organization_key
 from vertex_outreach.vertex_outreach.doctype.email_upload.email_upload import NEW_LEADS, PAST_CONTACTS
 
 DEMO_SOURCE = "Demo data"
@@ -71,6 +72,7 @@ FIELDS = [
 	"domain",
 	"whatsapp",
 	"organization",
+	"organization_key",
 	"country",
 	"whatsapp_country",
 	"status",
@@ -338,6 +340,7 @@ def _lead(email, whatsapp, region, organization, status, user, when, rng) -> dic
 		"domain": email.split("@")[1] if email else None,
 		"whatsapp": whatsapp,
 		"organization": organization,
+		"organization_key": organization_key(organization),
 		"country": country_name(region),
 		"whatsapp_country": country_name(region),
 		"status": status,

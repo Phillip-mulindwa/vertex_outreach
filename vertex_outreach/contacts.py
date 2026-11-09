@@ -15,7 +15,15 @@ from frappe.model.create_new import get_new_doc
 from frappe.utils import add_days, getdate, now, now_datetime
 from frappe.utils.caching import request_cache
 
-from vertex_outreach.identifiers import EMAIL, WHATSAPP, LeadInput, email_domain, normalize_phone
+from vertex_outreach.identifiers import (
+	EMAIL,
+	WHATSAPP,
+	LeadInput,
+	email_domain,
+	main_company_word,
+	normalize_phone,
+	organization_key,
+)
 
 CONTACT = "Outreach Contact"
 SETTINGS = "Outreach Settings"
@@ -39,6 +47,7 @@ CONTACT_FIELDS = [
 	"domain",
 	"whatsapp",
 	"organization",
+	"organization_key",
 	"country",
 	"whatsapp_country",
 	"status",
@@ -383,6 +392,7 @@ def insert_leads(
 			email_domain(item.email) if item.email else None,
 			item.whatsapp,
 			item.organization,
+			organization_key(item.organization),
 			country_name(item.country or item.region),
 			country_name(item.region),
 			status,
@@ -526,6 +536,7 @@ def upsert_partner_lead(item: LeadInput, *, user: str, source: str | None = None
 	values = {"status": SIGNED, "signed_on": lead.signed_on or now()}
 	if item.organization:
 		values["organization"] = item.organization
+		values["organization_key"] = organization_key(item.organization)
 	extra = []
 	if item.email and not lead.email:
 		values.update(email=item.email, domain=email_domain(item.email))
@@ -628,11 +639,107 @@ def bulk_update_with_organization(doctype: str, names: list[str], organizations:
 			)
 			for n in with_org:
 				params += [n, organizations[n]]
+			if doctype == CONTACT:
+				sets.append(
+					"`organization_key` = CASE `name` "
+					+ " ".join(["WHEN %s THEN %s"] * len(with_org))
+					+ " ELSE `organization_key` END"
+				)
+				for n in with_org:
+					params += [n, organization_key(organizations[n])]
 		sets += ["`modified` = %s", "`modified_by` = %s"]
 		params += [ts, user]
 		frappe.db.sql(
 			f"UPDATE `tab{doctype}` SET {', '.join(sets)} WHERE `name` IN ({', '.join(['%s'] * len(chunk))})",
 			params + chunk,
+		)
+
+
+MIN_COMPANY_SEARCH = 3
+MAX_COMPANY_MATCHES = 20
+
+
+def search_companies(company: str, limit: int = MAX_COMPANY_MATCHES) -> dict:
+	"""Leads whose company name looks like `company`, for a checker to look at before contacting.
+
+	Information only: never a verdict, never a claim. Names are compared by organization_key
+	(case, punctuation, extra spaces and suffixes like Ltd ignored). The same name ranks first,
+	then names containing every word, then names containing the main word; at most `limit`.
+	One query: the inner part reads only the indexed organization_key (with the primary key it
+	carries), the outer part fetches the shown columns of those few rows.
+
+	Returns {"query", "key", "matches": [...], "total"} or {"query", "error"} when too short.
+	"""
+	query = (company or "").strip()
+	key = organization_key(query)
+	if not key or len(key) < MIN_COMPANY_SEARCH:
+		return {
+			"query": query,
+			"error": _("Type at least {0} letters of the company name (not counting words like Ltd).").format(
+				MIN_COMPANY_SEARCH
+			),
+		}
+
+	words = sorted(set(key.split()))
+	main = main_company_word(key)
+	params = {"key": key, "main": f"%{main}%", "main_start": f"{main}%", "main_word": f"% {main}%"}
+	all_words = " AND ".join(f"`organization_key` LIKE %(w{i})s" for i in range(len(words)))
+	params.update({f"w{i}": f"%{w}%" for i, w in enumerate(words)})
+	rows = frappe.db.sql(
+		f"""
+		SELECT c.`name`, c.`organization`, c.`country`, c.`email`, c.`whatsapp`, c.`status`,
+			c.`uploaded_by`, c.`owner`, c.`claimed_on`, c.`creation`, m.`total`
+		FROM (
+			SELECT `name`, `organization_key`,
+				CASE WHEN `organization_key` = %(key)s THEN 0 WHEN {all_words} THEN 1 ELSE 2 END AS `tier`,
+				(`organization_key` LIKE %(main_start)s OR `organization_key` LIKE %(main_word)s) AS `word_start`,
+				COUNT(*) OVER () AS `total`
+			FROM `tab{CONTACT}`
+			WHERE `organization_key` LIKE %(main)s
+			ORDER BY `tier`, `word_start` DESC, CHAR_LENGTH(`organization_key`), `organization_key`, `name`
+			LIMIT {int(limit)}
+		) m
+		JOIN `tab{CONTACT}` c ON c.`name` = m.`name`
+		ORDER BY m.`tier`, m.`word_start` DESC, CHAR_LENGTH(m.`organization_key`), m.`organization_key`, c.`name`
+		""",
+		params,
+		as_dict=True,
+	)
+	names = full_names({r.uploaded_by or r.owner for r in rows})
+	matches = [
+		{
+			"organization": r.organization,
+			"country": r.country,
+			"email": r.email,
+			"whatsapp": r.whatsapp,
+			"status": r.status,
+			"claimed_by": r.uploaded_by or r.owner,
+			"claimed_by_name": names.get(r.uploaded_by or r.owner, r.uploaded_by or r.owner),
+			"claimed_on": r.claimed_on or r.creation,
+		}
+		for r in rows
+	]
+	return {"query": query, "key": key, "matches": matches, "total": rows[0].total if rows else 0}
+
+
+def update_organization_keys(names: list[str] | None = None):
+	"""Recompute organization_key for the given leads (every lead when None), in chunks."""
+	if names is None:
+		names = frappe.db.sql_list(f"SELECT `name` FROM `tab{CONTACT}`")
+	for chunk in chunks(list(names)):
+		rows = frappe.db.sql(
+			f"SELECT `name`, `organization`, `organization_key` FROM `tab{CONTACT}` "
+			f"WHERE `name` IN ({', '.join(['%s'] * len(chunk))})",
+			chunk,
+		)
+		changed = [(name, organization_key(org)) for name, org, key in rows if organization_key(org) != key]
+		if not changed:
+			continue
+		frappe.db.sql(
+			f"UPDATE `tab{CONTACT}` SET `organization_key` = CASE `name` "
+			+ " ".join(["WHEN %s THEN %s"] * len(changed))
+			+ f" END WHERE `name` IN ({', '.join(['%s'] * len(changed))})",
+			[v for pair in changed for v in pair] + [name for name, _key in changed],
 		)
 
 

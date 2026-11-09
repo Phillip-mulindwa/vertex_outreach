@@ -396,20 +396,22 @@ def normalize_email(raw: str) -> str | None:
 	if email.count("@") != 1:
 		return None
 	local, domain = email.split("@")
-	if not local or not domain or not LOCAL_RE.match(local):
+	if not local or not domain:
 		return None
+	if domain not in GMAIL_DOMAINS and not LOCAL_RE.match(local):
+		return None
+	if domain in GMAIL_DOMAINS:
+		# Gmail ignores dots and anything after a +, so "d.@gmail.com" is d@gmail.com
+		local = local.split("+", 1)[0].replace(".", "")
+		domain = "gmail.com"
+		if not local or not LOCAL_RE.match(local):
+			return None
 
 	labels = domain.split(".")
 	if len(labels) < 2 or not TLD_RE.match(labels[-1]):
 		return None
 	if not all(DOMAIN_LABEL_RE.match(label) for label in labels):
 		return None
-
-	if domain in GMAIL_DOMAINS:
-		local = local.split("+", 1)[0].replace(".", "")
-		domain = "gmail.com"
-		if not local:
-			return None
 
 	email = f"{local}@{domain}"
 	if len(email) > MAX_EMAIL_LENGTH:
@@ -505,3 +507,124 @@ def email_region(email: str) -> str | None:
 	if len(tld) != 2:
 		return None
 	return CCTLD_REGIONS.get(tld, tld.upper())
+
+
+# Check many: each kind of identifier has its own box
+
+NUMBER_IN_EMAIL_BOX = "looks like a number: put WhatsApp numbers in the WhatsApp numbers box"
+EMAIL_IN_WHATSAPP_BOX = "looks like an email: put emails in the Emails box"
+
+
+def parse_email_box(text: str) -> list[LeadInput]:
+	"""Every email in the Emails box, one LeadInput per email as typed (duplicates kept).
+
+	Numbers are never read from this box. A non-blank line with no email in it comes back as
+	an INVALID entry holding the line, so nothing typed disappears.
+	"""
+	items = []
+	for line in (text or "").splitlines():
+		line = line.strip()
+		if not line:
+			continue
+		candidates = [m.group().strip(STRIP_CHARS) for m in CANDIDATE_RE.finditer(line)]
+		candidates = [c for c in candidates if c]
+		if not candidates:
+			looks_like_number = bool(PHONE_CANDIDATE_RE.search(line) or WHATSAPP_LINK_RE.search(line))
+			error = NUMBER_IN_EMAIL_BOX if looks_like_number else INVALID_EMAIL
+			items.append(LeadInput(input=line, error=error, error_type=EMAIL))
+			continue
+		items.extend(_identifier(original, email=normalize_email(original)) for original in candidates)
+	return items
+
+
+def parse_whatsapp_box(text: str, default_country: str | None = None) -> list[LeadInput]:
+	"""Every number in the WhatsApp box, one LeadInput per number as typed (duplicates kept).
+
+	Emails are never read from this box. A non-blank line with no number in it comes back as an
+	INVALID entry holding the line, so nothing typed disappears.
+	"""
+	items = []
+	for line in (text or "").splitlines():
+		line = line.strip()
+		if not line:
+			continue
+		masked = CANDIDATE_RE.sub(lambda m: " " * len(m.group()), line)
+		found = []
+		for m in WHATSAPP_LINK_RE.finditer(masked):
+			found.append((m.start(), _phone_identifier(m.group(), normalize_phone(m.group()))))
+		masked = WHATSAPP_LINK_RE.sub(lambda m: " " * len(m.group()), masked)
+		for m in PHONE_CANDIDATE_RE.finditer(masked):
+			original = m.group().strip()
+			if _looks_like_phone(original, MIN_INTERNATIONAL_PHONE_DIGITS):
+				phone = normalize_phone(original, default_country)
+				found.append((m.start(), _phone_identifier(original, phone)))
+		if not found:
+			error = EMAIL_IN_WHATSAPP_BOX if CANDIDATE_RE.search(line) else INVALID_PHONE
+			items.append(LeadInput(input=line, error=error, error_type=WHATSAPP))
+			continue
+		items.extend(item for _pos, item in sorted(found, key=lambda f: f[0]))
+	return items
+
+
+def group_duplicates(items: list[LeadInput]) -> list[tuple[LeadInput, list[str]]]:
+	"""(first entry, every entry as typed) per distinct normalized value, in first-seen order.
+
+	Entries are duplicates when they normalize to the same email or number; unreadable entries
+	when they are the same text, ignoring case.
+	"""
+	groups: dict[tuple, tuple[LeadInput, list[str]]] = {}
+	for item in items:
+		if item.error:
+			key = ("invalid", item.error_type, item.input.strip().lower())
+		else:
+			key = (item.type, item.email or item.whatsapp)
+		if key in groups:
+			groups[key][1].append(item.input)
+		else:
+			groups[key] = (item, [item.input])
+	return list(groups.values())
+
+
+# Company names: matched loosely, for information only (never a verdict)
+
+COMPANY_SUFFIXES = {
+	"ltd",
+	"limited",
+	"llc",
+	"inc",
+	"plc",
+	"co",
+	"company",
+	"sarl",
+	"suarl",
+	"pvt",
+	"private",
+	"group",
+	"international",
+	"intl",
+	"agency",
+	"services",
+	"recruitment",
+	"travel",
+	"tours",
+}
+# Never the main word of a search
+FILLER_WORDS = {"the", "and", "of", "for", "a", "an"}
+
+
+def organization_key(name: str | None) -> str | None:
+	"""A company name for loose matching: lowercase words without punctuation or common suffixes.
+
+	"GRO Consult Ltd." -> "gro consult". When every word is a suffix ("International Travel
+	Services") the words are kept, so the name can still be found.
+	"""
+	words = re.sub(r"[\W_]+", " ", (name or "").lower()).split()
+	kept = [w for w in words if w not in COMPANY_SUFFIXES] or words
+	return " ".join(kept)[:MAX_ORGANIZATION_LENGTH] or None
+
+
+def main_company_word(key: str) -> str:
+	"""The word of a company key every possible match must contain: its first word of 3 or more
+	letters that isn't a filler like "the", else its longest word."""
+	words = key.split()
+	return next((w for w in words if len(w) >= 3 and w not in FILLER_WORDS), max(words, key=len))

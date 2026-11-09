@@ -15,7 +15,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import now_datetime
 
 from vertex_outreach import contacts
-from vertex_outreach.api import check_leads, check_one, validate_whatsapp
+from vertex_outreach.api import check_leads, check_one, search_company, validate_whatsapp
 from vertex_outreach.contacts import (
 	ALREADY_CONTACTED,
 	CLAIMED,
@@ -32,7 +32,14 @@ from vertex_outreach.contacts import (
 	insert_leads,
 	release_stale_claims,
 )
-from vertex_outreach.identifiers import NEEDS_COUNTRY_CODE, LeadInput, normalize_phone, parse_file, parse_text
+from vertex_outreach.identifiers import (
+	NEEDS_COUNTRY_CODE,
+	LeadInput,
+	normalize_phone,
+	organization_key,
+	parse_file,
+	parse_text,
+)
 from vertex_outreach.vertex_outreach.doctype.email_upload import email_upload
 from vertex_outreach.vertex_outreach.doctype.email_upload.email_upload import (
 	NEW_LEADS,
@@ -788,7 +795,12 @@ class TestCheckLeadsPayload(LeadTestCase):
 
 	def test_check_many_payload(self):
 		result = self.post("vertex_outreach.api.check_leads", self.payloads["many"])
-		self.assertEqual([r["verdict"] for r in result["results"]], [FRESH])
+		self.assertEqual(
+			[(r["type"], r["verdict"]) for r in result["results"]],
+			[("Email", FRESH), ("WhatsApp", FRESH), ("WhatsApp", "INVALID")],
+		)
+		# no country was picked, so the number without a code is listed, not guessed
+		self.assertEqual(result["results"][2]["input"], "07400 123456")
 
 
 class TestNormalizeIdentifiersPatch(LeadTestCase):
@@ -815,3 +827,250 @@ class TestNormalizeIdentifiersPatch(LeadTestCase):
 			self.assertEqual(frappe.db.get_value(CONTACT, clash.name, "email"), "Taken.Patch@gmail.com")
 			self.assertEqual(frappe.db.get_value(CONTACT, taken.name, "email"), "takenpatch@gmail.com")
 		self.assertEqual(check_one(email="messy.patch@gmail.com")["lead"], messy.name)
+
+
+class CheckerTestCase(LeadTestCase):
+	"""Runs every check as an Outreach User (a checker)."""
+
+	def setUp(self):
+		super().setUp()
+		from vertex_outreach.tests.test_access import CHECKER, make_user
+
+		make_user(CHECKER, "Outreach User")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(CHECKER)
+
+	def check(self, emails="", whatsapps="", companies="", claim=0, default_country=None):
+		return check_leads(
+			emails=emails,
+			whatsapps=whatsapps,
+			companies=companies,
+			claim=claim,
+			default_country=default_country,
+		)
+
+	def rows(self, result):
+		return [(r["type"], r["input"], r["verdict"]) for r in result["results"]]
+
+
+class TestCheckManyBoxes(CheckerTestCase):
+	def test_numbers_in_the_emails_box_and_emails_in_the_whatsapp_box_are_not_read(self):
+		self.make_lead(email="known-box@vo-box.example")
+		self.make_lead(whatsapp=GB)
+		result = self.check(
+			emails=f"Acme new-box@vo-box.example {GB}\n{GB}",
+			whatsapps=f"known-box@vo-box.example\nCall {KE} or known-box@vo-box.example",
+		)
+		self.assertEqual(
+			self.rows(result),
+			[
+				("Email", "new-box@vo-box.example", FRESH),
+				("Email", GB, "INVALID"),
+				("WhatsApp", "known-box@vo-box.example", "INVALID"),
+				("WhatsApp", KE, FRESH),
+			],
+		)
+		self.assertIn("WhatsApp numbers box", result["results"][1]["note"])
+		self.assertIn("Emails box", result["results"][2]["note"])
+		# the existing lead's email and number were in the wrong boxes: never matched
+		self.assertNotIn(ALREADY_CONTACTED, result["summary"])
+
+	def test_both_boxes_empty_is_refused(self):
+		self.assertRaises(frappe.ValidationError, self.check, emails=" \n ", whatsapps="")
+		self.assertEqual(self.check(emails="only-email@vo-box.example")["summary"], {FRESH: 1})
+		self.assertEqual(self.check(whatsapps=KE)["summary"], {FRESH: 1})
+
+	def test_email_duplicates_are_one_row_and_claimed_once(self):
+		frappe.db.delete(CONTACT, {"email": "d@gmail.com"})
+		result = self.check(emails="D@gmail.com\nd@gmail.com\nd.@gmail.com", claim=1)
+		[row] = result["results"]
+		self.assertEqual((row["input"], row["email"], row["verdict"]), ("D@gmail.com", "d@gmail.com", FRESH))
+		self.assertEqual((row["count"], row["variants"]), (3, ["D@gmail.com", "d@gmail.com", "d.@gmail.com"]))
+		self.assertEqual(result["duplicates"], 2)
+		self.assertEqual(len(result["claimed"]), 1)
+		self.assertEqual(frappe.db.count(CONTACT, {"email": "d@gmail.com"}), 1)
+
+	def test_number_duplicates_with_a_country_are_one_row(self):
+		result = self.check(whatsapps="+256 772 123456\n256772123456", default_country="Uganda")
+		[row] = result["results"]
+		self.assertEqual((row["whatsapp"], row["count"]), (UG, 2))
+		self.assertEqual(row["variants"], ["+256 772 123456", "256772123456"])
+		self.assertEqual(result["duplicates"], 1)
+
+		result = self.check(
+			whatsapps="+254 712 123456\n0712 123456\n254712123456", default_country="Kenya", claim=1
+		)
+		[row] = result["results"]
+		self.assertEqual((row["count"], row["verdict"], len(result["claimed"])), (3, FRESH, 1))
+		self.assertEqual(frappe.db.count(CONTACT, {"whatsapp": KE}), 1)
+
+	def test_summary_counts_unique_rows_and_duplicates(self):
+		self.make_lead(email="old-dup@vo-box.example")
+		result = self.check(
+			emails="old-dup@vo-box.example\nOLD-DUP@vo-box.example\nnew-dup@vo-box.example\nnope\nnope",
+			whatsapps=f"{KE}\n{KE}",
+		)
+		self.assertEqual(result["summary"], {ALREADY_CONTACTED: 1, FRESH: 2, "INVALID": 1})
+		self.assertEqual(result["duplicates"], 3)
+		self.assertEqual([r["count"] for r in result["results"]], [2, 1, 2, 2])
+
+	def test_emails_come_first_then_numbers(self):
+		result = self.check(emails="first@vo-box.example\nsecond@vo-box.example", whatsapps=f"{GB}\n{KE}")
+		self.assertEqual([r["type"] for r in result["results"]], ["Email", "Email", "WhatsApp", "WhatsApp"])
+
+	def test_email_and_number_of_the_same_lead_say_so(self):
+		lead = self.make_lead(email="same-lead@vo-box.example", whatsapp=KE, organization="Same Co")
+		result = self.check(
+			emails="Same-Lead@vo-box.example\nother@vo-box.example", whatsapps=f"+254 712 123 456\n{GB}"
+		)
+		by_input = {r["input"]: r for r in result["results"]}
+		email_row, number_row = by_input["Same-Lead@vo-box.example"], by_input["+254 712 123 456"]
+		self.assertEqual((email_row["lead"], number_row["lead"]), (lead.name, lead.name))
+		self.assertEqual(
+			(email_row["verdict"], number_row["verdict"]), (ALREADY_CONTACTED, ALREADY_CONTACTED)
+		)
+		self.assertIn("Same lead as +254 712 123 456", email_row["note"])
+		self.assertIn("Same lead as Same-Lead@vo-box.example", number_row["note"])
+		self.assertNotIn("same_lead_as", by_input["other@vo-box.example"])
+		# every non-FRESH row still carries its proof
+		self.assertTrue(email_row["proof"] and number_row["proof"])
+
+	def test_invalid_lines_are_listed_as_typed(self):
+		result = self.check(
+			emails="good@vo-box.example\nnot an email\nbad@@vo-box\n\n   ",
+			whatsapps="12345\nhello\n0712 123 456",
+		)
+		invalid = [(r["type"], r["input"]) for r in result["results"] if r["verdict"] == "INVALID"]
+		self.assertEqual(
+			invalid,
+			[
+				("Email", "not an email"),
+				("Email", "bad@@vo-box"),
+				("WhatsApp", "12345"),
+				("WhatsApp", "hello"),
+				("WhatsApp", "0712 123 456"),
+			],
+		)
+		self.assertTrue(all(r.get("note") for r in result["results"] if r["verdict"] == "INVALID"))
+
+	def test_verdict_rules_are_unchanged(self):
+		"""A company name in a box never matches; only the exact normalized email or number does."""
+		self.make_lead(email="rules@vo-box.example", organization="Rules Co")
+		result = self.check(emails="rules2@vo-box.example", companies="Rules Co")
+		self.assertEqual(self.rows(result), [("Email", "rules2@vo-box.example", FRESH)])
+
+
+class TestCompanySearch(CheckerTestCase):
+	def setUp(self):
+		super().setUp()
+		self.lead = self.make_lead(email="gro@vo-company.example", organization="GRO Consult", whatsapp=GB)
+
+	def test_suffixes_case_and_punctuation_are_ignored(self):
+		for query in ("GRO Consult Ltd", "gro consult", "  G.R.O.  Consult, Limited ", "Gro-Consult Inc."):
+			with self.subTest(query=query):
+				result = search_company(query)
+				self.assertTrue(result["matches"], query)
+				names = [m["email"] for m in result["matches"]]
+				self.assertIn("gro@vo-company.example", names)
+		# the whole-name match ranks first
+		first = search_company("GRO Consult Ltd")["matches"][0]
+		self.assertEqual(organization_key(first["organization"]), "gro consult")
+
+	def test_three_letters_work_and_two_are_refused(self):
+		result = search_company("gro")
+		self.assertNotIn("error", result)
+		self.assertIn("gro@vo-company.example", [m["email"] for m in result["matches"]])
+		self.assertIn("error", search_company("gr"))
+		# a name of suffixes only keeps its words, so "Co" is still too short
+		self.assertIn("error", search_company("Co."))
+
+	def test_columns_shown_to_a_checker(self):
+		matches = search_company("GRO Consult")["matches"]
+		[match] = [m for m in matches if m["email"] == "gro@vo-company.example"]
+		self.assertEqual(
+			set(match),
+			{
+				"organization",
+				"country",
+				"email",
+				"whatsapp",
+				"status",
+				"claimed_by",
+				"claimed_by_name",
+				"claimed_on",
+			},
+		)
+		self.assertEqual((match["whatsapp"], match["status"]), (GB, CONTACTED))
+		self.assertTrue(match["claimed_on"])
+
+	def test_ranking_and_cap(self):
+		for i in range(25):
+			self.make_lead(email=f"many{i}@vo-company.example", organization=f"Quixotica Holdings {i}")
+		self.make_lead(email="exact@vo-company.example", organization="Quixotica Ltd")
+		self.make_lead(email="both@vo-company.example", organization="Quixotica Partners Holdings")
+		result = search_company("Quixotica Holdings")
+		self.assertEqual(len(result["matches"]), 20)
+		self.assertEqual(result["total"], 27)
+		emails = [m["email"] for m in result["matches"]]
+		# every name with both words comes before the name with only the main word
+		self.assertNotIn("exact@vo-company.example", emails)
+		self.assertEqual(search_company("Quixotica")["matches"][0]["email"], "exact@vo-company.example")
+
+	def test_never_a_verdict_and_never_a_claim(self):
+		before = frappe.db.count(CONTACT)
+		search_company("GRO Consult Ltd")
+		self.assertEqual(frappe.db.count(CONTACT), before)
+
+		result = self.check(
+			emails="someone-new@vo-company.example", companies="GRO Consult Ltd\nNobody Zzqx", claim=1
+		)
+		self.assertEqual(self.rows(result), [("Email", "someone-new@vo-company.example", FRESH)])
+		self.assertEqual(len(result["claimed"]), 1)
+		self.assertEqual(frappe.db.count(CONTACT), before + 1)
+		self.assertEqual(frappe.db.get_value(CONTACT, self.lead.name, "status"), CONTACTED)
+		gro, nobody = result["companies"]
+		self.assertIn("gro@vo-company.example", [m["email"] for m in gro["matches"]])
+		self.assertEqual((nobody["total"], nobody["matches"]), (0, []))
+		for search in result["companies"]:
+			self.assertNotIn("verdict", search)
+
+		# company names alone are searched, but nothing is claimed
+		result = self.check(companies="GRO Consult", claim=1)
+		self.assertEqual((result["results"], result["claimed"]), ([], []))
+		self.assertEqual(frappe.db.count(CONTACT), before + 1)
+
+		# check one: the company never matches, whatever the search would list
+		one = check_one(company="GRO Consult Ltd", email="another-new@vo-company.example")
+		self.assertEqual(one["verdict"], FRESH)
+
+	def test_key_is_kept_by_every_writer(self):
+		self.assertEqual(frappe.db.get_value(CONTACT, self.lead.name, "organization_key"), "gro consult")
+		item = LeadInput(input="x", email="bulk@vo-company.example", organization="Bulk Co. Ltd")
+		[name] = insert_leads([item], CLAIMED, user="Administrator")
+		self.assertEqual(frappe.db.get_value(CONTACT, name, "organization_key"), "bulk")
+		claimed = check_one(company="Claim Travel Agency", email="claim@vo-company.example", claim=1)
+		claimed = claimed["claimed"]
+		self.assertEqual(frappe.db.get_value(CONTACT, claimed, "organization_key"), "claim")
+		contacts.bulk_update_with_organization(CONTACT, [name], {name: "Renamed Group"}, {})
+		self.assertEqual(frappe.db.get_value(CONTACT, name, "organization_key"), "renamed")
+
+	def test_backfill_patch(self):
+		from vertex_outreach.patches.v1_7 import backfill_organization_key
+
+		frappe.db.sql(
+			f"UPDATE `tab{CONTACT}` SET `organization_key` = NULL WHERE `name` = %s", self.lead.name
+		)
+		backfill_organization_key.execute()
+		self.assertEqual(frappe.db.get_value(CONTACT, self.lead.name, "organization_key"), "gro consult")
+
+	def test_speed_on_local_leads(self):
+		import time
+
+		leads = frappe.db.count(CONTACT)
+		search_company("warm up")
+		for query in ("GRO Consult Ltd", "gro", "travel", "International Recruitment Services"):
+			start = time.perf_counter()
+			search_company(query)
+			elapsed = (time.perf_counter() - start) * 1000
+			self.assertLess(elapsed, 300, f"{query}: {elapsed:.0f} ms over {leads} leads")
+		print(f"company search over {leads} leads: under 300 ms")

@@ -27,37 +27,72 @@ vertex_outreach.can_open_leads = function () {
 	return frappe.user.has_role(vertex_outreach.MANAGER_ROLES);
 };
 
+// Check many: emails and numbers each have their own box, so nothing is read from the wrong one
 vertex_outreach.check_fields = function () {
 	return [
 		{
-			fieldname: "text",
+			fieldname: "emails",
 			fieldtype: "Long Text",
-			label: __("Emails and WhatsApp numbers"),
-			description: __(
-				"Paste emails and numbers in any format. A line with a company, an email and a number becomes one lead."
-			),
+			label: __("Emails"),
+			description: __("One per line, or pasted in any format"),
+		},
+		{ fieldtype: "Column Break" },
+		{
+			fieldname: "whatsapps",
+			fieldtype: "Long Text",
+			label: __("WhatsApp numbers"),
+			description: __("One per line, or pasted in any format"),
 		},
 		{
 			fieldname: "default_country",
 			fieldtype: "Link",
 			options: "Country",
-			label: __("Default country"),
+			label: __("Country for numbers without a code"),
 			// never prefilled: a number is only read in a country picked for this check
-			description: __("Used for numbers without a country code"),
 		},
+		{ fieldtype: "Section Break" },
+		{
+			fieldname: "companies",
+			fieldtype: "Small Text",
+			label: __("Company names (optional)"),
+			description: __(
+				"One per line. Shows possible matches by company name to look at before contacting. It never decides a verdict or claims anything."
+			),
+		},
+		{ fieldtype: "Section Break" },
 		{ fieldname: "results", fieldtype: "HTML" },
 	];
 };
 
+vertex_outreach.size_check_boxes = function (fields_dict) {
+	fields_dict.emails.$input.css("height", "200px");
+	fields_dict.whatsapps.$input.css("height", "200px");
+	fields_dict.companies.$input.css("height", "90px");
+};
+
 vertex_outreach.check_leads = function (values, claim, $results) {
-	if (!(values.text || "").trim()) {
-		frappe.show_alert({ message: __("Paste some emails or numbers first"), indicator: "orange" });
+	const emails = (values.emails || "").trim();
+	const whatsapps = (values.whatsapps || "").trim();
+	const companies = (values.companies || "").trim();
+	if (!emails && !whatsapps && (claim || !companies)) {
+		frappe.show_alert({
+			message: companies
+				? __("Claiming needs an email or a WhatsApp number. Company names are only searched.")
+				: __("Paste some emails or WhatsApp numbers first"),
+			indicator: "orange",
+		});
 		return Promise.resolve();
 	}
 	return frappe
 		.call({
 			method: "vertex_outreach.api.check_leads",
-			args: { text: values.text, claim: claim ? 1 : 0, default_country: values.default_country || "" },
+			args: {
+				emails: values.emails || "",
+				whatsapps: values.whatsapps || "",
+				companies: values.companies || "",
+				claim: claim ? 1 : 0,
+				default_country: values.default_country || "",
+			},
 			freeze: true,
 			freeze_message: claim ? __("Checking and claiming...") : __("Checking..."),
 		})
@@ -93,6 +128,23 @@ vertex_outreach.proof_html = function (r) {
 		.join("<br>");
 };
 
+// "Pasted 3 times", opening to the entries as they were typed
+vertex_outreach.pasted_badge = function (r) {
+	if (!(r.count > 1)) return "";
+	const esc = frappe.utils.escape_html;
+	const variants = r.variants || [r.input];
+	const typed =
+		variants.length > 1
+			? variants.map(esc).join(", ")
+			: __("{0} (the same each time)", [esc(variants[0])]);
+	return `<details class="vo-pasted" style="margin-top: 2px;">
+		<summary style="cursor: pointer; list-style: none;" title="${esc(variants.join(", "))}">
+			<span class="indicator-pill blue">${__("Pasted {0} times", [r.count])}</span>
+		</summary>
+		<div class="text-muted small">${__("As typed")}: ${typed}</div>
+	</details>`;
+};
+
 vertex_outreach.render_check_results = function (data, $results) {
 	const esc = frappe.utils.escape_html;
 	const order = Object.keys(vertex_outreach.VERDICT_COLOURS);
@@ -111,9 +163,22 @@ vertex_outreach.render_check_results = function (data, $results) {
 			.split(" + ")
 			.map((t) => __(t))
 			.join(" + ");
+	// Emails first, then numbers (the server sends them in that order)
+	const group_of = (r) => (r.type === "WhatsApp" ? "whatsapp" : "email");
+	const group_labels = { email: __("Emails"), whatsapp: __("WhatsApp numbers") };
+	const group_sizes = {};
+	for (const r of data.results) group_sizes[group_of(r)] = (group_sizes[group_of(r)] || 0) + 1;
 
+	let group = null;
 	const rows = data.results
 		.map((r) => {
+			let header = "";
+			if (group_of(r) !== group) {
+				group = group_of(r);
+				header = `<tr class="vo-group"><th colspan="9" style="background: var(--subtle-fg);">${esc(
+					group_labels[group]
+				)} (${group_sizes[group]})</th></tr>`;
+			}
 			const colour = vertex_outreach.VERDICT_COLOURS[r.verdict];
 			let verdict = `<span class="indicator-pill ${colour}">${esc(__(r.verdict))}</span>`;
 			if (r.claimed) verdict += ` <span class="text-muted small">${__("claimed by you")}</span>`;
@@ -121,7 +186,8 @@ vertex_outreach.render_check_results = function (data, $results) {
 			const normalized = [r.email, r.whatsapp].filter((v) => v && !r.input.includes(v));
 			const input =
 				esc(r.input) +
-				(normalized.length ? `<div class="text-muted small">→ ${esc(normalized.join(", "))}</div>` : "");
+				(normalized.length ? `<div class="text-muted small">→ ${esc(normalized.join(", "))}</div>` : "") +
+				vertex_outreach.pasted_badge(r);
 
 			let organization = "";
 			if (r.conflict) {
@@ -131,7 +197,7 @@ vertex_outreach.render_check_results = function (data, $results) {
 				if (r.verdict === "SIGNED PARTNER") organization = `<b>${organization}</b>`;
 			}
 
-			return `<tr>
+			return `${header}<tr>
 				<td>${input}</td>
 				<td>${r.type ? esc(translate_parts(r.type)) : ""}</td>
 				<td>${verdict}</td>
@@ -145,9 +211,17 @@ vertex_outreach.render_check_results = function (data, $results) {
 		})
 		.join("");
 
-	$results.html(`
-		<div class="vo-check-summary" style="margin: var(--margin-md) 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-			<b>${__("{0} checked", [data.results.length])}</b> ${summary}
+	const duplicates = data.duplicates
+		? `<span class="text-muted">${
+				data.duplicates === 1
+					? __("1 duplicate in your paste")
+					: __("{0} duplicates in your paste", [data.duplicates])
+		  }</span>`
+		: "";
+	const leads_html =
+		data.results.length || !(data.companies || []).length
+			? `<div class="vo-check-summary" style="margin: var(--margin-md) 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+			<b>${__("{0} checked", [data.results.length])}</b> ${summary} ${duplicates}
 			${data.claimed.length ? `<span class="text-muted">${__("{0} claimed", [data.claimed.length])}</span>` : ""}
 			<button class="btn btn-xs btn-default vo-copy-fresh" style="margin-left: auto;" ${
 				fresh.length ? "" : "disabled"
@@ -165,8 +239,90 @@ vertex_outreach.render_check_results = function (data, $results) {
 					`<tr><td colspan="9" class="text-muted">${__("No emails or numbers found in the text")}</td></tr>`
 				}</tbody>
 			</table>
-		</div>`);
+		</div>`
+			: "";
+
+	$results.html(leads_html + vertex_outreach.company_searches_html(data.companies || []));
 	$results.find(".vo-copy-fresh").on("click", () => frappe.utils.copy_to_clipboard(fresh.join("\n")));
+};
+
+// Company search is information only: a neutral count and a list, never a verdict
+
+vertex_outreach.company_count_text = function (search) {
+	if (search.error) return search.error;
+	if (!search.total) return __("No matches");
+	if (search.total === 1) return __("1 possible match");
+	if (search.total > search.matches.length) {
+		return __("{0} possible matches (showing the best {1})", [search.total, search.matches.length]);
+	}
+	return __("{0} possible matches", [search.total]);
+};
+
+vertex_outreach.company_matches_table = function (matches) {
+	const esc = frappe.utils.escape_html;
+	const rows = matches
+		.map(
+			(m) => `<tr>
+				<td>${esc(m.organization || "")}</td>
+				<td>${esc(m.country ? __(m.country) : "")}</td>
+				<td>${esc(m.email || "")}</td>
+				<td>${esc(m.whatsapp || "")}</td>
+				<td>${m.status ? esc(__(m.status)) : ""}</td>
+				<td>${esc(m.claimed_by_name || "")}</td>
+				<td>${m.claimed_on ? frappe.datetime.str_to_user(m.claimed_on) : ""}</td>
+			</tr>`
+		)
+		.join("");
+	return `<div style="overflow-x: auto;">
+		<table class="table table-bordered table-sm vo-company-matches" style="font-size: var(--text-sm); margin-bottom: 0;">
+			<thead><tr>
+				<th>${__("Company")}</th><th>${__("Country")}</th><th>${__("Email")}</th><th>${__("Number")}</th>
+				<th>${__("Status")}</th><th>${__("Claimed by")}</th><th>${__("Claimed on")}</th>
+			</tr></thead>
+			<tbody>${rows}</tbody>
+		</table>
+	</div>`;
+};
+
+vertex_outreach.company_searches_html = function (searches) {
+	if (!searches.length) return "";
+	const esc = frappe.utils.escape_html;
+	const rows = searches
+		.map((s) => {
+			const count = `<span class="indicator-pill gray">${esc(vertex_outreach.company_count_text(s))}</span>`;
+			const list = s.matches?.length
+				? `<details class="vo-company-details"><summary style="cursor: pointer;">${count}</summary>
+					${vertex_outreach.company_matches_table(s.matches)}</details>`
+				: count;
+			return `<tr><td style="white-space: nowrap;">${esc(s.query)}</td><td>${list}</td></tr>`;
+		})
+		.join("");
+	return `<div class="vo-company-searches" style="margin-top: var(--margin-lg);">
+		<div style="font-weight: 600;">${__("Possible matches by company name (check before contacting)")}</div>
+		<div class="text-muted small" style="margin-bottom: var(--margin-sm);">${__(
+			"Information only: a company name never decides a verdict or blocks a claim."
+		)}</div>
+		<div style="overflow-x: auto;">
+			<table class="table table-bordered table-sm" style="font-size: var(--text-sm);">
+				<thead><tr><th>${__("Company name")}</th><th>${__("Possible matches")}</th></tr></thead>
+				<tbody>${rows}</tbody>
+			</table>
+		</div>
+	</div>`;
+};
+
+vertex_outreach.render_company_search = function (search, $result) {
+	const esc = frappe.utils.escape_html;
+	$result.html(`<div class="vo-company-search" style="margin-top: var(--margin-md); padding: var(--padding-md) var(--padding-lg);
+			border: 1px solid var(--border-color); border-radius: var(--border-radius-md);">
+		<div style="font-weight: 600;">${__("Possible matches by company name (check before contacting)")}</div>
+		<div class="text-muted small" style="margin: 2px 0 var(--margin-sm);">${esc(
+			__("Searched for {0}", [search.query])
+		)} · <span class="indicator-pill gray">${esc(vertex_outreach.company_count_text(search))}</span> · ${__(
+		"Information only: to check or claim, use the email or number."
+	)}</div>
+		${search.matches?.length ? vertex_outreach.company_matches_table(search.matches) : ""}
+	</div>`);
 };
 
 vertex_outreach.show_check_leads_dialog = function () {
@@ -181,7 +337,7 @@ vertex_outreach.show_check_leads_dialog = function () {
 		secondary_action: () =>
 			vertex_outreach.check_leads(dialog.get_values(), true, dialog.fields_dict.results.$wrapper),
 	});
-	dialog.fields_dict.text.$input.css("height", "220px");
+	vertex_outreach.size_check_boxes(dialog.fields_dict);
 	dialog.show();
 	return dialog;
 };
@@ -213,6 +369,13 @@ vertex_outreach.make_single_check = function ($parent) {
 		fields: [
 			{ fieldname: "company", fieldtype: "Data", label: __("Company name") },
 			{
+				fieldname: "search_company",
+				fieldtype: "Button",
+				label: __("Search"),
+				description: __("Shows leads with a similar company name. Information only."),
+				click: () => search_company(),
+			},
+			{
 				fieldname: "email",
 				fieldtype: "Data",
 				label: __("Email"),
@@ -238,6 +401,7 @@ vertex_outreach.make_single_check = function ($parent) {
 			},
 			{ fieldtype: "Section Break" },
 			{ fieldname: "result", fieldtype: "HTML" },
+			{ fieldname: "company_result", fieldtype: "HTML" },
 		],
 	});
 	fields.make();
@@ -266,6 +430,33 @@ vertex_outreach.make_single_check = function ($parent) {
 	const clear_result = () => fields.fields_dict.result.$wrapper.empty();
 	for (const fieldname of vertex_outreach.SINGLE_CHECK_FIELDS) {
 		fields.fields_dict[fieldname].$input.on("input change", clear_result);
+	}
+
+	// Company search: information only, shown apart from the verdict and never claiming
+	let latest_company_search = 0;
+	const $company_result = fields.fields_dict.company_result.$wrapper;
+	fields.fields_dict.company.$input.on("input change", () => {
+		latest_company_search++;
+		$company_result.empty();
+	});
+	fields.fields_dict.company.$input.on("keydown", (e) => {
+		if (e.key === "Enter") search_company();
+	});
+	function search_company(company = value("company")) {
+		const search = ++latest_company_search;
+		$company_result.empty();
+		if (company.length < 3) {
+			say("company", __("Type at least 3 letters of the company name."), "red");
+			return Promise.resolve();
+		}
+		say("company", "");
+		return frappe
+			.call({ method: "vertex_outreach.api.search_company", args: { company } })
+			.then((r) => {
+				if (search !== latest_company_search || company !== value("company")) return;
+				vertex_outreach.render_company_search(r.message, $company_result);
+				return r.message;
+			});
 	}
 
 	function check_email(email = value("email")) {
@@ -332,7 +523,7 @@ vertex_outreach.make_single_check = function ($parent) {
 		});
 	}
 
-	return { fields, run, current_args };
+	return { fields, run, current_args, search_company };
 };
 
 vertex_outreach.render_single_result = function (r, $result) {
