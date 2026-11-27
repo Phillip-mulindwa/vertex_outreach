@@ -1,0 +1,165 @@
+# Copyright (c) 2026, Vertex International Recruitment and contributors
+# For license information, please see license.txt
+
+"""The Operations page's API. Every number comes from metrics.py; who may see whom from scope.py."""
+
+import frappe
+from frappe import _
+from frappe.utils import getdate, today
+from frappe.utils.xlsxutils import make_xlsx
+
+from vertex_outreach.meetings import only_for
+from vertex_outreach.operations import metrics
+from vertex_outreach.operations.scope import DASHBOARD_ROLES, allowed_teams, allowed_users
+
+PERIODS = ("Day", "Week", "Month")
+NO_TEAM = ""
+
+
+def _staff(team: str | None, scope: list[str] | None) -> list[dict]:
+	"""Staff Profiles in scope (and team), not Left."""
+	filters = {"status": ["!=", "Left"]}
+	if team:
+		filters["team"] = team
+	if scope is not None:
+		filters["user"] = ["in", scope or [""]]
+	return frappe.get_all(
+		"Staff Profile", filters=filters, fields=["user", "full_name", "team", "status"], order_by="full_name"
+	)
+
+
+def _users_for(team: str | None, scope: list[str] | None) -> list[str] | None:
+	"""The users whose numbers this request covers: None for everyone."""
+	if not team:
+		return scope
+	in_team = frappe.get_all("Staff Profile", filters={"team": team}, pluck="user")
+	return sorted(set(in_team) & set(scope)) if scope is not None else in_team
+
+
+def _clean_period(period: str | None) -> str:
+	return period if period in PERIODS else "Day"
+
+
+@frappe.whitelist()
+def get_dashboard(date: str | None = None, team: str | None = None, period: str | None = "Day") -> dict:
+	"""Rows per staff member with every metric, a totals row, and the Needs attention panel."""
+	only_for(DASHBOARD_ROLES)
+	day = getdate(date or today())
+	period = _clean_period(period)
+	team = team or None
+	scope = allowed_users()
+	key = metrics.cache_key("dashboard", day, team, period, scope)
+	return metrics.cached(key, lambda: _build(day, team, period, scope))
+
+
+def _build(day, team, period, scope) -> dict:
+	from_date, to_date = metrics.period_range(day, period)
+	users = _users_for(team, scope)
+	by_user = metrics.per_user(from_date, to_date, users)
+	names = {}
+	staff = _staff(team, scope)
+	teams = metrics.user_teams()
+	rows = []
+	for s in staff:
+		rows.append({"user": s.user, "name": s.full_name or s.user, "team": s.team or NO_TEAM,
+			**by_user.get(s.user, metrics.empty())})
+		names[s.user] = True
+	# activity from someone without a Staff Profile (or one marked Left) still shows
+	extra = [u for u in by_user if u not in names]
+	full_names = dict(
+		frappe.get_all(
+			"User", filters={"name": ["in", extra or [""]]}, fields=["name", "full_name"], as_list=True
+		)
+	)
+	for user in sorted(extra):
+		rows.append({"user": user, "name": full_names.get(user) or user, "team": teams.get(user, NO_TEAM),
+			**by_user[user]})
+	rows.sort(key=lambda r: (r["team"] or "~", r["name"].lower()))
+	return {
+		"date": str(day),
+		"period": period,
+		"from_date": str(from_date),
+		"to_date": str(to_date),
+		"team": team,
+		"teams": team_options(),
+		"columns": [{"metric": m, "label": _(metrics.METRIC_LABELS[m])} for m in metrics.METRICS],
+		"rows": rows,
+		"totals": metrics.total(rows),
+		"attention": needs_attention(day, team, scope),
+	}
+
+
+def team_options() -> list[str]:
+	from vertex_outreach.operations.setup import teams
+
+	allowed = allowed_teams()
+	return [t for t in teams() if allowed is None or t in allowed]
+
+
+@frappe.whitelist()
+def get_records(metric: str, date: str | None = None, period: str | None = "Day", user: str | None = None,
+	team: str | None = None) -> dict:
+	"""The records behind one cell: one user's (or, for the totals row, everyone's in view)."""
+	only_for(DASHBOARD_ROLES)
+	if metric not in metrics.METRICS:
+		frappe.throw(_("Unknown metric {0}").format(metric))
+	from_date, to_date = metrics.period_range(getdate(date or today()), _clean_period(period))
+	scope = allowed_users()
+	if user:
+		if scope is not None and user not in scope:
+			raise frappe.PermissionError(_("You can only see your own team's numbers."))
+		users = [user]
+	else:
+		users = _users_for(team or None, scope)
+	rows = metrics.records(metric, from_date, to_date, users)
+	names = dict(frappe.get_all("User", filters={"name": ["in", list({r.user for r in rows}) or [""]]},
+		fields=["name", "full_name"], as_list=True))
+	for r in rows:
+		r["staff"] = names.get(r.user) or r.user
+		r["day"] = str(r.day) if r.day else None
+	return {"metric": metric, "label": _(metrics.METRIC_LABELS[metric]), "records": rows}
+
+
+def needs_attention(day, team, scope) -> dict:
+	"""Active staff with no report for the day, rows with warnings that day, open duplicate claims."""
+	users = _users_for(team, scope)
+	active = [s for s in _staff(team, scope) if s.status == "Active"]
+	reported = set(
+		frappe.get_all(
+			"Report Import Row",
+			filters={"row_date": day, "status": ["in", ["Imported", "Updated", "Warning", "Duplicate"]],
+				"staff": ["in", [s.user for s in active] or [""]]},
+			pluck="staff",
+			distinct=True,
+		)
+	)
+	row_filters = {"row_date": day, "status": "Warning"}
+	win_filters = {"review_status": "Pending review", "removed_from_source": 0}
+	if users is not None:
+		row_filters["staff"] = ["in", users or [""]]
+		win_filters["credited_to"] = ["in", users or [""]]
+	return {
+		"no_report": [
+			{"user": s.user, "name": s.full_name or s.user} for s in active if s.user not in reported
+		],
+		"warning_rows": frappe.db.count("Report Import Row", row_filters),
+		"duplicate_claims": frappe.db.count("Partner Win", win_filters),
+	}
+
+
+@frappe.whitelist()
+def export_xlsx(date: str | None = None, team: str | None = None, period: str | None = "Day"):
+	"""The table as an XLSX download."""
+	data = get_dashboard(date=date, team=team, period=period)
+	labels = [c["label"] for c in data["columns"]]
+	sheet = [[_("Name"), _("Team"), *labels]]
+	for r in data["rows"]:
+		sheet.append([r["name"], r["team"], *[r[c["metric"]] for c in data["columns"]]])
+	sheet.append([_("Total"), "", *[data["totals"][c["metric"]] for c in data["columns"]]])
+	title = f"Operations {data['from_date']}"
+	if data["to_date"] != data["from_date"]:
+		title += f" to {data['to_date']}"
+	xlsx = make_xlsx(sheet, "Operations")
+	frappe.response["filename"] = f"{title}.xlsx"
+	frappe.response["filecontent"] = xlsx.getvalue()
+	frappe.response["type"] = "binary"

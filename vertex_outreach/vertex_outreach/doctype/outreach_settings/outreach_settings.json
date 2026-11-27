@@ -9,7 +9,9 @@
   "excluded_countries_section",
   "excluded_countries",
   "meetings_section",
-  "time_slots"
+  "time_slots",
+  "operations_section",
+  "teams"
  ],
  "fields": [
   {
@@ -47,12 +49,24 @@
    "fieldtype": "Table",
    "label": "Time Slots",
    "options": "Meeting Log Option"
+  },
+  {
+   "fieldname": "operations_section",
+   "fieldtype": "Section Break",
+   "label": "Operations"
+  },
+  {
+   "fieldname": "teams",
+   "fieldtype": "Table",
+   "label": "Teams",
+   "options": "Meeting Log Option",
+   "description": "The teams staff belong to, offered on each Staff Profile."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-03 18:00:00.000000",
+ "modified": "2026-11-27 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Settings",
@@ -73,6 +87,15 @@
    "print": 1,
    "read": 1,
    "role": "Outreach Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Operations Director",
    "share": 1,
    "write": 1
   }

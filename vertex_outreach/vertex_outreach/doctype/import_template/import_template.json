@@ -1,0 +1,130 @@
+{
+ "actions": [],
+ "autoname": "field:template_name",
+ "creation": "2026-11-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "template_name",
+  "source_kind",
+  "column_break_1",
+  "sheet_name",
+  "header_row",
+  "default_team",
+  "columns_section",
+  "columns"
+ ],
+ "fields": [
+  {
+   "fieldname": "template_name",
+   "fieldtype": "Data",
+   "label": "Template name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "Upload",
+   "description": "Only Upload works for now; Google Sheet and SharePoint come later.",
+   "fieldname": "source_kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Source",
+   "options": "Upload\nGoogle Sheet\nSharePoint Excel",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Leave empty to read the first sheet.",
+   "fieldname": "sheet_name",
+   "fieldtype": "Data",
+   "label": "Sheet / tab name"
+  },
+  {
+   "default": "1",
+   "description": "The row with the column names. If it isn't there, the first 20 rows are searched.",
+   "fieldname": "header_row",
+   "fieldtype": "Int",
+   "label": "Header row",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "default_team",
+   "fieldtype": "Select",
+   "label": "Default team"
+  },
+  {
+   "fieldname": "columns_section",
+   "fieldtype": "Section Break",
+   "label": "Columns"
+  },
+  {
+   "fieldname": "columns",
+   "fieldtype": "Table",
+   "label": "Column mapping",
+   "options": "Import Template Column",
+   "reqd": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Import Template",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Operations Director",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Outreach Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Daily Reporter"
+  },
+  {
+   "read": 1,
+   "role": "Team Lead"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

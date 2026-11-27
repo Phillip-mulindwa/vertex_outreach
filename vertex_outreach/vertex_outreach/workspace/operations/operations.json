@@ -1,0 +1,84 @@
+{
+ "charts": [],
+ "content": "[{\"id\": \"ophdr00001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Operations</b></span>\", \"col\": 12}}, {\"id\": \"opshort0000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Operations\", \"col\": 3}}, {\"id\": \"opshort0001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Report Import\", \"col\": 3}}, {\"id\": \"opshort0002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Staff Profile\", \"col\": 3}}, {\"id\": \"opshort0004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Import Template\", \"col\": 3}}]",
+ "creation": "2026-11-27 10:00:00.000000",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "hide_custom": 0,
+ "icon": "dashboard",
+ "idx": 0,
+ "indicator_color": "blue",
+ "is_hidden": 0,
+ "label": "Operations",
+ "links": [],
+ "modified": "2026-11-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Operations",
+ "number_cards": [],
+ "owner": "Administrator",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [
+  {
+   "role": "Operations Director"
+  },
+  {
+   "role": "Outreach Manager"
+  },
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Team Lead"
+  },
+  {
+   "role": "Daily Reporter"
+  }
+ ],
+ "sequence_id": 53.0,
+ "shortcuts": [
+  {
+   "color": "Blue",
+   "doctype": "Workspace Shortcut",
+   "label": "Operations",
+   "link_to": "operations",
+   "type": "Page"
+  },
+  {
+   "color": "Green",
+   "doctype": "Workspace Shortcut",
+   "label": "Report Import",
+   "link_to": "Report Import",
+   "type": "DocType",
+   "doc_view": "List"
+  },
+  {
+   "color": "Orange",
+   "doctype": "Workspace Shortcut",
+   "label": "Duplicate claims",
+   "link_to": "Partner Win",
+   "type": "DocType",
+   "doc_view": "List",
+   "stats_filter": "{\"review_status\": \"Pending review\"}"
+  },
+  {
+   "color": "Grey",
+   "doctype": "Workspace Shortcut",
+   "label": "Staff Profile",
+   "link_to": "Staff Profile",
+   "type": "DocType",
+   "doc_view": "List"
+  },
+  {
+   "color": "Grey",
+   "doctype": "Workspace Shortcut",
+   "label": "Import Template",
+   "link_to": "Import Template",
+   "type": "DocType",
+   "doc_view": "List"
+  }
+ ],
+ "title": "Operations"
+}

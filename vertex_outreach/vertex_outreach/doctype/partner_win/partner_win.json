@@ -1,0 +1,180 @@
+{
+ "actions": [],
+ "autoname": "PW-.#####",
+ "creation": "2026-11-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "partner",
+  "company",
+  "win_type",
+  "win_date",
+  "credited_to",
+  "column_break_1",
+  "duplicate_of",
+  "review_status",
+  "reviewed_by",
+  "removed_from_source",
+  "source_section",
+  "source_import_row",
+  "import_row_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "partner",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Partner",
+   "options": "Outreach Contact",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Company"
+  },
+  {
+   "fieldname": "win_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Win",
+   "options": "SLA signed\nPortal access given",
+   "reqd": 1
+  },
+  {
+   "fieldname": "win_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "credited_to",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Credited to",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Another win already credits this partner with this win, so this one doesn't count.",
+   "fieldname": "duplicate_of",
+   "fieldtype": "Link",
+   "label": "Duplicate of",
+   "options": "Partner Win",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "review_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Review",
+   "options": "\nPending review\nApproved\nRejected\nSuperseded",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "fieldtype": "Link",
+   "label": "Reviewed by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "description": "Its row is missing from a newer upload of the same report, so it doesn't count.",
+   "fieldname": "removed_from_source",
+   "fieldtype": "Check",
+   "label": "Removed from source",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "source_section",
+   "fieldtype": "Section Break",
+   "label": "Source"
+  },
+  {
+   "fieldname": "source_import_row",
+   "fieldtype": "Link",
+   "label": "Import row",
+   "options": "Report Import Row",
+   "read_only": 1
+  },
+  {
+   "fieldname": "import_row_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Row key",
+   "read_only": 1,
+   "search_index": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Partner Win",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Operations Director",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Outreach Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Team Lead"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "win_date",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "company",
+ "track_changes": 1
+}

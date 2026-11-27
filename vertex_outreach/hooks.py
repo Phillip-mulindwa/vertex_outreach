@@ -125,6 +125,15 @@ boot_session = "vertex_outreach.access.trim_checker_boot"
 
 permission_query_conditions = {
 	"User": "vertex_outreach.access.user_query_conditions",
+	# Team Leads see their own team's records only
+	"Meeting Log": "vertex_outreach.operations.scope.meeting_log_conditions",
+	"Partner Win": "vertex_outreach.operations.scope.partner_win_conditions",
+	"Report Import Row": "vertex_outreach.operations.scope.import_row_conditions",
+}
+has_permission = {
+	"Meeting Log": "vertex_outreach.operations.scope.meeting_log_permission",
+	"Partner Win": "vertex_outreach.operations.scope.partner_win_permission",
+	"Report Import Row": "vertex_outreach.operations.scope.import_row_permission",
 }
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",

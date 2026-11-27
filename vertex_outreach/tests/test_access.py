@@ -122,7 +122,7 @@ class TestCheckerDesk(CheckerTestCase):
 		frappe.set_user(MANAGER)
 		self.assertEqual(
 			[p.name for p in get_workspace_sidebar_items()["pages"]],
-			["Outreach", "Outreach Admin", "Meetings"],
+			["Outreach", "Outreach Admin", "Meetings", "Operations"],
 		)
 		frappe.set_user("Administrator")
 		names = [p.name for p in get_workspace_sidebar_items()["pages"]]

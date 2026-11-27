@@ -8,6 +8,8 @@ from frappe.utils import escape_html
 
 from vertex_outreach.contacts import country_region, drop_inherited_countries
 from vertex_outreach.identifiers import normalize_phone
+from vertex_outreach.operations.importer import match_staff_quietly
+from vertex_outreach.operations.metrics import clear_cache as clear_metrics_cache
 from vertex_outreach.meetings import (
 	apply_to_lead,
 	clean_email,
@@ -27,13 +29,16 @@ class MeetingLog(Document):
 			drop_inherited_countries(self)
 
 	def before_validate(self):
-		if self.is_new() and not self.time_slot:
+		# a daily-report row without a time keeps an empty slot
+		if self.is_new() and not self.time_slot and not self.import_row_key:
 			self.time_slot = current_time_slot()
 
 	def validate(self):
 		self._validate_time_slot()
 		self.company = (self.company or "").strip() or None
 		self.contacted_by = (self.contacted_by or "").strip() or None
+		if not self.staff and self.contacted_by:
+			self.staff = match_staff_quietly(self.contacted_by)
 		self.email = clean_email(self.email)
 		self.number, whatsapp = clean_number(self.number, self.country)
 		if not self.email and not self.number:
@@ -57,6 +62,10 @@ class MeetingLog(Document):
 
 	def on_update(self):
 		apply_to_lead(self)
+		clear_metrics_cache()
+
+	def on_trash(self):
+		clear_metrics_cache()
 
 	def _validate_time_slot(self):
 		"""Time takes the slots listed in Outreach Settings; one removed since stays on old meetings."""
@@ -70,3 +79,7 @@ class MeetingLog(Document):
 			),
 			title=_("Not a time slot"),
 		)
+
+
+def on_doctype_update():
+	frappe.db.add_index("Meeting Log", ["staff", "meeting_date"])

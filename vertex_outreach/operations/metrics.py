@@ -1,0 +1,219 @@
+# Copyright (c) 2026, Vertex International Recruitment and contributors
+# For license information, please see license.txt
+
+"""The single source of every Operations number.
+
+Each metric is defined once in METRICS: the table it counts and the condition a record must meet.
+The per-user totals (aggregate) and the records behind a number (records) are both built from
+that one definition, so a dashboard cell always equals the list it opens. Meetings Removed from
+source, duplicate or rejected Partner Wins, and Duplicate/Error import rows never count.
+"""
+
+import hashlib
+import json
+from collections import defaultdict
+from datetime import date, timedelta
+
+import frappe
+from frappe.utils import getdate
+
+from vertex_outreach.meetings import DONE
+
+CACHE_PREFIX = "vo_ops_metrics"
+CACHE_SECONDS = 60
+
+MEETING, WIN, REPORT = "meeting", "win", "report"
+SOURCES = {
+	MEETING: {"table": "tabMeeting Log", "user": "staff", "date": "meeting_date", "doctype": "Meeting Log"},
+	WIN: {"table": "tabPartner Win", "user": "credited_to", "date": "win_date", "doctype": "Partner Win"},
+	REPORT: {
+		"table": "tabReport Import Row",
+		"user": "staff",
+		"date": "row_date",
+		"doctype": "Report Import Row",
+	},
+}
+BASE = {
+	MEETING: "`removed_from_source` = 0",
+	WIN: "`removed_from_source` = 0 and ifnull(`duplicate_of`, '') = '' "
+	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded')",
+	REPORT: "`status` in ('Imported', 'Updated', 'Warning', 'Duplicate')",
+}
+HELD = f"`status` = '{DONE}'"
+
+# metric -> (source, condition), in the dashboard's column order
+METRICS = {
+	"meetings_held": (MEETING, HELD),
+	"new": (MEETING, f"{HELD} and `meeting_type` = 'New'"),
+	"second": (MEETING, f"{HELD} and `meeting_type` = 'Second'"),
+	"follow_up": (MEETING, f"{HELD} and `meeting_type` = 'Follow-up'"),
+	"no_shows": (MEETING, "`status` = 'No-show'"),
+	"rescheduled": (MEETING, "`status` = 'Rescheduled'"),
+	"slas_signed": (WIN, "`win_type` = 'SLA signed'"),
+	"portal_given": (WIN, "`win_type` = 'Portal access given'"),
+	"report_in": (REPORT, "1 = 1"),
+}
+METRIC_LABELS = {
+	"meetings_held": "Meetings held",
+	"new": "New",
+	"second": "Second",
+	"follow_up": "Follow-up",
+	"no_shows": "No-shows",
+	"rescheduled": "Rescheduled",
+	"slas_signed": "SLAs signed",
+	"portal_given": "Portal given",
+	"report_in": "Report in",
+}
+
+
+def empty() -> dict:
+	return {m: 0 for m in METRICS}
+
+
+def _where(source: str, from_date, to_date, users: list[str] | None) -> tuple[str, dict]:
+	s = SOURCES[source]
+	where = [
+		BASE[source],
+		f"`{s['user']}` is not null",
+		f"`{s['date']}` between %(from_date)s and %(to_date)s",
+	]
+	values = {"from_date": getdate(from_date), "to_date": getdate(to_date)}
+	if users is not None:
+		where.append(f"`{s['user']}` in %(users)s")
+		values["users"] = tuple(users) or ("",)
+	return " and ".join(f"({w})" for w in where), values
+
+
+def per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tuple[str, date], dict]:
+	"""{(user, date): metrics} for every user and day with any activity. Three grouped queries
+	(meetings, wins, report rows), whatever the number of users."""
+	out: dict[tuple[str, date], dict] = defaultdict(empty)
+	for source in (MEETING, WIN, REPORT):
+		s = SOURCES[source]
+		metrics = [m for m, (src, _c) in METRICS.items() if src == source]
+		if source == REPORT:
+			selects = "1 as `report_in`"
+		else:
+			selects = ", ".join(f"sum(case when {METRICS[m][1]} then 1 else 0 end) as `{m}`" for m in metrics)
+		where, values = _where(source, from_date, to_date, users)
+		rows = frappe.db.sql(
+			f"""select `{s['user']}` as user, `{s['date']}` as day, {selects}
+			from `{s['table']}` where {where}
+			group by `{s['user']}`, `{s['date']}`""",  # noqa: S608 - fixed column names only
+			values,
+			as_dict=True,
+		)
+		for r in rows:
+			bucket = out[(r.user, getdate(r.day))]
+			for m in metrics:
+				bucket[m] += int(r[m] or 0)
+	return dict(out)
+
+
+def per_user(from_date, to_date, users: list[str] | None = None) -> dict[str, dict]:
+	"""{user: metrics} summed over the dates; report_in is the number of days with a report."""
+	out: dict[str, dict] = defaultdict(empty)
+	for (user, _day), metrics in per_user_date(from_date, to_date, users).items():
+		for m, v in metrics.items():
+			out[user][m] += v
+	return dict(out)
+
+
+def per_team(from_date, to_date, users: list[str] | None = None) -> dict[str, dict]:
+	"""{team: metrics}; staff without a team are under ''."""
+	teams = user_teams()
+	out: dict[str, dict] = defaultdict(empty)
+	for user, metrics in per_user(from_date, to_date, users).items():
+		for m, v in metrics.items():
+			out[teams.get(user, "")][m] += v
+	return dict(out)
+
+
+def total(rows) -> dict:
+	out = empty()
+	for metrics in rows:
+		for m in METRICS:
+			out[m] += metrics.get(m, 0)
+	return out
+
+
+def user_teams() -> dict[str, str]:
+	return {
+		p.user: p.team or ""
+		for p in frappe.get_all("Staff Profile", fields=["user", "team"])
+	}
+
+
+def period_range(day, period: str = "Day") -> tuple[date, date]:
+	"""Day: that day; Week: Monday to Sunday; Month: the calendar month."""
+	day = getdate(day)
+	if period == "Week":
+		start = day - timedelta(days=day.weekday())
+		return start, start + timedelta(days=6)
+	if period == "Month":
+		start = day.replace(day=1)
+		following = (start + timedelta(days=32)).replace(day=1)
+		return start, following - timedelta(days=1)
+	return day, day
+
+
+def records(metric: str, from_date, to_date, users: list[str] | None = None) -> list[dict]:
+	"""The records behind one number, built from the same definition as the number."""
+	source, condition = METRICS[metric]
+	where, values = _where(source, from_date, to_date, users)
+	where = f"{where} and ({condition})"
+	if source == MEETING:
+		sql = f"""select m.name, 'Meeting Log' as doctype, m.company, m.meeting_date as day,
+				m.time_slot as time,
+				m.status, m.meeting_type, m.outcome, m.notes, m.staff as user, m.lead as partner,
+				r.row_number, r.report_import, ri.file
+			from (select * from `tabMeeting Log` where {where}) m
+			left join `tabReport Import Row` r on r.name = m.source_import_row
+			left join `tabReport Import` ri on ri.name = r.report_import
+			order by m.meeting_date, m.time_slot, m.creation"""
+	elif source == WIN:
+		sql = f"""select w.name, 'Partner Win' as doctype, w.company, w.win_date as day, '' as time,
+				w.win_type as status, '' as meeting_type, '' as outcome, '' as notes, w.credited_to as user,
+				w.partner, r.row_number, r.report_import, ri.file
+			from (select * from `tabPartner Win` where {where}) w
+			left join `tabReport Import Row` r on r.name = w.source_import_row
+			left join `tabReport Import` ri on ri.name = r.report_import
+			order by w.win_date, w.creation"""
+	else:
+		sql = f"""select r.name, 'Report Import Row' as doctype, r.company, r.row_date as day, '' as time,
+				r.status, '' as meeting_type, '' as outcome, r.messages as notes, r.staff as user,
+				r.partner, r.row_number, r.report_import, ri.file
+			from (select * from `tabReport Import Row` where {where}) r
+			left join `tabReport Import` ri on ri.name = r.report_import
+			order by r.row_date, r.row_number"""
+	return frappe.db.sql(sql, values, as_dict=True)  # noqa: S608 - fixed column names only
+
+
+def count(metric: str, from_date, to_date, users: list[str] | None = None) -> int:
+	"""How many records stand behind `metric` (report_in: days with a report)."""
+	rows = records(metric, from_date, to_date, users)
+	if metric == "report_in":
+		return len({(r.user, getdate(r.day)) for r in rows})
+	return len(rows)
+
+
+# Cache
+# -----
+
+
+def cache_key(*parts) -> str:
+	digest = hashlib.sha1(json.dumps(parts, default=str, sort_keys=True).encode()).hexdigest()
+	return f"{CACHE_PREFIX}:{digest}"
+
+
+def cached(key: str, compute):
+	value = frappe.cache.get_value(key)
+	if value is None:
+		value = compute()
+		frappe.cache.set_value(key, value, expires_in_sec=CACHE_SECONDS)
+	return value
+
+
+def clear_cache(*args, **kwargs):
+	"""After every import, and when a meeting or win is saved by hand."""
+	frappe.cache.delete_keys(CACHE_PREFIX)

@@ -107,6 +107,28 @@ bench --site <site> execute vertex_outreach.bulk.import_folder \
 (the old names still work);
 `source` defaults to each file's name.
 
+### Daily reports and the Operations dashboard
+
+Staff with the **Daily Reporter** role upload their daily meetings sheet (XLSX or CSV) as a
+**Report Import**; download the ready-made sheet from the form or the "Daily Meetings v1" Import
+Template. Columns are matched by header name (any order, case and spaces ignored), each row is
+checked, and good rows become a Meeting Log, Partner Wins (SLA signed, portal access given; one
+credit per partner and win type, later claims go to "Duplicate claims" for review) and a ToDo for
+the next action. Processing runs on the `long` queue; the same file uploaded again is skipped, and
+rows re-uploaded with the same date, staff, partner, type and time update their records.
+
+`/app/operations` shows per person per day, week or month: meetings held (New / Second /
+Follow-up), no-shows, SLAs signed, portal access given and whether a report came in. Every number
+opens the records behind it. Operations Director, Outreach Manager and System Manager see everyone;
+a Team Lead sees only the staff whose Staff Profile names them. All numbers come from
+`vertex_outreach/operations/metrics.py`.
+
+Try it with `vertex_outreach/tests/fixtures/daily_report_fixture.xlsx` after creating its staff (never on production):
+
+```bash
+bench --site <site> execute vertex_outreach.operations.demo.load
+```
+
 ### Demo data
 
 ```bash

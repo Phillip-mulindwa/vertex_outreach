@@ -1,0 +1,227 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "report_import",
+  "row_number",
+  "status",
+  "action",
+  "messages",
+  "column_break_1",
+  "template",
+  "row_key",
+  "row_date",
+  "staff",
+  "company",
+  "partner",
+  "links_section",
+  "meeting_log",
+  "sla_win",
+  "column_break_2",
+  "portal_win",
+  "todo",
+  "raw_section",
+  "raw_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "report_import",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Report Import",
+   "options": "Report Import",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "row_number",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Row",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Imported\nUpdated\nWarning\nError\nDuplicate\nRemoved from source",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "What happened to the records for a row with warnings.",
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "label": "Action",
+   "options": "\nInserted\nUpdated",
+   "read_only": 1
+  },
+  {
+   "fieldname": "messages",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Messages",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "template",
+   "fieldtype": "Link",
+   "label": "Template",
+   "options": "Import Template",
+   "read_only": 1
+  },
+  {
+   "fieldname": "row_key",
+   "fieldtype": "Data",
+   "label": "Row key",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "row_date",
+   "fieldtype": "Date",
+   "in_standard_filter": 1,
+   "label": "Date",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "staff",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Staff",
+   "options": "User",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "partner",
+   "fieldtype": "Link",
+   "label": "Partner",
+   "options": "Outreach Contact",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "links_section",
+   "fieldtype": "Section Break",
+   "label": "Records"
+  },
+  {
+   "fieldname": "meeting_log",
+   "fieldtype": "Link",
+   "label": "Meeting Log",
+   "options": "Meeting Log",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sla_win",
+   "fieldtype": "Link",
+   "label": "SLA win",
+   "options": "Partner Win",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "portal_win",
+   "fieldtype": "Link",
+   "label": "Portal win",
+   "options": "Partner Win",
+   "read_only": 1
+  },
+  {
+   "fieldname": "todo",
+   "fieldtype": "Link",
+   "label": "ToDo",
+   "options": "ToDo",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "raw_section",
+   "fieldtype": "Section Break",
+   "label": "Row as uploaded"
+  },
+  {
+   "fieldname": "raw_json",
+   "fieldtype": "Code",
+   "label": "Raw",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Report Import Row",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Operations Director"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Outreach Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Team Lead"
+  },
+  {
+   "if_owner": 1,
+   "read": 1,
+   "role": "Daily Reporter"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "company"
+}

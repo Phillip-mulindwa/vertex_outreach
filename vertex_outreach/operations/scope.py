@@ -1,0 +1,97 @@
+# Copyright (c) 2026, Vertex International Recruitment and contributors
+# For license information, please see license.txt
+
+"""Who may see whose numbers.
+
+Operations Director, Outreach Manager and System Manager see everyone. A Team Lead without one of
+those roles sees only the staff whose Staff Profile names them as team lead, and themselves. This
+is enforced on the server: the Operations API and the list permission queries both use
+allowed_users().
+"""
+
+import frappe
+
+OPERATIONS_DIRECTOR = "Operations Director"
+TEAM_LEAD = "Team Lead"
+DAILY_REPORTER = "Daily Reporter"
+OPERATIONS_ROLES = (OPERATIONS_DIRECTOR, TEAM_LEAD, DAILY_REPORTER)
+SEE_ALL_ROLES = (OPERATIONS_DIRECTOR, "Outreach Manager", "System Manager")
+DASHBOARD_ROLES = (*SEE_ALL_ROLES, TEAM_LEAD)
+REVIEW_ROLES = (OPERATIONS_DIRECTOR, "Outreach Manager", "System Manager")
+STAFF_PROFILE = "Staff Profile"
+
+
+def sees_everyone(user: str | None = None) -> bool:
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return True
+	return not set(SEE_ALL_ROLES).isdisjoint(frappe.get_roles(user))
+
+
+def is_team_lead_only(user: str | None = None) -> bool:
+	user = user or frappe.session.user
+	return not sees_everyone(user) and TEAM_LEAD in frappe.get_roles(user)
+
+
+def allowed_users(user: str | None = None) -> list[str] | None:
+	"""None when `user` sees everyone, else the users whose numbers they may see."""
+	user = user or frappe.session.user
+	if sees_everyone(user):
+		return None
+	if TEAM_LEAD not in frappe.get_roles(user):
+		return []
+	team = frappe.get_all(STAFF_PROFILE, filters={"team_lead": user}, pluck="user")
+	return sorted(set(team) | {user})
+
+
+def allowed_teams(user: str | None = None) -> list[str] | None:
+	"""None when `user` sees every team, else the teams of the staff they lead."""
+	users = allowed_users(user)
+	if users is None:
+		return None
+	return sorted(
+		{
+			t
+			for t in frappe.get_all(
+				STAFF_PROFILE, filters={"user": ["in", users or [""]]}, pluck="team"
+			)
+			if t
+		}
+	)
+
+
+def _condition(user: str | None, table: str, field: str) -> str:
+	if not is_team_lead_only(user):
+		return ""
+	users = allowed_users(user) or [""]
+	return f"`tab{table}`.`{field}` in ({', '.join(frappe.db.escape(u) for u in users)})"
+
+
+def meeting_log_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	return _condition(user, "Meeting Log", "staff")
+
+
+def partner_win_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	return _condition(user, "Partner Win", "credited_to")
+
+
+def import_row_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	return _condition(user, "Report Import Row", "staff")
+
+
+def _has_permission(doc, user, field) -> bool | None:
+	if not is_team_lead_only(user):
+		return None  # the role permissions decide
+	return doc.get(field) in (allowed_users(user) or [])
+
+
+def meeting_log_permission(doc, ptype=None, user=None) -> bool | None:
+	return _has_permission(doc, user, "staff")
+
+
+def partner_win_permission(doc, ptype=None, user=None) -> bool | None:
+	return _has_permission(doc, user, "credited_to")
+
+
+def import_row_permission(doc, ptype=None, user=None) -> bool | None:
+	return _has_permission(doc, user, "staff")

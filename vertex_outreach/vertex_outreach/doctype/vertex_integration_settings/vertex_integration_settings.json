@@ -1,0 +1,83 @@
+{
+ "actions": [],
+ "creation": "2026-11-27 10:00:00.000000",
+ "description": "Credentials for reading live daily reports (a later phase). Nothing here is in code or git.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "google_section",
+  "google_service_account_email",
+  "google_service_account_json",
+  "microsoft_section",
+  "microsoft_tenant_id",
+  "microsoft_client_id",
+  "microsoft_client_secret"
+ ],
+ "fields": [
+  {
+   "fieldname": "google_section",
+   "fieldtype": "Section Break",
+   "label": "Google Sheets"
+  },
+  {
+   "fieldname": "google_service_account_email",
+   "fieldtype": "Data",
+   "label": "Service account email",
+   "read_only": 0
+  },
+  {
+   "description": "Paste the whole JSON key file. It is stored encrypted.",
+   "fieldname": "google_service_account_json",
+   "fieldtype": "Password",
+   "label": "Service account JSON key",
+   "length": 10000
+  },
+  {
+   "fieldname": "microsoft_section",
+   "fieldtype": "Section Break",
+   "label": "Microsoft (SharePoint Excel)"
+  },
+  {
+   "fieldname": "microsoft_tenant_id",
+   "fieldtype": "Data",
+   "label": "Tenant ID"
+  },
+  {
+   "fieldname": "microsoft_client_id",
+   "fieldtype": "Data",
+   "label": "Application (client) ID"
+  },
+  {
+   "fieldname": "microsoft_client_secret",
+   "fieldtype": "Password",
+   "label": "Client secret",
+   "length": 1000
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Vertex Integration Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Operations Director",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

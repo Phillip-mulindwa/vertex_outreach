@@ -49,7 +49,8 @@ const names = fields.map((f) => f.fieldname);
 
 // the form's ten fields, in its order
 const form_fields = meta.fields
-	.filter((f) => !["Section Break", "Column Break"].includes(f.fieldtype) && !f.hidden)
+	// the daily report's fields (depends_on) show only on imported meetings, never in the dialog
+	.filter((f) => !["Section Break", "Column Break"].includes(f.fieldtype) && !f.hidden && !f.depends_on)
 	.map((f) => f.fieldname);
 const dialog_fields = names.filter((n) => form_fields.includes(n));
 assert.deepStrictEqual(dialog_fields, form_fields);
@@ -68,7 +69,7 @@ function rows(list, keep) {
 const in_form = (f) => form_fields.includes(f.fieldname);
 assert.deepStrictEqual(
 	rows(fields, in_form),
-	rows(meta.fields, (f) => !f.hidden)
+	rows(meta.fields, (f) => !f.hidden && !f.depends_on)
 );
 
 // a Search button right after Email and after Number, in the same column

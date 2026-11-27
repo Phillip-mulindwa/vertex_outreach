@@ -20,6 +20,7 @@
   "status",
   "uploaded_by",
   "next_follow_up",
+  "partner_stage",
   "column_break_status",
   "claimed_on",
   "last_contacted_on",
@@ -139,6 +140,15 @@
    "label": "Next Follow-up"
   },
   {
+   "fieldname": "partner_stage",
+   "fieldtype": "Select",
+   "label": "Partner stage",
+   "options": "\nProspect\nMeeting held\nSLA signed\nPortal active",
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Set by daily reports; it only ever moves forward."
+  },
+  {
    "fieldname": "column_break_status",
    "fieldtype": "Column Break"
   },
@@ -208,7 +218,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-09 10:00:00.000000",
+ "modified": "2026-11-27 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",

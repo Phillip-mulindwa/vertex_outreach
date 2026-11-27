@@ -25,7 +25,15 @@
   "status",
   "follow_up",
   "outcome",
-  "lead"
+  "lead",
+  "report_section",
+  "staff",
+  "meeting_type",
+  "source_import_row",
+  "column_break_report",
+  "notes",
+  "removed_from_source",
+  "import_row_key"
  ],
  "fields": [
   {
@@ -40,7 +48,8 @@
    "reqd": 1,
    "default": "Today",
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "column_break_date",
@@ -159,11 +168,70 @@
    "read_only": 1,
    "ignore_user_permissions": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "report_section",
+   "fieldtype": "Section Break",
+   "label": "From the daily report",
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "staff",
+   "fieldtype": "Link",
+   "label": "Staff",
+   "options": "User",
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "description": "Whose meeting this is. Hand-entered meetings get it from Contacted by when that matches a staff name.",
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "meeting_type",
+   "fieldtype": "Select",
+   "label": "Meeting type",
+   "options": "\nNew\nSecond\nFollow-up",
+   "in_standard_filter": 1,
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "source_import_row",
+   "fieldtype": "Link",
+   "label": "Import row",
+   "options": "Report Import Row",
+   "read_only": 1,
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "column_break_report",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "description": "The outcome as written in the daily report.",
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "removed_from_source",
+   "fieldtype": "Check",
+   "label": "Removed from source",
+   "read_only": 1,
+   "description": "Its row is missing from a newer upload of the same report, so it doesn't count.",
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "import_row_key",
+   "fieldtype": "Data",
+   "label": "Row key",
+   "read_only": 1,
+   "hidden": 1,
+   "search_index": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-03 18:00:00.000000",
+ "modified": "2026-11-27 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meeting Log",
@@ -203,6 +271,24 @@
    "role": "Meeting Logger",
    "share": 1,
    "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Operations Director",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "role": "Team Lead"
   }
  ],
  "quick_entry": 1,

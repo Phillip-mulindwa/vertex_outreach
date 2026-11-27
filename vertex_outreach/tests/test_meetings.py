@@ -88,9 +88,14 @@ class TestDocType(MeetingTestCase):
 	def test_fields_and_their_order(self):
 		meta = frappe.get_meta(MEETING_LOG)
 		data_fields = [f for f in meta.fields if f.fieldtype not in ("Section Break", "Column Break")]
-		self.assertEqual([f.fieldname for f in data_fields], [*MEETING_FIELDS, "lead"])
+		# the daily report's fields come last and show only on imported meetings
 		self.assertEqual(
-			[f.label for f in data_fields if not f.hidden],
+			[f.fieldname for f in data_fields],
+			[*MEETING_FIELDS, "lead", "staff", "meeting_type", "source_import_row", "notes",
+				"removed_from_source", "import_row_key"],
+		)
+		self.assertEqual(
+			[f.label for f in data_fields if not f.hidden and not f.depends_on],
 			[
 				"Date",
 				"Time",
@@ -127,10 +132,10 @@ class TestDocType(MeetingTestCase):
 				rows.append(row)
 			elif f.fieldtype == "Column Break":
 				row.append([])
-			elif not f.hidden:
+			elif not f.hidden and not f.depends_on:  # depends_on: only on imported meetings
 				row[-1].append(f.fieldname)
 		self.assertEqual(
-			[[c for c in r if c] for r in rows],
+			[[c for c in r if c] for r in rows if any(r)],
 			[
 				[["meeting_date"], ["time_slot"]],
 				[["email"], ["number"]],
