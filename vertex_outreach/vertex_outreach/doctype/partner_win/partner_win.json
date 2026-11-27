@@ -13,8 +13,12 @@
   "column_break_1",
   "duplicate_of",
   "review_status",
-  "reviewed_by",
   "removed_from_source",
+  "decision_section",
+  "decided_by",
+  "decided_on",
+  "column_break_decision",
+  "decision_reason",
   "source_section",
   "source_import_row",
   "import_row_key"
@@ -85,17 +89,39 @@
    "read_only": 1
   },
   {
-   "fieldname": "reviewed_by",
-   "fieldtype": "Link",
-   "label": "Reviewed by",
-   "options": "User",
-   "read_only": 1
-  },
-  {
    "description": "Its row is missing from a newer upload of the same report, so it doesn't count.",
    "fieldname": "removed_from_source",
    "fieldtype": "Check",
    "label": "Removed from source",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:[\"Approved\", \"Rejected\", \"Superseded\"].includes(doc.review_status)",
+   "fieldname": "decision_section",
+   "fieldtype": "Section Break",
+   "label": "Review decision"
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Decided by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Decided on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_decision",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "decision_reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
    "read_only": 1
   },
   {
@@ -122,7 +148,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-27 10:00:00.000000",
+ "modified": "2026-11-28 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Partner Win",

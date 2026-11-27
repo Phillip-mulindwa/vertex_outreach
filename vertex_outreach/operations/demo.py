@@ -15,6 +15,8 @@ from datetime import date
 
 import frappe
 
+from frappe import _
+
 from vertex_outreach.contacts import CONTACT, CONTACTED
 from vertex_outreach.operations.scope import DAILY_REPORTER, OPERATIONS_DIRECTOR, TEAM_LEAD
 
@@ -32,6 +34,18 @@ LAKEVIEW = {
 	"email": "lakeview@college-vo.example",
 	"whatsapp": "+254712000001",
 }
+
+
+def require_developer_mode():
+	"""Demo data never goes on a real site: only where developer_mode is on in site_config.json."""
+	if not frappe.conf.get("developer_mode"):
+		frappe.throw(
+			_(
+				"The Operations demo only runs on a development site. Turn on developer_mode in this "
+				"site's site_config.json first; never do that on production."
+			),
+			title=_("Not a development site"),
+		)
 
 
 def make_user(email: str, first: str, last: str, roles: list[str], password: str | None = None) -> str:
@@ -103,6 +117,7 @@ def setup_lakeview(staff_user: str | None = None) -> str:
 
 
 def load(password: str = "Vertex-Demo-2026!"):
+	require_developer_mode()
 	users = setup_staff(DOMAIN, password)
 	setup_lakeview(users["brian.mutua"])
 	frappe.db.commit()
@@ -116,13 +131,16 @@ def clear():
 	the prospects they added, and Lakeview College. The demo users and Staff Profiles stay.
 
 	bench --site vertex.localhost execute vertex_outreach.operations.demo.clear"""
+	require_developer_mode()
 	staff = frappe.get_all("User", filters={"name": ["like", f"%@{DOMAIN}"]}, pluck="name")
 	imports = frappe.get_all(
 		"Report Import", filters={"uploaded_by": ["in", staff or [""]]}, fields=["name", "file"]
 	)
 	names = [i.name for i in imports]
 	rows = frappe.get_all(
-		"Report Import Row", filters={"report_import": ["in", names or [""]]}, fields=["name", "row_key", "todo"]
+		"Report Import Row",
+		filters={"report_import": ["in", names or [""]]},
+		fields=["name", "row_key", "todo"],
 	)
 	keys = [r.row_key for r in rows if r.row_key] or [""]
 	prospects = frappe.get_all(
@@ -143,7 +161,8 @@ def clear():
 	drop("Meeting Log", {"import_row_key": ["in", keys]})
 	drop("Meeting Log", {"lead": ["in", leads or [""]]})
 	drop("Report Import Row", {"report_import": ["in", names or [""]]})
-	for lead in frappe.get_all(CONTACT, filters={"name": ["in", leads or [""]]}, fields=["email", "whatsapp"]):
+	identities = frappe.get_all(CONTACT, filters={"name": ["in", leads or [""]]}, fields=["email", "whatsapp"])
+	for lead in identities:
 		for field in ("email", "whatsapp"):
 			if lead.get(field):
 				drop("Signed Partner", {field: lead.get(field)})

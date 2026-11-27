@@ -52,8 +52,43 @@ def row(day=23, staff="Amina Okello", company="Sunrise Academy", email="info@sun
 		portal, next_action, next_date, at)
 
 
+# Every staff name the tests write in sheets
+STAFF_NAMES = ("Amina Okello", "Brian Mutua", "Chloe Nakato", "Tess Lead", "Dina Director", "Dan Newstaff",
+	"Lena Left")
+FIXTURE_NUMBERS = ("+254712000001", "+255754123456")
+
+
+def start_from_a_clean_slate():
+	"""Make the tests independent of what the site holds (the Operations demo, real imports...).
+
+	Inside the test's transaction, which is rolled back afterwards: removes operations records,
+	meetings credited to anyone, the leads and signed partners the tests' emails and numbers would
+	match, and disables other users who share the tests' staff names. Only DML, so nothing commits."""
+	sql = frappe.db.sql
+	for table in ("Report Import Row", "Report Import", "Partner Win", "Staff Profile"):
+		sql(f"delete from `tab{table}`")
+	sql("delete from `tabStaff Alias` where parenttype = 'Staff Profile'")
+	numbers = {"numbers": FIXTURE_NUMBERS}
+	leads = sql(
+		"""select name from `tabOutreach Contact`
+		where email like '%%-vo.example' or whatsapp in %(numbers)s""",
+		numbers,
+		pluck=True,
+	)
+	if leads:
+		sql("delete from `tabToDo` where reference_type = 'Outreach Contact' and reference_name in %(l)s",
+			{"l": leads})
+		sql("delete from `tabMeeting Log` where lead in %(l)s", {"l": leads})
+		sql("delete from `tabOutreach Contact` where name in %(l)s", {"l": leads})
+	sql("delete from `tabSigned Partner` where email like '%%-vo.example' or whatsapp in %(numbers)s", numbers)
+	sql("delete from `tabMeeting Log` where ifnull(staff, '') != '' or ifnull(import_row_key, '') != ''")
+	sql("update `tabUser` set enabled = 0 where full_name in %(names)s", {"names": STAFF_NAMES})
+
+
 class OperationsTestCase(FrappeTestCase):
 	def setUp(self):
+		self.addCleanup(frappe.db.rollback)
+		start_from_a_clean_slate()
 		self.addCleanup(frappe.db.rollback)
 		self.addCleanup(frappe.set_user, "Administrator")
 		self.today = patch("vertex_outreach.operations.importer.today", return_value=TODAY)
@@ -203,6 +238,43 @@ class TestStaffMatching(OperationsTestCase):
 		self.assertIsNone(user)
 		self.assertIn("Unknown staff", problem)
 
+	def test_misspelled_name_is_an_error_and_creates_nothing(self):
+		users, profiles = frappe.db.count("User"), frappe.db.count("Staff Profile")
+		imp = self.upload(xlsx([row(staff="Amina Okelo"), row(staff="Ann Unknown", at="10:00")]))
+		rows = self.rows(imp)
+		for n in (2, 3):
+			self.assertEqual(rows[n].status, "Error")
+			self.assertIn("Unknown staff", rows[n].messages)
+			self.assertFalse(rows[n].staff)
+			self.assertFalse(rows[n].meeting_log)
+		self.assertEqual((imp.errors, imp.imported), (2, 0))
+		self.assertEqual(frappe.db.count("User"), users)
+		self.assertEqual(frappe.db.count("Staff Profile"), profiles)
+		self.assertFalse(frappe.db.exists(CONTACT, {"email": "info@sunrise-vo.example"}))
+
+	def test_profile_only_for_an_enabled_user_without_one(self):
+		from vertex_outreach.operations.importer import ensure_staff_profile
+		from vertex_outreach.tests.test_access import make_user
+
+		new = make_user("dan.newstaff@vertex-vo.example", "Daily Reporter").name
+		frappe.db.set_value("User", new, {"first_name": "Dan", "last_name": "Newstaff"})
+		self.assertFalse(frappe.db.exists("Staff Profile", new))
+		imp = self.upload(xlsx([row(staff="Dan Newstaff")]))
+		self.assertEqual(imp.imported, 1)
+		profile = frappe.get_doc("Staff Profile", new)
+		self.assertEqual((profile.status, profile.team), ("Active", None))
+
+		gone = make_user("left.staff@vertex-vo.example", "Daily Reporter").name
+		frappe.db.set_value("User", gone, {"enabled": 0, "first_name": "Lena", "last_name": "Left"})
+		imp = self.upload(xlsx([row(staff="Lena Left")]))
+		self.assertIn("Unknown staff", self.rows(imp)[2].messages)
+		with self.assertRaises(frappe.ValidationError):
+			ensure_staff_profile(gone, None)
+		with self.assertRaises(frappe.ValidationError):
+			ensure_staff_profile("nobody@vertex-vo.example", None)
+		self.assertFalse(frappe.db.exists("Staff Profile", gone))
+		self.assertFalse(frappe.db.exists("Staff Profile", "nobody@vertex-vo.example"))
+
 	def test_an_alias_names_one_person(self):
 		doc = frappe.get_doc("Staff Profile", self.amina)
 		doc.append("aliases", {"alias": " BRI "})
@@ -288,6 +360,41 @@ class TestFixtureImport(OperationsTestCase):
 		self.assertEqual((original.duplicate_of, original.review_status), (claim, SUPERSEDED))
 		self.assertEqual(self.metric("slas_signed", self.amina, 25), 1)
 		self.assertEqual(self.metric("slas_signed", self.chloe, 24), 0)
+
+	def test_review_records_who_when_and_why_in_the_history(self):
+		claim = self.by_row[13].sla_win
+		original = self.by_row[6].sla_win
+		frappe.set_user(self.users["dina.director"])
+		result = review_claim(claim, APPROVED, reason="  Amina closed it; Chloe only did the intro  ")
+		frappe.set_user("Administrator")
+		self.assertEqual(result["decided_by"], self.users["dina.director"])
+		for name, status in ((claim, APPROVED), (original, SUPERSEDED)):
+			doc = frappe.get_doc("Partner Win", name)
+			self.assertEqual(doc.review_status, status)
+			self.assertEqual(doc.decided_by, self.users["dina.director"])
+			self.assertTrue(doc.decided_on)
+			self.assertEqual(doc.decision_reason, "Amina closed it; Chloe only did the intro")
+			changed = [
+				field
+				for v in frappe.get_all("Version", filters={"ref_doctype": "Partner Win", "docname": name},
+					pluck="data")
+				for field, _old, _new in frappe.parse_json(v).get("changed", [])
+			]
+			for field in ("review_status", "decided_by", "decided_on", "decision_reason"):
+				self.assertIn(field, changed, (name, field))
+		meta = frappe.get_meta("Partner Win")
+		self.assertEqual(meta.get_field("decision_section").depends_on,
+			'eval:["Approved", "Rejected", "Superseded"].includes(doc.review_status)')
+		self.assertTrue(meta.track_changes)
+		with self.assertRaises(frappe.ValidationError):
+			review_claim(claim, REJECTED)  # already decided
+
+	def test_reject_without_a_reason(self):
+		claim = self.by_row[13].sla_win
+		review_claim(claim, REJECTED)
+		doc = frappe.get_doc("Partner Win", claim)
+		self.assertEqual((doc.decided_by, doc.decision_reason), ("Administrator", None))
+		self.assertTrue(doc.decided_on)
 
 	def test_review_reject_keeps_it_out(self):
 		claim = self.by_row[13].sla_win
@@ -514,6 +621,22 @@ class TestReimport(OperationsTestCase):
 		imp = self.upload(csv.encode(), "report.csv")
 		self.assertEqual((imp.status, imp.imported), ("Done", 1))
 		self.assertEqual(frappe.db.get_value("Meeting Log", {"email": "a@csv-vo.example"}, "meeting_type"), "Second")
+
+
+class TestDemoNeedsDeveloperMode(FrappeTestCase):
+	def test_load_and_clear_refuse_without_developer_mode(self):
+		self.addCleanup(frappe.db.rollback)
+		users = frappe.db.count("User")
+		for developer_mode in (0, None):
+			with patch.dict(frappe.conf, {"developer_mode": developer_mode}):
+				for command in (demo.load, demo.clear):
+					with self.assertRaises(frappe.ValidationError) as e:
+						command()
+					self.assertIn("only runs on a development site", str(e.exception))
+					frappe.clear_messages()
+		self.assertEqual(frappe.db.count("User"), users)
+		with patch.dict(frappe.conf, {"developer_mode": 1}):
+			demo.require_developer_mode()  # no error
 
 
 class TestMeetingLogStillWorks(OperationsTestCase):

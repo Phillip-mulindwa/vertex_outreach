@@ -15,20 +15,7 @@ frappe.listview_settings["Partner Win"] = {
 		get_label: () => __("Review"),
 		get_description: () => __("Approve or reject this duplicate claim"),
 		action(doc) {
-			frappe.confirm(
-				__("Approve {0}? It takes the credit from {1}. Choose No to reject it.", [doc.name, doc.duplicate_of]),
-				() => vo_review(doc.name, "Approved"),
-				() => vo_review(doc.name, "Rejected")
-			);
+			vertex_outreach.review_partner_win(doc, () => cur_list && cur_list.refresh());
 		},
 	},
 };
-
-function vo_review(name, decision) {
-	frappe
-		.call({
-			method: "vertex_outreach.vertex_outreach.doctype.partner_win.partner_win.review_claim",
-			args: { name, decision },
-		})
-		.then(() => cur_list && cur_list.refresh());
-}

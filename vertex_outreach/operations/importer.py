@@ -530,9 +530,14 @@ def _error_text(e: Exception) -> str:
 
 
 def ensure_staff_profile(user: str, team: str | None):
-	"""Staff named in a report get a Staff Profile (in the template's default team) if they have none."""
+	"""Staff named in a report get a Staff Profile (in the template's default team) if they have none.
+
+	Only for an existing, enabled user: the row's name was already matched to one by StaffMatcher, and
+	a name that matches nobody is an "Unknown staff" error. Never creates a user."""
 	if frappe.db.exists(STAFF_PROFILE, {"user": user}):
 		return
+	if not frappe.db.get_value("User", {"name": user, "enabled": 1}, "name"):
+		frappe.throw(_("Unknown staff '{0}'. Add it as an alias on their Staff Profile.").format(user))
 	frappe.get_doc(
 		{"doctype": STAFF_PROFILE, "user": user, "team": team or None, "status": "Active"}
 	).insert(ignore_permissions=True)

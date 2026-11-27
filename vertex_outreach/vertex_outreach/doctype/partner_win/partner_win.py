@@ -4,6 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import now_datetime
 
 from vertex_outreach.meetings import only_for
 from vertex_outreach.operations import metrics
@@ -20,37 +21,43 @@ class PartnerWin(Document):
 
 
 @frappe.whitelist(methods=["POST"])
-def review_claim(name: str, decision: str) -> dict:
-	"""Approve or reject a duplicate claim.
+def review_claim(name: str, decision: str, reason: str | None = None) -> dict:
+	"""Approve or reject a duplicate claim, recording who decided, when and why.
 
 	Approve: this claim takes the credit and the win it duplicated stops counting (Superseded),
-	so a partner is still credited once per win type. Reject: it stays out of the totals."""
+	so a partner is still credited once per win type. Reject: it stays out of the totals.
+	Every change is saved through the document with a Version, so it is in the history (even in
+	tests, where Frappe otherwise skips versions)."""
 	only_for(REVIEW_ROLES)
 	if decision not in (APPROVED, REJECTED):
 		frappe.throw(_("Decide Approved or Rejected."))
 	doc = frappe.get_doc("Partner Win", name)
 	if doc.review_status != PENDING_REVIEW:
 		frappe.throw(_("{0} is not waiting for review.").format(name))
+	decided = {
+		"decided_by": frappe.session.user,
+		"decided_on": now_datetime(),
+		"decision_reason": (reason or "").strip() or None,
+	}
 	if decision == APPROVED:
 		original = doc.duplicate_of
 		if original:
-			frappe.db.set_value(
-				"Partner Win",
-				original,
-				{"duplicate_of": doc.name, "review_status": SUPERSEDED, "reviewed_by": frappe.session.user},
-			)
+			superseded = frappe.get_doc("Partner Win", original)
+			superseded.update({"duplicate_of": doc.name, "review_status": SUPERSEDED, **decided})
+			superseded.save(ignore_permissions=True, ignore_version=False)
 		# other pending claims for the same partner now duplicate this one
 		for other in frappe.get_all(
 			"Partner Win",
 			filters={"duplicate_of": original, "name": ["!=", doc.name], "review_status": PENDING_REVIEW},
 			pluck="name",
 		):
-			frappe.db.set_value("Partner Win", other, "duplicate_of", doc.name)
+			pending = frappe.get_doc("Partner Win", other)
+			pending.duplicate_of = doc.name
+			pending.save(ignore_permissions=True, ignore_version=False)
 		doc.duplicate_of = None
-	doc.review_status = decision
-	doc.reviewed_by = frappe.session.user
-	doc.save(ignore_permissions=True)
-	return {"name": doc.name, "review_status": doc.review_status}
+	doc.update({"review_status": decision, **decided})
+	doc.save(ignore_permissions=True, ignore_version=False)
+	return {"name": doc.name, "review_status": doc.review_status, **decided}
 
 
 def on_doctype_update():
