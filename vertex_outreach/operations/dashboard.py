@@ -13,6 +13,7 @@ from vertex_outreach.operations import metrics
 from vertex_outreach.operations.scope import DASHBOARD_ROLES, allowed_teams, allowed_users
 
 PERIODS = ("Day", "Week", "Month")
+ACTIVE = "Active"
 NO_TEAM = ""
 
 
@@ -56,25 +57,43 @@ def _build(day, team, period, scope) -> dict:
 	from_date, to_date = metrics.period_range(day, period)
 	users = _users_for(team, scope)
 	by_user = metrics.per_user(from_date, to_date, users)
-	names = {}
 	staff = _staff(team, scope)
 	teams = metrics.user_teams()
 	rows = []
+	# every Active and On leave staff member in scope, even with no records at all
 	for s in staff:
-		rows.append({"user": s.user, "name": s.full_name or s.user, "team": s.team or NO_TEAM,
-			**by_user.get(s.user, metrics.empty())})
-		names[s.user] = True
+		rows.append(
+			{
+				"user": s.user,
+				"name": s.full_name or s.user,
+				"team": s.team or NO_TEAM,
+				"status": s.status,
+				**by_user.get(s.user, metrics.empty()),
+			}
+		)
 	# activity from someone without a Staff Profile (or one marked Left) still shows
-	extra = [u for u in by_user if u not in names]
+	listed = {s.user for s in staff}
+	extra = [u for u in by_user if u not in listed]
 	full_names = dict(
 		frappe.get_all(
 			"User", filters={"name": ["in", extra or [""]]}, fields=["name", "full_name"], as_list=True
 		)
 	)
-	for user in sorted(extra):
-		rows.append({"user": user, "name": full_names.get(user) or user, "team": teams.get(user, NO_TEAM),
-			**by_user[user]})
-	rows.sort(key=lambda r: (r["team"] or "~", r["name"].lower()))
+	for user in extra:
+		rows.append(
+			{
+				"user": user,
+				"name": full_names.get(user) or user,
+				"team": teams.get(user, NO_TEAM),
+				"status": None,
+				**by_user[user],
+			}
+		)
+	for r in rows:
+		# Missing: Active and no report in the period. On leave is shown but never missing.
+		r["missing"] = r["status"] == ACTIVE and not r["report_in"]
+	rows.sort(key=lambda r: (not r["missing"], -r["meetings_held"], r["name"].lower()))
+	expected = [r for r in rows if r["status"] == ACTIVE]
 	return {
 		"date": str(day),
 		"period": period,
@@ -85,6 +104,7 @@ def _build(day, team, period, scope) -> dict:
 		"columns": [{"metric": m, "label": _(metrics.METRIC_LABELS[m])} for m in metrics.METRICS],
 		"rows": rows,
 		"totals": metrics.total(rows),
+		"reports": {"in": sum(1 for r in expected if r["report_in"]), "expected": len(expected)},
 		"attention": needs_attention(day, team, scope),
 	}
 
@@ -163,3 +183,54 @@ def export_xlsx(date: str | None = None, team: str | None = None, period: str | 
 	frappe.response["filename"] = f"{title}.xlsx"
 	frappe.response["filecontent"] = xlsx.getvalue()
 	frappe.response["type"] = "binary"
+
+
+# Number cards on the Operations workspace
+# ----------------------------------------
+# Today's numbers, from metrics.py and scoped like the dashboard. Someone without a dashboard role
+# (a Daily Reporter) sees only their own.
+
+
+def _card_users() -> list[str] | None:
+	scope = allowed_users()
+	return [frappe.session.user] if scope == [] else scope
+
+
+def _card(metric: str) -> dict:
+	day = getdate(today())
+	users = _card_users()
+	value = metrics.total(metrics.per_user(day, day, users).values())[metric]
+	return {"value": value, "fieldtype": "Int"}
+
+
+@frappe.whitelist()
+def card_reports_in_today(filters=None) -> str:
+	"""'X of Y': Active staff in scope with a report for today, of all Active staff in scope."""
+	day = getdate(today())
+	users = _card_users()
+	filters = {"status": ACTIVE}
+	if users is not None:
+		filters["user"] = ["in", users or [""]]
+	active = frappe.get_all("Staff Profile", filters=filters, pluck="user")
+	reported = metrics.per_user(day, day, active or [""])
+	count = sum(1 for u in active if reported.get(u, {}).get("report_in"))
+	return _("{0} of {1}").format(count, len(active))
+
+
+@frappe.whitelist()
+def card_slas_today(filters=None) -> dict:
+	return _card("slas_signed")
+
+
+@frappe.whitelist()
+def card_portal_today(filters=None) -> dict:
+	return _card("portal_given")
+
+
+@frappe.whitelist()
+def card_open_duplicate_claims(filters=None) -> dict:
+	users = _card_users()
+	win_filters = {"review_status": "Pending review", "removed_from_source": 0}
+	if users is not None:
+		win_filters["credited_to"] = ["in", users or [""]]
+	return {"value": frappe.db.count("Partner Win", win_filters), "fieldtype": "Int"}

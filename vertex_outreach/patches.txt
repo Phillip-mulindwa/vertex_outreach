@@ -15,3 +15,4 @@ vertex_outreach.patches.v1_3.restrict_standard_workspaces
 vertex_outreach.patches.v1_4.normalize_lead_identifiers
 vertex_outreach.patches.v1_6.simplify_meeting_log
 vertex_outreach.patches.v1_7.backfill_organization_key
+vertex_outreach.patches.v1_8.remove_operations_page

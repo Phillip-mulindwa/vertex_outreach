@@ -1,16 +1,16 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Operations: per person, meetings held (New / Second / Follow-up), no-shows, SLAs signed and
+// Operations Dashboard: per person, meetings held (New / Second / Follow-up), no-shows, SLAs signed and
 // portal access given for a day, week or month. Every number opens the records behind it. All
 // numbers and the team scope come from the server (vertex_outreach.operations.dashboard).
 
 const OPS_API = "vertex_outreach.operations.dashboard";
 
-frappe.pages["operations"].on_page_load = function (wrapper) {
+frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
 		parent: wrapper,
-		title: __("Operations"),
+		title: __("Operations Dashboard"),
 		single_column: true,
 	});
 	const state = { date: frappe.datetime.get_today(), team: "", period: "Day", data: null };
@@ -59,7 +59,10 @@ frappe.pages["operations"].on_page_load = function (wrapper) {
 	page.add_inner_button(__("Refresh"), () => load());
 
 	const $body = $(`<div class="vo-ops">
-		<div class="vo-ops-range text-muted small" style="margin-bottom: var(--margin-sm)"></div>
+		<div style="margin-bottom: var(--margin-sm)">
+			<span class="vo-ops-reports h6"></span>
+			<span class="vo-ops-range text-muted small" style="margin-left: var(--margin-sm)"></span>
+		</div>
 		<div class="row">
 			<div class="col-lg-9 vo-ops-table"></div>
 			<div class="col-lg-3 vo-ops-attention"></div>
@@ -71,11 +74,21 @@ frappe.pages["operations"].on_page_load = function (wrapper) {
 		.vo-ops a.vo-cell.vo-zero { color: var(--text-light); }
 		.vo-ops tr.vo-total td { font-weight: 600; border-top: 2px solid var(--border-color); }
 		.vo-ops .vo-table-wrap { overflow-x: auto; }
+		.vo-ops a.vo-cell.vo-missing { color: var(--red-600); font-weight: 600; }
+		.vo-ops a.vo-cell.vo-leave { color: var(--text-muted); font-style: italic; }
 	`).appendTo($body);
 
-	function cell(metric, value, user) {
-		const label = metric === "report_in" && state.period === "Day" ? (value ? __("Yes") : __("No")) : value;
-		return `<a href="#" class="vo-cell ${value ? "" : "vo-zero"}" data-metric="${metric}"
+	// Report in: "Missing" for Active staff with no report, "On leave" (never missing) for staff on
+	// leave with none; otherwise Yes for a day, or the number of days with a report.
+	function cell(metric, value, user, row) {
+		let label = value;
+		let extra = value ? "" : "vo-zero";
+		if (metric === "report_in" && row) {
+			if (row.missing) [label, extra] = [__("Missing"), "vo-missing"];
+			else if (!value && row.status === "On leave") [label, extra] = [__("On leave"), "vo-leave"];
+			else if (state.period === "Day") label = value ? __("Yes") : __("No");
+		}
+		return `<a href="#" class="vo-cell ${extra}" data-metric="${metric}"
 			data-user="${frappe.utils.escape_html(user || "")}">${label}</a>`;
 	}
 
@@ -91,6 +104,7 @@ frappe.pages["operations"].on_page_load = function (wrapper) {
 				? frappe.datetime.str_to_user(data.from_date)
 				: `${frappe.datetime.str_to_user(data.from_date)} – ${frappe.datetime.str_to_user(data.to_date)}`;
 		$body.find(".vo-ops-range").text(range);
+		$body.find(".vo-ops-reports").text(__("Reports in: {0} of {1}", [data.reports.in, data.reports.expected]));
 
 		const head = data.columns.map((c) => `<th class="vo-num">${frappe.utils.escape_html(c.label)}</th>`).join("");
 		const rows = data.rows
@@ -98,7 +112,7 @@ frappe.pages["operations"].on_page_load = function (wrapper) {
 				(r) => `<tr>
 				<td><a href="/app/staff-profile/${encodeURIComponent(r.user)}">${frappe.utils.escape_html(r.name)}</a></td>
 				<td>${frappe.utils.escape_html(r.team || "")}</td>
-				${data.columns.map((c) => `<td class="vo-num">${cell(c.metric, r[c.metric], r.user)}</td>`).join("")}
+				${data.columns.map((c) => `<td class="vo-num">${cell(c.metric, r[c.metric], r.user, r)}</td>`).join("")}
 			</tr>`
 			)
 			.join("");
@@ -189,6 +203,6 @@ frappe.pages["operations"].on_page_load = function (wrapper) {
 	load();
 };
 
-frappe.pages["operations"].on_page_show = function (wrapper) {
+frappe.pages["ops-dashboard"].on_page_show = function (wrapper) {
 	if (wrapper.vo_ops_reload) wrapper.vo_ops_reload();
 };

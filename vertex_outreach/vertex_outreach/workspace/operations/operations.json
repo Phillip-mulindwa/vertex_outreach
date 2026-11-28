@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"ophdr00001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Operations</b></span>\", \"col\": 12}}, {\"id\": \"opshort0000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Operations\", \"col\": 3}}, {\"id\": \"opshort0001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Report Import\", \"col\": 3}}, {\"id\": \"opshort0002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Staff Profile\", \"col\": 3}}, {\"id\": \"opshort0004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Import Template\", \"col\": 3}}]",
+ "content": "[{\"id\": \"ophdr00001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Operations</b></span>\", \"col\": 12}}, {\"id\": \"opshort0000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open dashboard\", \"col\": 12}}, {\"id\": \"opcard0000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Reports in today\", \"col\": 3}}, {\"id\": \"opcard0001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"SLAs signed today\", \"col\": 3}}, {\"id\": \"opcard0002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Portal access today\", \"col\": 3}}, {\"id\": \"opcard0003\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Open duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Report Import\", \"col\": 3}}, {\"id\": \"opshort0002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Staff Profile\", \"col\": 3}}, {\"id\": \"opshort0004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Import Template\", \"col\": 3}}]",
  "creation": "2026-11-27 10:00:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,11 +12,28 @@
  "is_hidden": 0,
  "label": "Operations",
  "links": [],
- "modified": "2026-11-27 10:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Operations",
- "number_cards": [],
+ "number_cards": [
+  {
+   "label": "Reports in today",
+   "number_card_name": "Reports in today"
+  },
+  {
+   "label": "SLAs signed today",
+   "number_card_name": "SLAs signed today"
+  },
+  {
+   "label": "Portal access today",
+   "number_card_name": "Portal access today"
+  },
+  {
+   "label": "Open duplicate claims",
+   "number_card_name": "Open duplicate claims"
+  }
+ ],
  "owner": "Administrator",
  "public": 1,
  "quick_lists": [],
@@ -42,8 +59,8 @@
   {
    "color": "Blue",
    "doctype": "Workspace Shortcut",
-   "label": "Operations",
-   "link_to": "operations",
+   "label": "Open dashboard",
+   "link_to": "ops-dashboard",
    "type": "Page"
   },
   {

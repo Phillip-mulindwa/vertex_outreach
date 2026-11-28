@@ -484,6 +484,43 @@ class TestFixtureImport(OperationsTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			dashboard.get_dashboard()
 
+	def test_daily_table_lists_every_active_staff_member_missing_first(self):
+		frappe.db.set_value("Staff Profile", self.brian, "status", "On leave")
+		metrics.clear_cache()
+		data = dashboard.get_dashboard(date="2026-11-24")
+		rows = {r["user"]: r for r in data["rows"]}
+		tess = rows[self.users["tess.lead"]]  # Active, no records at all
+		self.assertEqual({m: tess[m] for m in metrics.METRICS}, metrics.empty())
+		self.assertTrue(tess["missing"])
+		brian = rows[self.brian]  # on leave and no report that day: shown, never missing
+		self.assertEqual((brian["status"], brian["report_in"], brian["missing"]), ("On leave", 0, False))
+		self.assertFalse(rows[self.amina]["missing"])
+		self.assertEqual(
+			[r["name"] for r in data["rows"]], ["Tess Lead", "Amina Okello", "Chloe Nakato", "Brian Mutua"]
+		)
+		self.assertEqual(data["reports"], {"in": 2, "expected": 3})  # Amina and Chloe, of all but Brian
+		self.assertNotIn(self.brian, {s["user"] for s in data["attention"]["no_report"]})
+
+	def test_missing_staff_sort_before_busier_ones(self):
+		data = dashboard.get_dashboard(date="2026-11-26")
+		held = [(r["missing"], r["meetings_held"]) for r in data["rows"]]
+		self.assertEqual(held, sorted(held, key=lambda x: (not x[0], -x[1])))
+		self.assertTrue(held[0][0])  # Tess sent nothing on 26 Nov
+
+	def test_workspace_number_cards(self):
+		with patch("vertex_outreach.operations.dashboard.today", return_value="2026-11-26"):
+			self.assertEqual(dashboard.card_reports_in_today(), "3 of 4")
+			self.assertEqual(dashboard.card_slas_today()["value"], 1)  # Rift Valley
+			self.assertEqual(dashboard.card_portal_today()["value"], 1)
+			self.assertEqual(dashboard.card_open_duplicate_claims()["value"], 1)
+			frappe.set_user(self.users["tess.lead"])  # Amina, Brian and herself
+			self.assertEqual(dashboard.card_reports_in_today(), "2 of 3")
+			self.assertEqual(dashboard.card_open_duplicate_claims()["value"], 1)  # Amina's claim
+			frappe.set_user(self.chloe)  # a reporter sees only her own
+			self.assertEqual(dashboard.card_reports_in_today(), "1 of 1")
+			self.assertEqual(dashboard.card_slas_today()["value"], 0)
+			self.assertEqual(dashboard.card_open_duplicate_claims()["value"], 0)
+
 	def metric(self, name, user, day):
 		return metrics.per_user(f"2026-11-{day}", f"2026-11-{day}", [user]).get(user, {}).get(name, 0)
 
@@ -649,6 +686,66 @@ class TestMeetingLogStillWorks(OperationsTestCase):
 		self.assertEqual(frappe.db.get_value("Meeting Log", result["name"], "staff"), self.brian)
 
 
+class TestRoutes(FrappeTestCase):
+	"""/app/<route> opens a Workspace before a Page with the same route, so a Page whose name
+	matches a Workspace (or a DocType) can never be opened."""
+
+	def routes(self) -> dict[str, set[tuple[str, str]]]:
+		from frappe.desk.utils import slug
+
+		routes: dict[str, set] = {}
+		for name in frappe.get_all("Page", pluck="name"):
+			routes.setdefault(slug(name), set()).add(("Page", name))
+		for w in frappe.get_all("Workspace", fields=["name", "title"]):
+			for value in {w.name, w.title} - {None, ""}:
+				routes.setdefault(slug(value), set()).add(("Workspace", w.name))
+		for name in frappe.get_all("DocType", filters={"istable": 0}, pluck="name"):
+			routes.setdefault(slug(name), set()).add(("DocType", name))
+		return routes
+
+	def test_no_page_workspace_or_doctype_share_a_route(self):
+		clashes = {
+			route: sorted(items)
+			for route, items in self.routes().items()
+			if len({kind for kind, _name in items}) > 1
+		}
+		self.assertEqual(clashes, {})
+
+	def test_dashboard_page_and_operations_workspace(self):
+		from frappe.desk.utils import slug
+
+		self.assertTrue(frappe.db.exists("Page", "ops-dashboard"))
+		self.assertFalse(frappe.db.exists("Page", "operations"))
+		self.assertEqual(frappe.db.get_value("Page", "ops-dashboard", "title"), "Operations Dashboard")
+		self.assertNotEqual(slug("ops-dashboard"), slug("Operations"))
+		self.assertEqual(self.routes()["ops-dashboard"], {("Page", "ops-dashboard")})
+		ws = frappe.get_doc("Workspace", "Operations")
+		first = ws.shortcuts[0]
+		self.assertEqual((first.type, first.link_to, first.label), ("Page", "ops-dashboard", "Open dashboard"))
+		blocks = frappe.parse_json(ws.content)
+		self.assertEqual(blocks[1]["data"], {"shortcut_name": "Open dashboard", "col": 12})
+		cards = [c.number_card_name for c in ws.number_cards]
+		self.assertEqual(cards, ["Reports in today", "SLAs signed today", "Portal access today",
+			"Open duplicate claims"])
+		for card in cards:
+			method = frappe.db.get_value("Number Card", card, "method")
+			self.assertTrue(callable(frappe.get_attr(method)), card)
+
+	def test_patch_removes_the_old_page(self):
+		from vertex_outreach.patches.v1_8 import remove_operations_page
+
+		self.addCleanup(frappe.db.rollback)
+		# as an old site still has it: Frappe itself now refuses to insert a clashing Page
+		frappe.get_doc(
+			{"doctype": "Page", "name": "operations", "page_name": "operations", "title": "Old",
+				"module": "Vertex Outreach", "standard": "No"}
+		).db_insert()
+		self.assertTrue(frappe.db.exists("Page", "operations"))
+		remove_operations_page.execute()
+		self.assertFalse(frappe.db.exists("Page", "operations"))
+		remove_operations_page.execute()  # runs again harmlessly
+
+
 class TestCheckLeadsLockdownUnchanged(FrappeTestCase):
 	def test_outreach_user_is_still_locked_to_check_leads(self):
 		from vertex_outreach import access
@@ -663,7 +760,7 @@ class TestCheckLeadsLockdownUnchanged(FrappeTestCase):
 		for doctype in ("Report Import", "Staff Profile", "Partner Win", "Import Template",
 			"Vertex Integration Settings", "Report Import Row"):
 			self.assertFalse(frappe.has_permission(doctype, "read"), doctype)
-		self.assertFalse(frappe.get_doc("Page", "operations").is_permitted())
+		self.assertFalse(frappe.get_doc("Page", "ops-dashboard").is_permitted())
 		self.assertTrue(frappe.get_doc("Page", "check-leads").is_permitted())
 		with self.assertRaises(frappe.PermissionError):
 			dashboard.get_dashboard()

@@ -6,11 +6,16 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import escape_html
 
+from vertex_outreach.operations.metrics import clear_cache
 from vertex_outreach.operations.normalize import key
 from vertex_outreach.operations.setup import teams
 
 
 class StaffProfile(Document):
+	def on_update(self):
+		# who is listed, their team and On leave all change the dashboard
+		clear_cache()
+
 	def validate(self):
 		if not self.full_name:
 			self.full_name = frappe.db.get_value("User", self.user, "full_name")

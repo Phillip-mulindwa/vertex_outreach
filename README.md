@@ -117,11 +117,14 @@ credit per partner and win type, later claims go to "Duplicate claims" for revie
 the next action. Processing runs on the `long` queue; the same file uploaded again is skipped, and
 rows re-uploaded with the same date, staff, partner, type and time update their records.
 
-`/app/operations` shows per person per day, week or month: meetings held (New / Second /
-Follow-up), no-shows, SLAs signed, portal access given and whether a report came in. Every number
-opens the records behind it. Operations Director, Outreach Manager and System Manager see everyone;
-a Team Lead sees only the staff whose Staff Profile names them. All numbers come from
+`/app/ops-dashboard` (Operations Dashboard; "Open dashboard" on the Operations workspace) shows
+per person per day, week or month: meetings held (New / Second / Follow-up), no-shows, SLAs
+signed, portal access given and whether a report came in. Every number opens the records behind
+it. Operations Director, Outreach Manager and System Manager see everyone; a Team Lead sees only
+the staff whose Staff Profile names them. All numbers come from
 `vertex_outreach/operations/metrics.py`.
+The daily table lists every Active staff member in scope, with "Missing" for anyone without a
+report (staff On leave are shown but never missing), missing staff first.
 
 Try it with `vertex_outreach/tests/fixtures/daily_report_fixture.xlsx` after creating its staff (never on production):
 

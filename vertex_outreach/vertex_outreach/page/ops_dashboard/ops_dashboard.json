@@ -5,12 +5,12 @@
  "doctype": "Page",
  "icon": "dashboard",
  "idx": 0,
- "modified": "2026-11-27 10:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
- "name": "operations",
+ "name": "ops-dashboard",
  "owner": "Administrator",
- "page_name": "operations",
+ "page_name": "ops-dashboard",
  "roles": [
   {
    "role": "Operations Director"
@@ -29,5 +29,5 @@
  "standard": "Yes",
  "style": null,
  "system_page": 0,
- "title": "Operations"
+ "title": "Operations Dashboard"
 }
