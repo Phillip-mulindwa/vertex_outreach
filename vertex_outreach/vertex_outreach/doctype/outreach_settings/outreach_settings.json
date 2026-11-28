@@ -11,7 +11,8 @@
   "meetings_section",
   "time_slots",
   "operations_section",
-  "teams"
+  "default_sla_target",
+  "default_sla_period"
  ],
  "fields": [
   {
@@ -56,17 +57,23 @@
    "label": "Operations"
   },
   {
-   "fieldname": "teams",
-   "fieldtype": "Table",
-   "label": "Teams",
-   "options": "Meeting Log Option",
-   "description": "The teams staff belong to, offered on each Staff Profile."
+   "fieldname": "default_sla_target",
+   "fieldtype": "Int",
+   "label": "Default SLA target per team",
+   "description": "Used on the Operations Dashboard for a team with no active SLA goal for the period shown. Blank: no target."
+  },
+  {
+   "default": "Week",
+   "fieldname": "default_sla_period",
+   "fieldtype": "Select",
+   "label": "Per",
+   "options": "Day\nWeek\nMonth"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-27 10:00:00.000000",
+ "modified": "2026-11-28 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Settings",

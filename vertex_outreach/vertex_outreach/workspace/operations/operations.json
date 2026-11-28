@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"ophdr00001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Operations</b></span>\", \"col\": 12}}, {\"id\": \"opshort0000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open dashboard\", \"col\": 12}}, {\"id\": \"opcard0000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Reports in today\", \"col\": 3}}, {\"id\": \"opcard0001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"SLAs signed today\", \"col\": 3}}, {\"id\": \"opcard0002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Portal access today\", \"col\": 3}}, {\"id\": \"opcard0003\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Open duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Report Import\", \"col\": 3}}, {\"id\": \"opshort0002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Staff Profile\", \"col\": 3}}, {\"id\": \"opshort0004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Import Template\", \"col\": 3}}]",
+ "content": "[{\"id\": \"ophdr00001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Operations</b></span>\", \"col\": 12}}, {\"id\": \"opshort0000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open dashboard\", \"col\": 12}}, {\"id\": \"opcard0000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Reports in today\", \"col\": 3}}, {\"id\": \"opcard0001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"SLAs signed today\", \"col\": 3}}, {\"id\": \"opcard0002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Portal access today\", \"col\": 3}}, {\"id\": \"opcard0003\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Open duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Report Import\", \"col\": 3}}, {\"id\": \"opshort0002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Duplicate claims\", \"col\": 3}}, {\"id\": \"opshort0003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Staff Profile\", \"col\": 3}}, {\"id\": \"opshort0004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Import Template\", \"col\": 3}}, {\"id\": \"opshort0010\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"My Work\", \"col\": 3}}, {\"id\": \"opshort0011\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Goals\", \"col\": 3}}, {\"id\": \"opshort0012\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Team\", \"col\": 3}}]",
  "creation": "2026-11-27 10:00:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,7 +12,7 @@
  "is_hidden": 0,
  "label": "Operations",
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-11-28 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Operations",
@@ -95,6 +95,26 @@
    "link_to": "Import Template",
    "type": "DocType",
    "doc_view": "List"
+  },
+  {
+   "color": "Green",
+   "doctype": "Workspace Shortcut",
+   "label": "My Work",
+   "link_to": "my-work",
+   "type": "Page"
+  },
+  {
+   "color": "Orange",
+   "doctype": "Workspace Shortcut",
+   "label": "Goals",
+   "link_to": "vertex-goals",
+   "type": "Page"
+  },
+  {
+   "doctype": "Workspace Shortcut",
+   "label": "Team",
+   "link_to": "Team",
+   "type": "DocType"
   }
  ],
  "title": "Operations"

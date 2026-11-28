@@ -7,7 +7,7 @@
 frappe.provide("vertex_outreach");
 frappe.provide("frappe.ui.form");
 
-vertex_outreach.MEETING_ROLES = ["Meeting Logger", "Outreach Manager", "System Manager"];
+vertex_outreach.MEETING_ROLES = ["Meeting Logger", "Outreach Manager", "System Manager", "Daily Reporter", "Team Lead"];
 const MEETING_LOG = "Meeting Log";
 // Picked with one click in the dialog, rather than from a dropdown
 const CHOICE_FIELDS = ["status", "follow_up", "outcome"];

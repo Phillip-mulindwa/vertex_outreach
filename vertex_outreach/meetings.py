@@ -37,7 +37,8 @@ from vertex_outreach.identifiers import extract_tables, normalize_phone, scan_em
 
 MEETING_LOG = "Meeting Log"
 MEETING_LOGGER = "Meeting Logger"
-MEETING_ROLES = (MEETING_LOGGER, "Outreach Manager", "System Manager")
+# Daily Reporters and Team Leads log their own meetings from My Work
+MEETING_ROLES = (MEETING_LOGGER, "Outreach Manager", "System Manager", "Daily Reporter", "Team Lead")
 IMPORT_ROLES = ("Outreach Manager", "System Manager")
 LEAD_SOURCE = "Meeting Log"
 

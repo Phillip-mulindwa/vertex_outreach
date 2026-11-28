@@ -7,6 +7,10 @@ frappe.pages["check-leads"].on_page_load = function (wrapper) {
 		title: __("Check Leads"),
 		single_column: true,
 	});
+	// a checker who also sends daily reports keeps landing here, with a way to their goals
+	if (frappe.user.has_role("Daily Reporter")) {
+		page.add_inner_button(__("My Work"), () => frappe.set_route("my-work"));
+	}
 
 	const $tabs = $(`<ul class="nav nav-tabs" style="margin-bottom: var(--margin-md);">
 		<li class="nav-item"><a class="nav-link" href="#" data-tab="one">${__("Check one lead")}</a></li>

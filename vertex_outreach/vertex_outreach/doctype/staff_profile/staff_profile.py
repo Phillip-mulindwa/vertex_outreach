@@ -8,7 +8,6 @@ from frappe.utils import escape_html
 
 from vertex_outreach.operations.metrics import clear_cache
 from vertex_outreach.operations.normalize import key
-from vertex_outreach.operations.setup import teams
 
 
 class StaffProfile(Document):
@@ -19,12 +18,13 @@ class StaffProfile(Document):
 	def validate(self):
 		if not self.full_name:
 			self.full_name = frappe.db.get_value("User", self.user, "full_name")
-		if self.team and self.team not in teams() and self.team != self.get_db_value("team"):
+		if (
+			self.team
+			and self.team != self.get_db_value("team")
+			and not frappe.db.get_value("Team", self.team, "active")
+		):
 			frappe.throw(
-				_("{0} is not one of the teams. They are set in Outreach Settings.").format(
-					escape_html(self.team)
-				),
-				title=_("Not a team"),
+				_("{0} is not an active team.").format(escape_html(self.team)), title=_("Inactive team")
 			)
 		self._check_aliases()
 

@@ -65,7 +65,7 @@ def start_from_a_clean_slate():
 	meetings credited to anyone, the leads and signed partners the tests' emails and numbers would
 	match, and disables other users who share the tests' staff names. Only DML, so nothing commits."""
 	sql = frappe.db.sql
-	for table in ("Report Import Row", "Report Import", "Partner Win", "Staff Profile"):
+	for table in ("Report Import Row", "Report Import", "Partner Win", "Staff Profile", "Vertex Goal"):
 		sql(f"delete from `tab{table}`")
 	sql("delete from `tabStaff Alias` where parenttype = 'Staff Profile'")
 	numbers = {"numbers": FIXTURE_NUMBERS}

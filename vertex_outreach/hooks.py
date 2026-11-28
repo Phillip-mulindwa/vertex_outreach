@@ -129,11 +129,14 @@ permission_query_conditions = {
 	"Meeting Log": "vertex_outreach.operations.scope.meeting_log_conditions",
 	"Partner Win": "vertex_outreach.operations.scope.partner_win_conditions",
 	"Report Import Row": "vertex_outreach.operations.scope.import_row_conditions",
+	# staff see their own and their team's goals
+	"Vertex Goal": "vertex_outreach.operations.goals.goal_query_conditions",
 }
 has_permission = {
 	"Meeting Log": "vertex_outreach.operations.scope.meeting_log_permission",
 	"Partner Win": "vertex_outreach.operations.scope.partner_win_permission",
 	"Report Import Row": "vertex_outreach.operations.scope.import_row_permission",
+	"Vertex Goal": "vertex_outreach.operations.goals.goal_permission",
 }
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",

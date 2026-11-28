@@ -63,6 +63,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<span class="vo-ops-reports h6"></span>
 			<span class="vo-ops-range text-muted small" style="margin-left: var(--margin-sm)"></span>
 		</div>
+		<div class="vo-ops-cards row" style="margin-bottom: var(--margin-md)"></div>
 		<div class="row">
 			<div class="col-lg-9 vo-ops-table"></div>
 			<div class="col-lg-3 vo-ops-attention"></div>
@@ -76,7 +77,43 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		.vo-ops .vo-table-wrap { overflow-x: auto; }
 		.vo-ops a.vo-cell.vo-missing { color: var(--red-600); font-weight: 600; }
 		.vo-ops a.vo-cell.vo-leave { color: var(--text-muted); font-style: italic; }
+		.vo-ops .vo-card { padding: var(--padding-sm) var(--padding-md); height: 100%; }
+		.vo-ops .vo-card .vo-big { font-size: var(--text-2xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+		${vertex_outreach.goal_styles}
 	`).appendTo($body);
+
+	// The SLA card and one card per team: SLAs against the team's real goals (or the settings
+	// default when a team has none for this period), meetings held, and the team's other goals.
+	function sla_line(actual, target) {
+		return target ? `${actual} <span class="text-muted" style="font-size: var(--text-md)">/ ${target}</span>` : `${actual}`;
+	}
+	function render_cards(data) {
+		const esc = frappe.utils.escape_html;
+		const sla = data.sla_card;
+		const source = sla.target
+			? sla.from_setting
+				? __("Target from goals ({0}) and the default ({1})", [sla.from_goals, sla.from_setting])
+				: __("Target from goals")
+			: __("No SLA target for this period");
+		const cards = [`<div class="col-md-3 col-sm-6" style="margin-bottom: var(--margin-sm)"><div class="frappe-card vo-card">
+			<div class="small text-muted">${__("SLAs signed")}</div>
+			<div class="vo-big">${sla_line(sla.actual, sla.target)}</div>
+			<div class="small text-muted">${source}</div></div></div>`];
+		for (const c of data.team_cards) {
+			const from = c.sla_target_source === "setting" ? ` <span class="text-muted small">(${__("default")})</span>` : "";
+			const others = c.goals
+				.filter((g) => g.metric !== "slas_signed")
+				.map((g) => `<div class="small" style="margin-top:4px">${esc(g.metric_label)}: ${g.actual} / ${g.target_value} ${vertex_outreach.goal_pill(g.status)}</div>`)
+				.join("");
+			cards.push(`<div class="col-md-3 col-sm-6" style="margin-bottom: var(--margin-sm)"><div class="frappe-card vo-card">
+				<div class="flex justify-between"><b>${esc(c.team)}</b>${vertex_outreach.goal_pill(c.sla_status)}</div>
+				<div class="small text-muted">${__("SLAs")}${from}</div>
+				<div class="vo-big">${sla_line(c.slas_signed, c.sla_target)}</div>
+				<div class="small text-muted">${__("Meetings held: {0}", [c.meetings_held])}</div>
+				${others}</div></div>`);
+		}
+		$body.find(".vo-ops-cards").html(cards.join(""));
+	}
 
 	// Report in: "Missing" for Active staff with no report, "On leave" (never missing) for staff on
 	// leave with none; otherwise Yes for a day, or the number of days with a report.
@@ -105,12 +142,14 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				: `${frappe.datetime.str_to_user(data.from_date)} – ${frappe.datetime.str_to_user(data.to_date)}`;
 		$body.find(".vo-ops-range").text(range);
 		$body.find(".vo-ops-reports").text(__("Reports in: {0} of {1}", [data.reports.in, data.reports.expected]));
+		render_cards(data);
 
 		const head = data.columns.map((c) => `<th class="vo-num">${frappe.utils.escape_html(c.label)}</th>`).join("");
 		const rows = data.rows
 			.map(
 				(r) => `<tr>
-				<td><a href="/app/staff-profile/${encodeURIComponent(r.user)}">${frappe.utils.escape_html(r.name)}</a></td>
+				<td><a href="/app/staff-profile/${encodeURIComponent(r.user)}">${frappe.utils.escape_html(r.name)}</a>
+					${r.goal_status ? `<a href="/app/vertex-goal?scope=Person&user=${encodeURIComponent(r.user)}" title="${__("Goals")}">${vertex_outreach.goal_pill(r.goal_status)}</a>` : ""}</td>
 				<td>${frappe.utils.escape_html(r.team || "")}</td>
 				${data.columns.map((c) => `<td class="vo-num">${cell(c.metric, r[c.metric], r.user, r)}</td>`).join("")}
 			</tr>`
@@ -139,6 +178,11 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				${__("Rows with warnings")}: <b>${a.warning_rows}</b></a></div>
 			<div class="small"><a href="/app/partner-win?review_status=Pending%20review">
 				${__("Open duplicate claims")}: <b>${a.duplicate_claims}</b></a></div>
+			<div class="small text-muted" style="margin-top: var(--margin-sm)">${__("Goals below concern")}: <b>${a.goals_below_concern.length}</b></div>
+			<ul class="small" style="padding-left: 18px">${a.goals_below_concern
+				.map((g) => `<li><a href="/app/vertex-goal/${encodeURIComponent(g.name)}">${frappe.utils.escape_html(g.title)}</a>
+					<span class="text-muted">${g.actual} / ${g.target_value}</span></li>`)
+				.join("")}</ul>
 		</div>`);
 	}
 

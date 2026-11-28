@@ -2,10 +2,8 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on("Import Template", {
-	onload(frm) {
-		frappe.call("vertex_outreach.operations.setup.get_teams").then((r) =>
-			frm.set_df_property("default_team", "options", ["", ...(r.message || [])].join("\n"))
-		);
+	setup(frm) {
+		frm.set_query("default_team", () => ({ filters: { active: 1 } }));
 	},
 	refresh(frm) {
 		if (frm.is_new()) return;

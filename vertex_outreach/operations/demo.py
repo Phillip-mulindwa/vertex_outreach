@@ -72,6 +72,9 @@ def setup_staff(domain: str = DOMAIN, password: str | None = None) -> dict[str, 
 	"""{local part: user}: the fixture's staff in Team 1/Team 2 with Tess leading Team 1."""
 	users = {}
 	lead = make_user(f"{TEAM_LEAD_USER[0]}@{domain}", *TEAM_LEAD_USER[1:4], password=password)
+	for team in sorted({t for *_x, t, _a in [*STAFF, TEAM_LEAD_USER] if t}):
+		if not frappe.db.exists("Team", team):
+			frappe.get_doc({"doctype": "Team", "team_name": team, "active": 1}).insert(ignore_permissions=True)
 	users[TEAM_LEAD_USER[0]] = lead
 	users[DIRECTOR[0]] = make_user(f"{DIRECTOR[0]}@{domain}", *DIRECTOR[1:4], password=password)
 	for local, first, last, roles, team, aliases in [*STAFF, TEAM_LEAD_USER]:

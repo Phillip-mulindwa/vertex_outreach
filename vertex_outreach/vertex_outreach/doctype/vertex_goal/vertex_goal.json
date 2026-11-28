@@ -1,0 +1,205 @@
+{
+ "actions": [],
+ "autoname": "GOAL-.#####",
+ "creation": "2026-11-28 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "scope",
+  "team",
+  "user",
+  "column_break_1",
+  "metric",
+  "period",
+  "target_value",
+  "concern_value",
+  "dates_section",
+  "start_date",
+  "end_date",
+  "column_break_2",
+  "active",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "in_list_view": 1,
+   "description": "Filled in for you when left blank."
+  },
+  {
+   "default": "Team",
+   "fieldname": "scope",
+   "fieldtype": "Select",
+   "label": "For",
+   "options": "Team\nPerson",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "depends_on": "eval:doc.scope=='Team'",
+   "mandatory_depends_on": "eval:doc.scope=='Team'",
+   "fieldname": "team",
+   "fieldtype": "Link",
+   "label": "Team",
+   "options": "Team",
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "depends_on": "eval:doc.scope=='Person'",
+   "mandatory_depends_on": "eval:doc.scope=='Person'",
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "Person",
+   "options": "User",
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "metric",
+   "fieldtype": "Select",
+   "label": "Metric",
+   "options": "meetings_held\nnew\nsecond\nfollow_up\nslas_signed\nportal_given\nreports_submitted",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "meetings_held: all held meetings; new / second / follow_up: held meetings of that type; slas_signed; portal_given; reports_submitted: days with a daily report."
+  },
+  {
+   "default": "Week",
+   "fieldname": "period",
+   "fieldtype": "Select",
+   "label": "Period",
+   "options": "Day\nWeek\nMonth",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Week is Monday to Sunday, Month the calendar month (UK time)."
+  },
+  {
+   "fieldname": "target_value",
+   "fieldtype": "Int",
+   "label": "Target",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "concern_value",
+   "fieldtype": "Int",
+   "label": "Concern level",
+   "description": "Optional. Below this many by the end of the period (pro rata until then), the goal shows Below concern."
+  },
+  {
+   "fieldname": "dates_section",
+   "fieldtype": "Section Break",
+   "label": "When"
+  },
+  {
+   "default": "Today",
+   "fieldname": "start_date",
+   "fieldtype": "Date",
+   "label": "Start date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "end_date",
+   "fieldtype": "Date",
+   "label": "End date",
+   "description": "Blank: ongoing."
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-28 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Vertex Goal",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "write": 1,
+   "role": "System Manager"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "write": 1,
+   "role": "Operations Director"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "write": 1,
+   "role": "Outreach Manager"
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "role": "Team Lead"
+  },
+  {
+   "read": 1,
+   "role": "Daily Reporter"
+  }
+ ],
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 1
+}

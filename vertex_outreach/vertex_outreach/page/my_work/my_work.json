@@ -1,0 +1,36 @@
+{
+ "content": null,
+ "creation": "2026-11-28 14:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Page",
+ "icon": "list",
+ "idx": 0,
+ "modified": "2026-11-28 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "my-work",
+ "owner": "Administrator",
+ "page_name": "my-work",
+ "roles": [
+  {
+   "role": "Daily Reporter"
+  },
+  {
+   "role": "Team Lead"
+  },
+  {
+   "role": "Operations Director"
+  },
+  {
+   "role": "Outreach Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "script": null,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "My Work"
+}

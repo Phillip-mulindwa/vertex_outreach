@@ -73,7 +73,7 @@ def distribute(row, report_import) -> dict:
 # -----------
 
 
-def resolve_partner(row) -> tuple[str, str]:
+def resolve_partner(row, source: str = LEAD_SOURCE) -> tuple[str, str]:
 	"""(Outreach Lead name, company). Matched only by normalised email or WhatsApp (an Outreach
 	Lead, else a Signed Partner); a company name alone never matches. Unmatched -> a new prospect
 	lead and a warning."""
@@ -98,7 +98,7 @@ def resolve_partner(row) -> tuple[str, str]:
 			"whatsapp": row.whatsapp,
 			"whatsapp_country": country_name(region),
 			"uploaded_by": row.staff,
-			"source": LEAD_SOURCE,
+			"source": source,
 			"last_contacted_on": datetime.combine(row.date, datetime.min.time()),
 		}
 	)

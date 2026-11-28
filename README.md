@@ -121,10 +121,41 @@ rows re-uploaded with the same date, staff, partner, type and time update their 
 per person per day, week or month: meetings held (New / Second / Follow-up), no-shows, SLAs
 signed, portal access given and whether a report came in. Every number opens the records behind
 it. Operations Director, Outreach Manager and System Manager see everyone; a Team Lead sees only
-the staff whose Staff Profile names them. All numbers come from
-`vertex_outreach/operations/metrics.py`.
+the staff whose Staff Profile names them, and everyone in a **Team** they lead. All numbers come
+from `vertex_outreach/operations/metrics.py`.
 The daily table lists every Active staff member in scope, with "Missing" for anyone without a
-report (staff On leave are shown but never missing), missing staff first.
+report (staff On leave are shown but never missing), missing staff first. Team cards show each
+team's SLAs against its active SLA goal for the period shown (or "Default SLA target per team" in
+Outreach Settings when it has none), each person with goals gets a status pill, and Needs
+attention lists goals below their concern level.
+
+### Teams and goals
+
+Teams are **Team** records (name, team lead, active); Staff Profiles and Import Templates link to
+them. A **Vertex Goal** is a target for a team or one person on one metric (meetings held, New,
+Second, Follow-up, SLAs signed, portal given, reports submitted) per day, week (Monday to Sunday)
+or calendar month, UK time. The Operations Director and Outreach Managers set any goal; a Team
+Lead sets goals only for the people they lead. Progress compares the actual (from `metrics.py`)
+with what is expected by today (target × working days elapsed ÷ working days in the period):
+Met, On pace, Slightly behind (at least 80% of expected), Behind, or Below concern (under the
+goal's concern level, pro rata). The people a goal is for get a notification when it is created
+and when its target changes. "Copy last period's goals" (Goals page and goal list) copies goals
+that ended last period into this one.
+
+- `/app/vertex-goals` (Goals; managers): every current goal by team, with quick add, edit and copy.
+- `/app/my-work` (My Work): where Daily Reporters and Team Leads land. Their goals with what is
+  needed per working day, their team's goals with their own contribution, buttons to record an
+  SLA or portal access, log a meeting or upload a report, and their entries of the last 14 days.
+
+**Record SLA signed / Record portal given** find the company by name, email or WhatsApp across
+leads and signed partners, or add it (email or WhatsApp required, matched like every import, so
+it is never added twice). The win is a Partner Win credited to whoever records it, with source
+Manual and optional evidence and note. Manual and imported wins share one rule: a company is
+credited once per win type, and a later claim goes to the duplicate review list only with a
+reason. Portal access needs a counted SLA first; a manager may override, and who and why is kept.
+Dates can't be in the future, and staff may go back at most 7 days. Staff may change or delete
+their own manual wins on the day they entered them; managers anytime. Every change is in the
+version history.
 
 Try it with `vertex_outreach/tests/fixtures/daily_report_fixture.xlsx` after creating its staff (never on production):
 

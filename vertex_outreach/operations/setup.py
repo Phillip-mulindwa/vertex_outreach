@@ -9,18 +9,17 @@ import io
 import frappe
 from frappe import _
 
-from vertex_outreach.contacts import SETTINGS
 from vertex_outreach.operations.importer import DEFAULT_TEMPLATE, IMPORT_TEMPLATE, TARGETS
 from vertex_outreach.operations.normalize import MEETING_TYPES, STATUSES, split_headers
 
-TEAMS = "teams"
+TEAM = "Team"
 DEFAULT_TEAMS = ("Team 1", "Team 2", "Team 3", "Team 4")
 TEMPLATE_ROWS = 1000
 
 
 def teams() -> list[str]:
-	settings = frappe.get_cached_doc(SETTINGS)
-	return [row.value for row in settings.get(TEAMS) or [] if row.value]
+	"""Active teams, by name."""
+	return frappe.get_all(TEAM, filters={"active": 1}, pluck="name", order_by="name")
 
 
 @frappe.whitelist()
@@ -29,13 +28,11 @@ def get_teams() -> list[str]:
 
 
 def seed_teams():
-	settings = frappe.get_single(SETTINGS)
-	if settings.get(TEAMS):
+	"""Four teams on a new site; never touches a site that has any."""
+	if frappe.db.count(TEAM):
 		return
 	for team in DEFAULT_TEAMS:
-		settings.append(TEAMS, {"value": team})
-	settings.flags.ignore_mandatory = True
-	settings.save(ignore_permissions=True)
+		frappe.get_doc({"doctype": TEAM, "team_name": team, "active": 1}).insert(ignore_permissions=True)
 
 
 def seed_template():

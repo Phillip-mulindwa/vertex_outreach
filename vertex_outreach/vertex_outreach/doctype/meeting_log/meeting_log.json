@@ -231,7 +231,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-27 10:00:00.000000",
+ "modified": "2026-11-28 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meeting Log",
@@ -288,7 +288,16 @@
    "report": 1,
    "export": 1,
    "print": 1,
-   "role": "Team Lead"
+   "role": "Team Lead",
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Daily Reporter",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "if_owner": 1
   }
  ],
  "quick_entry": 1,

@@ -13,10 +13,24 @@ from vertex_outreach.operations.scope import REVIEW_ROLES
 
 
 class PartnerWin(Document):
+	def validate(self):
+		from vertex_outreach.operations import wins
+
+		if self.source == wins.MANUAL:
+			wins.validate_manual(self)
+		else:
+			wins.guard_import_wins(self)
+
 	def on_update(self):
 		metrics.clear_cache()
 
 	def on_trash(self):
+		from vertex_outreach.operations import wins
+
+		if self.source == wins.MANUAL:
+			wins.check_can_change(self)
+		else:
+			wins.guard_import_wins(self)
 		metrics.clear_cache()
 
 

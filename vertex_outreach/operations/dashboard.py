@@ -94,6 +94,7 @@ def _build(day, team, period, scope) -> dict:
 		r["missing"] = r["status"] == ACTIVE and not r["report_in"]
 	rows.sort(key=lambda r: (not r["missing"], -r["meetings_held"], r["name"].lower()))
 	expected = [r for r in rows if r["status"] == ACTIVE]
+	panels = goal_panels(day, period, team, scope, rows)
 	return {
 		"date": str(day),
 		"period": period,
@@ -105,8 +106,87 @@ def _build(day, team, period, scope) -> dict:
 		"rows": rows,
 		"totals": metrics.total(rows),
 		"reports": {"in": sum(1 for r in expected if r["report_in"]), "expected": len(expected)},
-		"attention": needs_attention(day, team, scope),
+		"attention": {**needs_attention(day, team, scope), "goals_below_concern": panels["below_concern"]},
+		"team_cards": panels["team_cards"],
+		"sla_card": panels["sla_card"],
 	}
+
+
+# Goals on the dashboard
+# ----------------------
+
+
+def default_sla_target(period: str) -> int | None:
+	"""Outreach Settings' default SLA target per team, when it is set for this period."""
+	settings = frappe.get_cached_doc("Outreach Settings")
+	target = settings.get("default_sla_target")
+	if target and (settings.get("default_sla_period") or "Week") == period:
+		return int(target)
+	return None
+
+
+def goal_panels(day, period: str, team: str | None, scope: list[str] | None, rows: list[dict]) -> dict:
+	"""Team cards (meetings and SLAs against the teams' real goals), the SLA card, one goal pill per
+	person in `rows` (set on the rows), and goals below their concern level. The settings default
+	SLA target is used only for a team without an active SLA goal for the period shown."""
+	from vertex_outreach.operations import goals as G
+
+	actuals = G.Actuals(day)
+	current = G.current_goals(day)
+	visible_teams = [t for t in team_options() if not team or t == team]
+	visible_users = {r["user"] for r in rows}
+
+	def visible(g) -> bool:
+		if g.scope == G.TEAM:
+			return g.team in visible_teams
+		return g.user in visible_users and (scope is None or g.user in scope)
+
+	progress = {g.name: G.progress(g, day, actuals) for g in current if visible(g)}
+
+	by_person: dict[str, list[str]] = {}
+	for g in current:
+		if g.name in progress and g.scope == G.PERSON:
+			by_person.setdefault(g.user, []).append(progress[g.name]["status"])
+	for r in rows:
+		r["goal_status"] = G.worst(by_person.get(r["user"], []))
+
+	from_date, to_date = metrics.period_range(day, period)
+	per_team = metrics.per_team(from_date, to_date, _users_for(team, scope))
+	cards = []
+	for t in visible_teams:
+		team_goals = [progress[g.name] for g in current if g.name in progress and g.scope == G.TEAM and g.team == t]
+		sla_goals = [x for x in team_goals if x["metric"] == "slas_signed" and x["period"] == period]
+		actual = per_team.get(t, metrics.empty())
+		if sla_goals:
+			target, source = sum(x["target_value"] for x in sla_goals), "goal"
+		else:
+			target = default_sla_target(period)
+			source = "setting" if target else None
+		cards.append(
+			{
+				"team": t,
+				"meetings_held": actual["meetings_held"],
+				"slas_signed": actual["slas_signed"],
+				"sla_target": target,
+				"sla_target_source": source,
+				"sla_status": G.worst(x["status"] for x in sla_goals),
+				"goals": [x for x in team_goals if x["period"] == period],
+			}
+		)
+	targets = [c["sla_target"] for c in cards if c["sla_target"]]
+	sla_card = {
+		"actual": sum(per_team.get(t, metrics.empty())["slas_signed"] for t in visible_teams),
+		"target": sum(targets) if targets else None,
+		"from_goals": sum(1 for c in cards if c["sla_target_source"] == "goal"),
+		"from_setting": sum(1 for c in cards if c["sla_target_source"] == "setting"),
+	}
+	below = [
+		{"name": x["name"], "title": x["title"], "who": x["who"], "actual": x["actual"],
+			"target_value": x["target_value"], "concern_value": x["concern_value"]}
+		for x in progress.values()
+		if x["status"] == G.BELOW_CONCERN
+	]
+	return {"team_cards": cards, "sla_card": sla_card, "below_concern": below}
 
 
 def team_options() -> list[str]:

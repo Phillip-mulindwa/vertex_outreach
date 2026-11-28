@@ -66,6 +66,26 @@ METRIC_LABELS = {
 }
 
 
+# What a Vertex Goal can measure: goal metric -> METRICS key. reports_submitted counts days with a
+# daily report (report_in), per person, summed over a team.
+GOAL_METRICS = {
+	"meetings_held": "meetings_held",
+	"new": "new",
+	"second": "second",
+	"follow_up": "follow_up",
+	"slas_signed": "slas_signed",
+	"portal_given": "portal_given",
+	"reports_submitted": "report_in",
+}
+GOAL_METRIC_LABELS = {
+	**{m: METRIC_LABELS[k] for m, k in GOAL_METRICS.items()},
+	"new": "New meetings",
+	"second": "Second meetings",
+	"follow_up": "Follow-up meetings",
+	"reports_submitted": "Reports submitted",
+}
+
+
 def empty() -> dict:
 	return {m: 0 for m in METRICS}
 

@@ -26,6 +26,12 @@ MEETING_LOG_ROUTE = f"/app/{MEETING_LOG_PATH}"
 # What the awesome bar ("Search or type a command") still offers a checker
 CHECKER_SEARCH = ("Outreach Contact",)
 CHECKER_PAGES = ("check-leads", "print")
+DAILY_REPORTER = "Daily Reporter"
+TEAM_LEAD = "Team Lead"
+# Roles that see the whole operation, so land on the desk as usual
+SEE_ALL_ROLES = ("Operations Director", "Outreach Manager", "System Manager")
+MY_WORK_PAGE = "my-work"
+MY_WORK_ROUTE = f"/app/{MY_WORK_PAGE}"
 
 
 def is_checker(user: str | None = None) -> bool:
@@ -47,10 +53,22 @@ def is_meeting_logger_only(user: str | None = None) -> bool:
 	return MEETING_LOGGER in roles and not any(role in roles for role in OUTREACH_ROLES)
 
 
+def lands_on_my_work(user: str | None = None) -> bool:
+	"""Daily Reporters and Team Leads who don't see the whole operation and aren't checkers.
+	(A checker keeps Check Leads, with a shortcut to My Work when also a Daily Reporter.)"""
+	user = user or frappe.session.user
+	if user == "Administrator" or is_checker(user):
+		return False
+	roles = frappe.get_roles(user)
+	return (DAILY_REPORTER in roles or TEAM_LEAD in roles) and not any(r in roles for r in SEE_ALL_ROLES)
+
+
 def home_route(user: str | None = None) -> str | None:
 	"""Where this user lands after logging in, when it isn't the desk's default."""
 	if is_checker(user):
 		return CHECK_LEADS_ROUTE
+	if lands_on_my_work(user):
+		return MY_WORK_ROUTE
 	if is_meeting_logger_only(user):
 		return MEETING_LOG_ROUTE
 	return None
@@ -89,8 +107,8 @@ def after_app_install(app_name: str):
 
 
 def set_login_home_page():
-	"""before_request: land checkers on Check Leads and Meeting Loggers on the Meeting Log after
-	logging in.
+	"""before_request: land checkers on Check Leads, Daily Reporters and Team Leads on My Work and
+	Meeting Loggers on the Meeting Log after logging in.
 
 	Frappe sets the login response's home_page after the on_login and on_session_creation hooks,
 	but before before_request hooks."""
@@ -105,8 +123,10 @@ def trim_checker_boot(bootinfo):
 
 	Doesn't change any permission: it stops offering other lists, "New ..." items and pages.
 	Meeting Loggers only get the Meeting Log list as the page /app opens."""
-	if is_meeting_logger_only():
-		bootinfo["outreach_home"] = MEETING_LOG_PATH  # read by checker_routes.js
+	if lands_on_my_work():
+		bootinfo["outreach_home"] = MY_WORK_PAGE  # read by checker_routes.js
+	elif is_meeting_logger_only():
+		bootinfo["outreach_home"] = MEETING_LOG_PATH
 	if not is_checker():
 		return
 	user = bootinfo["user"]
@@ -114,7 +134,8 @@ def trim_checker_boot(bootinfo):
 	user["can_create"] = []
 	# their own User is shared with them; without this the desk opens /app/user
 	user["can_read"] = [d for d in user["can_read"] if d != "User"]
-	bootinfo["page_info"] = {name: p for name, p in bootinfo["page_info"].items() if name in CHECKER_PAGES}
+	pages = (*CHECKER_PAGES, MY_WORK_PAGE) if DAILY_REPORTER in frappe.get_roles() else CHECKER_PAGES
+	bootinfo["page_info"] = {name: p for name, p in bootinfo["page_info"].items() if name in pages}
 	# read by the route guard in checker_routes.js
 	bootinfo["checker_routes"] = checker_routes(bootinfo)
 	bootinfo["checker_home"] = CHECK_LEADS_PAGE

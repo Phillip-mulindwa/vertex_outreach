@@ -4,7 +4,8 @@
 """Who may see whose numbers.
 
 Operations Director, Outreach Manager and System Manager see everyone. A Team Lead without one of
-those roles sees only the staff whose Staff Profile names them as team lead, and themselves. This
+those roles sees only the staff whose Staff Profile names them as team lead, everyone in a Team
+they lead, and themselves. This
 is enforced on the server: the Operations API and the list permission queries both use
 allowed_users().
 """
@@ -40,8 +41,12 @@ def allowed_users(user: str | None = None) -> list[str] | None:
 		return None
 	if TEAM_LEAD not in frappe.get_roles(user):
 		return []
-	team = frappe.get_all(STAFF_PROFILE, filters={"team_lead": user}, pluck="user")
-	return sorted(set(team) | {user})
+	team = set(frappe.get_all(STAFF_PROFILE, filters={"team_lead": user}, pluck="user"))
+	# and everyone in a Team they lead
+	led = frappe.get_all("Team", filters={"team_lead": user}, pluck="name")
+	if led:
+		team.update(frappe.get_all(STAFF_PROFILE, filters={"team": ["in", led]}, pluck="user"))
+	return sorted(team | {user})
 
 
 def allowed_teams(user: str | None = None) -> list[str] | None:
@@ -71,7 +76,16 @@ def meeting_log_conditions(user: str | None = None, doctype: str | None = None) 
 	return _condition(user, "Meeting Log", "staff")
 
 
+def is_reporter_only(user: str | None = None) -> bool:
+	"""Neither sees everyone nor leads a team: sees only their own wins."""
+	user = user or frappe.session.user
+	return not sees_everyone(user) and TEAM_LEAD not in frappe.get_roles(user)
+
+
 def partner_win_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	user = user or frappe.session.user
+	if is_reporter_only(user):
+		return f"`tabPartner Win`.`credited_to` = {frappe.db.escape(user)}"
 	return _condition(user, "Partner Win", "credited_to")
 
 
@@ -79,10 +93,16 @@ def import_row_conditions(user: str | None = None, doctype: str | None = None) -
 	return _condition(user, "Report Import Row", "staff")
 
 
+def _is_unsaved_without(doc, field) -> bool:
+	"""A record being created whose person its controller fills in (with the current user)."""
+	is_new = getattr(doc, "is_new", None)
+	return bool(is_new and is_new() and not doc.get(field))
+
+
 def _has_permission(doc, user, field) -> bool | None:
 	if not is_team_lead_only(user):
 		return None  # the role permissions decide
-	return doc.get(field) in (allowed_users(user) or [])
+	return _is_unsaved_without(doc, field) or doc.get(field) in (allowed_users(user) or [])
 
 
 def meeting_log_permission(doc, ptype=None, user=None) -> bool | None:
@@ -90,6 +110,9 @@ def meeting_log_permission(doc, ptype=None, user=None) -> bool | None:
 
 
 def partner_win_permission(doc, ptype=None, user=None) -> bool | None:
+	user = user or frappe.session.user
+	if is_reporter_only(user):
+		return _is_unsaved_without(doc, "credited_to") or doc.get("credited_to") == user
 	return _has_permission(doc, user, "credited_to")
 
 
