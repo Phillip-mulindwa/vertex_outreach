@@ -1,0 +1,750 @@
+/* Copyright (c) 2026, Vertex International Recruitment and contributors
+ * For license information, please see license.txt
+ *
+ * The Vertex look for the Operations Dashboard, My Work, Goals and the Record SLA / portal dialogs.
+ * Everything is scoped under .vertex-ui, so the rest of the desk is untouched. Colours are the
+ * variables below; vertex_outreach/tests/test_vertex_ui.py checks their contrast (WCAG AA).
+ * Vertex Green is for important numbers, lime only for thin progress lines and chart accents
+ * (never text), amber and red only for problems. Fonts are bundled (SIL OFL, see /fonts). */
+
+@font-face {
+	font-family: "Plus Jakarta Sans";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("/assets/vertex_outreach/fonts/plus-jakarta-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Plus Jakarta Sans";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("/assets/vertex_outreach/fonts/plus-jakarta-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Plus Jakarta Sans";
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url("/assets/vertex_outreach/fonts/plus-jakarta-sans-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Instrument Serif";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("/assets/vertex_outreach/fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+}
+
+/* Palette (light) */
+.vertex-ui {
+	--vx-bg: #fafaf8;
+	--vx-surface: #ffffff;
+	--vx-line: #e7e8e3;
+	--vx-text: #1c231d;
+	--vx-strong: #0c3b1b; /* Vertex Green */
+	--vx-muted: #5d6459;
+	--vx-faint: #6b7267;
+	--vx-good: #2f6b3a;
+	--vx-warn: #8a5300;
+	--vx-bad: #b42318;
+	--vx-lime: #b5cf3a;
+	--vx-sage: #cfd8c8;
+	--vx-track: #eceee8;
+	--vx-primary: #0c3b1b;
+	--vx-on-primary: #ffffff;
+	--vx-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+	--vx-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Palette (dark): near-black green, cream text, the same accents */
+[data-theme="dark"] .vertex-ui {
+	--vx-bg: #0e1611;
+	--vx-surface: #131d17;
+	--vx-line: #26322a;
+	--vx-text: #f2eddf;
+	--vx-strong: #e4eed3;
+	--vx-muted: #b0b6a6;
+	--vx-faint: #939b8d;
+	--vx-good: #93cf9f;
+	--vx-warn: #e9b45a;
+	--vx-bad: #ff8f80;
+	--vx-lime: #b5cf3a;
+	--vx-sage: #5d6b58;
+	--vx-track: #1f2a22;
+	--vx-primary: #e4eed3;
+	--vx-on-primary: #0e1611;
+}
+
+/* Page frame: replaces the desk's page head on these pages */
+.vertex-ui.vx-frame,
+.vertex-ui .layout-main-section,
+.vertex-ui .page-body,
+.vertex-ui .page-wrapper {
+	background: var(--vx-bg);
+}
+.vertex-ui.vx-frame .page-head {
+	display: none;
+}
+.vertex-ui.vx-frame .layout-main-section {
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+}
+.vertex-ui .vx-page {
+	font-family: var(--vx-sans);
+	color: var(--vx-text);
+	max-width: 1240px;
+	margin: 0 auto;
+	padding: 28px 8px 56px;
+	font-size: 14px;
+	line-height: 1.5;
+}
+.vertex-ui .vx-page *,
+.vertex-ui .modal-content * {
+	font-family: inherit;
+}
+
+/* Header */
+.vertex-ui .vx-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-end;
+	gap: 24px;
+	flex-wrap: wrap;
+	padding-bottom: 24px;
+}
+.vertex-ui .vx-eyebrow,
+.vertex-ui .vx-label {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-greeting {
+	font-family: var(--vx-serif) !important;
+	font-weight: 400;
+	font-size: 40px;
+	line-height: 1.1;
+	color: var(--vx-strong);
+	margin: 6px 0 6px;
+	letter-spacing: -0.01em;
+}
+.vertex-ui .vx-sub {
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-controls {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+/* Controls */
+.vertex-ui .vx-select,
+.vertex-ui .vx-date input,
+.vertex-ui .vx-btn,
+.vertex-ui .vx-seg button {
+	height: 34px;
+	font-size: 13px;
+	border-radius: 8px;
+	border: 1px solid var(--vx-line);
+	background: var(--vx-surface);
+	color: var(--vx-text);
+	padding: 0 12px;
+	box-shadow: none;
+}
+.vertex-ui .vx-date {
+	width: 132px;
+}
+.vertex-ui .vx-date .form-group,
+.vertex-ui .vx-date .frappe-control {
+	margin: 0;
+}
+.vertex-ui .vx-btn:hover,
+.vertex-ui .vx-seg button:hover {
+	border-color: var(--vx-muted);
+}
+.vertex-ui .vx-btn:focus-visible,
+.vertex-ui .vx-seg button:focus-visible,
+.vertex-ui .vx-select:focus-visible,
+.vertex-ui a:focus-visible {
+	outline: 2px solid var(--vx-strong);
+	outline-offset: 2px;
+}
+.vertex-ui .vx-btn-primary {
+	background: var(--vx-primary);
+	border-color: var(--vx-primary);
+	color: var(--vx-on-primary);
+	font-weight: 600;
+}
+.vertex-ui .vx-btn-primary:hover {
+	opacity: 0.92;
+	border-color: var(--vx-primary);
+}
+.vertex-ui .vx-btn-quiet {
+	border-color: transparent;
+	background: transparent;
+	color: var(--vx-muted);
+	padding: 0 6px;
+}
+.vertex-ui .vx-btn-small {
+	height: 28px;
+	font-size: 12px;
+	padding: 0 10px;
+}
+.vertex-ui .vx-seg {
+	display: inline-flex;
+}
+.vertex-ui .vx-seg button {
+	border-radius: 0;
+	margin-left: -1px;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-seg button:first-child {
+	border-radius: 8px 0 0 8px;
+	margin-left: 0;
+}
+.vertex-ui .vx-seg button:last-child {
+	border-radius: 0 8px 8px 0;
+}
+.vertex-ui .vx-seg button[aria-pressed="true"] {
+	color: var(--vx-strong);
+	font-weight: 600;
+	border-color: var(--vx-strong);
+	position: relative;
+	z-index: 1;
+}
+
+/* Sections */
+.vertex-ui .vx-section {
+	border-top: 1px solid var(--vx-line);
+	padding: 24px 0;
+}
+.vertex-ui .vx-section > .vx-label {
+	margin-bottom: 16px;
+	display: block;
+}
+.vertex-ui .vx-cols {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0;
+}
+.vertex-ui .vx-cols > div {
+	padding-right: 32px;
+}
+.vertex-ui .vx-cols > div + div {
+	border-left: 1px solid var(--vx-line);
+	padding: 0 0 0 32px;
+}
+.vertex-ui .vx-main-cols {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 300px;
+	gap: 40px;
+}
+
+/* Text colours */
+.vertex-ui .vx-strong { color: var(--vx-strong); }
+.vertex-ui .vx-muted { color: var(--vx-muted); }
+.vertex-ui .vx-faint { color: var(--vx-faint); }
+.vertex-ui .vx-good { color: var(--vx-good); }
+.vertex-ui .vx-warn { color: var(--vx-warn); }
+.vertex-ui .vx-bad { color: var(--vx-bad); }
+.vertex-ui .vx-small { font-size: 12px; }
+
+/* Headline figures */
+.vertex-ui .vx-stats {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.vertex-ui .vx-stat {
+	padding: 0 24px;
+	border-left: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-stat:first-child {
+	padding-left: 0;
+	border-left: 0;
+}
+.vertex-ui .vx-stat-value {
+	font-size: 34px;
+	font-weight: 500;
+	line-height: 1.15;
+	color: var(--vx-strong);
+	font-variant-numeric: tabular-nums;
+	margin: 4px 0 8px;
+}
+.vertex-ui .vx-stat-value a {
+	color: inherit;
+	text-decoration: none;
+}
+.vertex-ui .vx-stat-value small {
+	font-size: 16px;
+	color: var(--vx-muted);
+	font-weight: 400;
+}
+.vertex-ui .vx-stat-note {
+	font-size: 12px;
+	color: var(--vx-muted);
+	min-height: 18px;
+}
+
+/* Thin progress line */
+.vertex-ui .vx-line {
+	height: 3px;
+	background: var(--vx-track);
+	border-radius: 2px;
+	position: relative;
+	overflow: hidden;
+}
+.vertex-ui .vx-line > span {
+	position: absolute;
+	inset: 0 auto 0 0;
+	background: var(--vx-lime);
+	border-radius: 2px;
+}
+.vertex-ui .vx-line > i {
+	/* expected by today */
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 2px;
+	background: var(--vx-muted);
+}
+
+/* Meetings this week */
+.vertex-ui .vx-bars {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 14px;
+	align-items: end;
+	height: 170px;
+}
+.vertex-ui .vx-bar {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	height: 100%;
+	justify-content: flex-end;
+}
+.vertex-ui .vx-bar-stack {
+	width: 100%;
+	max-width: 34px;
+	display: flex;
+	flex-direction: column-reverse;
+	border-radius: 3px;
+	overflow: hidden;
+}
+.vertex-ui .vx-bar-stack span {
+	display: block;
+}
+.vertex-ui .vx-bar-count {
+	font-size: 12px;
+	color: var(--vx-strong);
+	font-variant-numeric: tabular-nums;
+	margin-bottom: 4px;
+}
+.vertex-ui .vx-bar-day {
+	font-size: 11px;
+	color: var(--vx-muted);
+	margin-top: 6px;
+}
+.vertex-ui .vx-bar-day.vx-today {
+	color: var(--vx-strong);
+	font-weight: 600;
+}
+.vertex-ui .vx-legend {
+	display: flex;
+	gap: 16px;
+	font-size: 12px;
+	color: var(--vx-muted);
+	margin-top: 14px;
+}
+.vertex-ui .vx-swatch {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	margin-right: 6px;
+	vertical-align: 0;
+}
+.vertex-ui .vx-new { background: var(--vx-strong); }
+.vertex-ui .vx-second { background: var(--vx-lime); }
+.vertex-ui .vx-follow { background: var(--vx-sage); }
+
+/* Partner journey */
+.vertex-ui .vx-journey-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-journey-row:first-of-type {
+	padding-top: 0;
+}
+.vertex-ui .vx-journey-count {
+	font-size: 24px;
+	font-weight: 500;
+	color: var(--vx-strong);
+	font-variant-numeric: tabular-nums;
+}
+.vertex-ui .vx-journey-step {
+	color: var(--vx-text);
+}
+.vertex-ui .vx-journey-rate {
+	font-size: 12px;
+	color: var(--vx-muted);
+	margin-left: 10px;
+}
+.vertex-ui .vx-journey-note {
+	margin-top: 12px;
+	font-size: 13px;
+}
+
+/* Teams */
+.vertex-ui .vx-teams {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.vertex-ui .vx-team {
+	padding: 0 24px 4px;
+	border-left: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-team:nth-child(4n + 1) {
+	padding-left: 0;
+	border-left: 0;
+}
+.vertex-ui .vx-team:nth-child(n + 5) {
+	margin-top: 24px;
+}
+.vertex-ui .vx-team-name {
+	font-weight: 600;
+	color: var(--vx-text);
+}
+.vertex-ui .vx-team-goal {
+	font-size: 22px;
+	font-weight: 500;
+	color: var(--vx-strong);
+	font-variant-numeric: tabular-nums;
+	margin: 8px 0 6px;
+}
+.vertex-ui .vx-team-goal small {
+	font-size: 13px;
+	color: var(--vx-muted);
+	font-weight: 400;
+}
+.vertex-ui .vx-team-other {
+	font-size: 12px;
+	color: var(--vx-muted);
+	margin-top: 8px;
+}
+
+/* People */
+.vertex-ui .vx-table-wrap {
+	overflow-x: auto;
+}
+.vertex-ui table.vx-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+	background: transparent;
+}
+.vertex-ui .vx-table th {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--vx-muted);
+	text-align: left;
+	padding: 0 10px 10px;
+	border-bottom: 1px solid var(--vx-line);
+	white-space: nowrap;
+	background: transparent;
+}
+.vertex-ui .vx-table td {
+	padding: 12px 10px;
+	border-bottom: 1px solid var(--vx-line);
+	vertical-align: top;
+	background: transparent;
+	color: var(--vx-text);
+}
+.vertex-ui .vx-table th:first-child,
+.vertex-ui .vx-table td:first-child {
+	padding-left: 0;
+}
+.vertex-ui .vx-table .vx-num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.vertex-ui .vx-table tr.vx-total td {
+	font-weight: 600;
+	border-bottom: 0;
+}
+.vertex-ui .vx-table a.vo-cell {
+	color: var(--vx-strong);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+	text-decoration-color: var(--vx-line);
+}
+.vertex-ui .vx-table a.vo-cell:hover {
+	text-decoration-color: var(--vx-strong);
+}
+.vertex-ui .vx-table a.vo-cell.vo-zero {
+	color: var(--vx-faint);
+	text-decoration: none;
+}
+.vertex-ui .vx-table a.vo-cell.vo-missing {
+	color: var(--vx-bad);
+	font-weight: 600;
+}
+.vertex-ui .vx-table a.vo-cell.vo-leave {
+	color: var(--vx-faint);
+	text-decoration: none;
+}
+.vertex-ui .vx-person a {
+	color: var(--vx-text);
+	font-weight: 600;
+	text-decoration: none;
+}
+.vertex-ui .vx-person .vx-small {
+	display: block;
+}
+.vertex-ui .vx-mix {
+	display: flex;
+	height: 4px;
+	width: 150px;
+	border-radius: 2px;
+	overflow: hidden;
+	background: var(--vx-track);
+	margin: 8px 0 4px;
+}
+.vertex-ui .vx-mix span {
+	display: block;
+	height: 100%;
+}
+
+/* Needs attention */
+.vertex-ui .vx-attention {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.vertex-ui .vx-attention li {
+	padding: 12px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-attention li:first-child {
+	padding-top: 0;
+}
+.vertex-ui .vx-attention .vx-head {
+	font-weight: 600;
+	display: block;
+}
+.vertex-ui .vx-attention .vx-head a {
+	color: inherit;
+	text-decoration: none;
+}
+.vertex-ui .vx-attention .vx-detail {
+	font-size: 12px;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-attention .vx-detail a {
+	color: var(--vx-muted);
+	text-decoration: underline;
+	text-decoration-color: var(--vx-line);
+	text-underline-offset: 2px;
+}
+
+/* Goals (My Work and the Goals page) */
+.vertex-ui .vx-goal {
+	display: grid;
+	grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) auto;
+	gap: 24px;
+	align-items: center;
+	padding: 14px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-goal:last-child {
+	border-bottom: 0;
+}
+.vertex-ui .vx-goal-title {
+	font-weight: 600;
+}
+.vertex-ui .vx-goal-figure {
+	font-size: 20px;
+	font-weight: 500;
+	color: var(--vx-strong);
+	font-variant-numeric: tabular-nums;
+}
+.vertex-ui .vx-goal-figure small {
+	font-size: 13px;
+	color: var(--vx-muted);
+	font-weight: 400;
+}
+.vertex-ui .vx-goal .vx-line {
+	margin: 6px 0 4px;
+}
+.vertex-ui .vx-goal-actions {
+	white-space: nowrap;
+	text-align: right;
+}
+.vertex-ui .vx-empty {
+	color: var(--vx-muted);
+	padding: 4px 0;
+}
+.vertex-ui .vx-group + .vx-group {
+	margin-top: 8px;
+}
+.vertex-ui .vx-group-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+}
+.vertex-ui .vx-group-name {
+	font-weight: 600;
+	font-size: 15px;
+}
+.vertex-ui .vx-actions {
+	display: flex;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+/* Dialogs: Record SLA signed / Record portal given */
+.vertex-ui.modal .modal-content {
+	font-family: var(--vx-sans);
+	background: var(--vx-surface);
+	color: var(--vx-text);
+	border: 1px solid var(--vx-line);
+	box-shadow: none;
+	border-radius: 12px;
+}
+.vertex-ui.modal .modal-title {
+	font-family: var(--vx-serif);
+	font-weight: 400;
+	font-size: 26px;
+	color: var(--vx-strong);
+}
+.vertex-ui.modal .modal-header,
+.vertex-ui.modal .modal-footer {
+	border-color: var(--vx-line);
+}
+.vertex-ui.modal .section-head {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--vx-muted);
+}
+.vertex-ui.modal .btn-primary {
+	background: var(--vx-primary);
+	border-color: var(--vx-primary);
+	color: var(--vx-on-primary);
+	box-shadow: none;
+}
+.vertex-ui .vx-results {
+	border-top: 1px solid var(--vx-line);
+	max-height: 260px;
+	overflow-y: auto;
+}
+.vertex-ui .vx-result {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 10px 4px;
+	background: transparent;
+	border: 0;
+	border-bottom: 1px solid var(--vx-line);
+	color: var(--vx-text);
+	white-space: normal;
+}
+.vertex-ui .vx-result:hover {
+	background: var(--vx-bg);
+}
+.vertex-ui .vx-result[aria-pressed="true"] {
+	box-shadow: inset 3px 0 0 var(--vx-strong);
+	padding-left: 12px;
+}
+.vertex-ui .vx-result b {
+	font-weight: 600;
+}
+.vertex-ui .vx-link {
+	color: var(--vx-strong);
+	text-decoration: underline;
+	text-decoration-color: var(--vx-line);
+	text-underline-offset: 3px;
+	background: none;
+	border: 0;
+	padding: 0;
+	font-size: 13px;
+}
+
+/* Laptop and tablet */
+@media (max-width: 1100px) {
+	.vertex-ui .vx-main-cols {
+		grid-template-columns: 1fr;
+		gap: 0;
+	}
+	.vertex-ui .vx-stats {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		row-gap: 24px;
+	}
+	.vertex-ui .vx-stat:nth-child(4) {
+		padding-left: 0;
+		border-left: 0;
+	}
+}
+@media (max-width: 900px) {
+	.vertex-ui .vx-cols {
+		grid-template-columns: 1fr;
+	}
+	.vertex-ui .vx-cols > div {
+		padding-right: 0;
+	}
+	.vertex-ui .vx-cols > div + div {
+		border-left: 0;
+		border-top: 1px solid var(--vx-line);
+		padding: 24px 0 0;
+		margin-top: 24px;
+	}
+	.vertex-ui .vx-teams {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.vertex-ui .vx-team:nth-child(4n + 1) {
+		padding-left: 24px;
+		border-left: 1px solid var(--vx-line);
+	}
+	.vertex-ui .vx-team:nth-child(2n + 1) {
+		padding-left: 0;
+		border-left: 0;
+	}
+	.vertex-ui .vx-team:nth-child(n + 3) {
+		margin-top: 24px;
+	}
+	.vertex-ui .vx-goal {
+		grid-template-columns: 1fr;
+		gap: 6px;
+	}
+	.vertex-ui .vx-goal-actions {
+		text-align: left;
+	}
+	.vertex-ui .vx-greeting {
+		font-size: 34px;
+	}
+}
+@media (max-width: 640px) {
+	.vertex-ui .vx-stats {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.vertex-ui .vx-stat:nth-child(4) {
+		padding-left: 24px;
+		border-left: 1px solid var(--vx-line);
+	}
+	.vertex-ui .vx-stat:nth-child(odd) {
+		padding-left: 0;
+		border-left: 0;
+	}
+}

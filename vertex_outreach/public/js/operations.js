@@ -30,6 +30,7 @@ vertex_outreach.review_partner_win = function (doc, done) {
 				done && done();
 			});
 	}
+	vertex_outreach.ui.dialog(d);
 	d.show();
 };
 

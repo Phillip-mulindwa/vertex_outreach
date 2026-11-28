@@ -5,6 +5,8 @@
 
 import frappe
 from frappe import _
+from datetime import timedelta
+
 from frappe.utils import getdate, today
 from frappe.utils.xlsxutils import make_xlsx
 
@@ -99,7 +101,16 @@ def _build(day, team, period, scope) -> dict:
 		r["missing"] = r["status"] == ACTIVE and not r["report_in"]
 	rows.sort(key=lambda r: (not r["missing"], -r["meetings_held"], r["name"].lower()))
 	expected = [r for r in rows if r["status"] == ACTIVE]
+	report_times = first_report_times(day, users) if period == "Day" else {}
+	for r in rows:
+		r["report_at"] = report_times.get(r["user"])
 	panels = goal_panels(day, period, team, scope, rows)
+	for card in panels["team_cards"]:
+		members = [r for r in expected if r["team"] == card["team"]]
+		card["reports_in"] = sum(1 for r in members if r["report_in"])
+		card["reports_expected"] = len(members)
+		card["missing"] = sum(1 for r in members if r["missing"])
+	prev_from, prev_to = metrics.period_range(from_date - timedelta(days=1), period)
 	return {
 		"date": str(day),
 		"period": period,
@@ -115,7 +126,49 @@ def _build(day, team, period, scope) -> dict:
 		"attention": {**needs_attention(day, team, scope), "goals_below_concern": panels["below_concern"]},
 		"team_cards": panels["team_cards"],
 		"sla_card": panels["sla_card"],
+		# for the comparisons under the headline figures
+		"previous": {
+			"from_date": str(prev_from),
+			"to_date": str(prev_to),
+			"totals": metrics.total(metrics.per_user(prev_from, prev_to, users).values()),
+		},
+		"week": meetings_by_day(day, users),
+		"signed_no_portal": signed_without_portal(users),
 	}
+
+
+def first_report_times(day, users: list[str] | None) -> dict[str, str]:
+	"""{user: 'HH:MM'} when their first counted report row for `day` was uploaded."""
+	where, values = metrics._where(metrics.REPORT, day, day, users)
+	rows = frappe.db.sql(
+		f"""select `staff`, min(`creation`) as at from `tabReport Import Row` where {where}
+		group by `staff`""",  # noqa: S608 - fixed column names only
+		values,
+		as_dict=True,
+	)
+	return {r.staff: r.at.strftime("%H:%M") for r in rows if r.at}
+
+
+def meetings_by_day(day, users: list[str] | None) -> list[dict]:
+	"""Held meetings by type for each day of the week (Monday to Sunday) around `day`."""
+	start, end = metrics.period_range(day, "Week")
+	days = {start + timedelta(days=i): {"new": 0, "second": 0, "follow_up": 0} for i in range(7)}
+	for (_user, d), m in metrics.per_user_date(start, end, users).items():
+		for k in ("new", "second", "follow_up"):
+			days[d][k] += m[k]
+	return [{"date": str(d), **v} for d, v in sorted(days.items())]
+
+
+def signed_without_portal(users: list[str] | None) -> int:
+	"""Partners with a counted SLA (credited to someone in view) and no counted portal access."""
+	where, values = metrics._where(metrics.WIN, "2000-01-01", "2999-12-31", users)
+	return frappe.db.sql(
+		f"""select count(distinct `partner`) from `tabPartner Win`
+		where {where} and `win_type` = 'SLA signed' and `partner` not in (
+			select `partner` from `tabPartner Win` where {metrics.BASE[metrics.WIN]}
+			and `win_type` = 'Portal access given' and `partner` is not null)""",  # noqa: S608
+		values,
+	)[0][0]
 
 
 # Goals on the dashboard

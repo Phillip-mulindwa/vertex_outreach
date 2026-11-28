@@ -2,87 +2,88 @@
 // For license information, please see license.txt
 
 // Goals: every current goal grouped by team (person goals under their team), with progress for the
-// period around the chosen date. Numbers and statuses come from vertex_outreach.operations.goals.
+// period around the chosen date. Numbers and statuses come from vertex_outreach.operations.goals;
+// the look is vertex_ui.bundle.css.
 
 const GOALS_API = "vertex_outreach.operations.goals";
 
 frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Goals"), single_column: true });
-	const esc = frappe.utils.escape_html;
+	const ui = vertex_outreach.ui;
+	const esc = (s) => frappe.utils.escape_html(s == null ? "" : String(s));
 	const state = { date: frappe.datetime.get_today(), period: "", data: null };
 
-	page.add_field({
-		fieldname: "date",
-		label: __("Date"),
-		fieldtype: "Date",
-		default: state.date,
-		change() {
-			state.date = this.get_value() || frappe.datetime.get_today();
-			load();
-		},
+	const $page = ui.frame(wrapper, page);
+	const $header = ui.header(__("Vertex · Goals")).appendTo($page);
+	const $controls = $header.find(".vx-controls");
+	ui.date_control($controls, state.date, (value) => {
+		state.date = value;
+		load();
 	});
-	page.add_field({
-		fieldname: "period",
-		label: __("Period"),
-		fieldtype: "Select",
-		options: [
-			{ value: "", label: __("All periods") },
-			{ value: "Day", label: __("Daily") },
-			{ value: "Week", label: __("Weekly") },
-			{ value: "Month", label: __("Monthly") },
+	ui.segmented(
+		[
+			["", __("All")],
+			["Day", __("Daily")],
+			["Week", __("Weekly")],
+			["Month", __("Monthly")],
 		],
-		change() {
-			state.period = this.get_value() || "";
+		state.period,
+		(value) => {
+			state.period = value;
 			load();
-		},
-	});
-	page.set_primary_action(__("Add goal"), () => edit_goal({}), "add");
-	page.add_inner_button(__("Copy last period's goals"), () => vertex_outreach.copy_last_period_goals(load));
-	page.add_inner_button(__("All goals"), () => frappe.set_route("List", "Vertex Goal"));
+		}
+	).appendTo($controls);
+	$(`<button type="button" class="vx-btn">${__("Copy last period's goals")}</button>`)
+		.on("click", () => vertex_outreach.copy_last_period_goals(load))
+		.appendTo($controls);
+	$(`<button type="button" class="vx-btn vx-btn-quiet">${__("All goals")}</button>`)
+		.on("click", () => frappe.set_route("List", "Vertex Goal"))
+		.appendTo($controls);
+	$(`<button type="button" class="vx-btn vx-btn-primary">${__("Add goal")}</button>`)
+		.on("click", () => edit_goal({}))
+		.appendTo($controls);
 
-	const $body = $(`<div class="vo-goals"></div>`).appendTo(page.body);
-	$(`<style>${vertex_outreach.goal_styles}
-		.vo-goals .vo-team { margin-bottom: var(--margin-lg); padding: var(--padding-md); }
-		.vo-goals table td { vertical-align: middle; }
-		.vo-goals .vo-goal-team td:first-child { font-weight: 600; }
-	</style>`).appendTo($body);
-	const $list = $(`<div></div>`).appendTo($body);
+	const $list = $(`<div></div>`).appendTo($page);
 
 	function goal_row(g) {
-		const period = g.from_date === g.to_date
-			? frappe.datetime.str_to_user(g.from_date)
-			: `${frappe.datetime.str_to_user(g.from_date)} – ${frappe.datetime.str_to_user(g.to_date)}`;
-		return `<tr class="${g.scope === "Team" ? "vo-goal-team" : ""}">
-			<td>${esc(g.scope === "Team" ? __("Whole team") : g.who)}</td>
-			<td>${esc(g.metric_label)}<div class="small text-muted">${__(g.period)} · ${period}</div></td>
-			<td style="width: 28%">${vertex_outreach.goal_bar(g)}
-				<div class="small text-muted">${__("{0} of {1} ({2}%), {3} expected by today", [g.actual, g.target_value, g.percent, g.expected])}
-				${g.concern_value ? " · " + __("concern {0}", [g.concern_value]) : ""}</div></td>
-			<td>${vertex_outreach.goal_pill(g.status)}</td>
-			<td class="text-right">
-				<button class="btn btn-xs btn-default vo-edit" data-name="${esc(g.name)}">${__("Edit")}</button>
-				<a class="btn btn-xs btn-link" href="/app/vertex-goal/${encodeURIComponent(g.name)}">${__("Open")}</a>
-			</td>
-		</tr>`;
+		const range = ui.range_in_words(g.from_date, g.to_date);
+		const mark = g.target_value ? (100 * g.expected) / g.target_value : null;
+		return `<div class="vx-goal">
+			<div>
+				<div class="vx-goal-title">${esc(g.scope === "Team" ? __("Whole team") : g.who)}</div>
+				<div class="vx-small vx-muted">${esc(g.metric_label)} · ${__(g.period)} · ${esc(range)}</div>
+			</div>
+			<div>
+				<div class="vx-goal-figure">${g.actual} <small>/ ${g.target_value} (${g.percent}%)</small></div>
+				${ui.line(g.percent, mark)}
+				<div class="vx-small vx-muted">${__("{0} expected by today", [g.expected])}${g.concern_value ? " · " + __("concern {0}", [g.concern_value]) : ""}</div>
+			</div>
+			<div class="vx-goal-actions">
+				${ui.status(g.status)}
+				<div class="vx-small" style="margin-top: 4px">
+					<button type="button" class="vx-link vo-edit" data-name="${esc(g.name)}">${__("Edit")}</button>
+					<a class="vx-link" style="margin-left: 10px" href="/app/vertex-goal/${encodeURIComponent(g.name)}">${__("Open")}</a>
+				</div>
+			</div>
+		</div>`;
 	}
 
 	function render(data) {
 		state.data = data;
+		const count = data.groups.reduce((n, g) => n + g.goals.length, 0);
+		$header.find(".vx-sub").text(`${ui.date_in_words(data.date)} · ${__("{0} current goals", [count])}`);
 		const groups = data.groups
-			.map((group) => {
-				const rows = group.goals.map(goal_row).join("");
-				return `<div class="frappe-card vo-team">
-					<div class="flex justify-between align-center" style="margin-bottom: var(--margin-sm)">
-						<h5 style="margin:0">${esc(group.team || __("Not in a team"))}</h5>
-						${group.team ? `<button class="btn btn-xs btn-default vo-add" data-team="${esc(group.team)}">${__("Add goal")}</button>` : ""}
+			.map(
+				(group) => `<section class="vx-section vx-group">
+					<div class="vx-group-head">
+						<span class="vx-label">${esc(group.team || __("Not in a team"))}</span>
+						${group.team ? `<button type="button" class="vx-link vo-add" data-team="${esc(group.team)}">${__("Add goal")}</button>` : ""}
 					</div>
-					${rows
-						? `<table class="table table-sm" style="margin:0"><tbody>${rows}</tbody></table>`
-						: `<div class="text-muted small">${__("No goals for this period.")}</div>`}
-				</div>`;
-			})
+					${group.goals.length ? group.goals.map(goal_row).join("") : `<div class="vx-empty">${__("No goals for this period.")}</div>`}
+				</section>`
+			)
 			.join("");
-		$list.html(groups || `<div class="text-muted">${__("No teams yet.")}</div>`);
+		$list.html(groups || `<section class="vx-section vx-empty">${__("No teams yet.")}</section>`);
 	}
 
 	function find(name) {
@@ -95,7 +96,7 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 
 	// Quick add and edit. The server applies every rule; the full form has the rest.
 	function edit_goal(goal) {
-		const d = new frappe.ui.Dialog({
+		const d = vertex_outreach.ui.dialog(new frappe.ui.Dialog({
 			title: goal.name ? __("Edit goal") : __("Add goal"),
 			fields: [
 				{ fieldname: "scope", fieldtype: "Select", label: __("For"), options: ["Team", "Person"], default: goal.scope || "Team", reqd: 1 },
@@ -127,12 +128,12 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 						load();
 					});
 			},
-		});
+		}));
 		d.show();
 	}
 
-	$body.on("click", ".vo-edit", (e) => edit_goal(find(e.currentTarget.dataset.name)));
-	$body.on("click", ".vo-add", (e) => edit_goal({ scope: "Team", team: e.currentTarget.dataset.team }));
+	$page.on("click", ".vo-edit", (e) => edit_goal(find(e.currentTarget.dataset.name)));
+	$page.on("click", ".vo-add", (e) => edit_goal({ scope: "Team", team: e.currentTarget.dataset.team }));
 
 	function load() {
 		frappe.call({

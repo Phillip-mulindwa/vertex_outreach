@@ -8,5 +8,6 @@ import "./check_leads";
 import "./checker_routes";
 import "./meetings";
 import "./operations";
+import "./vertex_ui";
 import "./goals";
 import "./wins";

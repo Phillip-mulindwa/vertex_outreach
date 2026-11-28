@@ -56,7 +56,7 @@ vertex_outreach.copy_last_period_goals = function (done) {
 			{
 				fieldname: "help",
 				fieldtype: "HTML",
-				options: `<p class="text-muted small">${__(
+				options: `<p class="vx-small vx-muted">${__(
 					"Goals that ran last period and have ended are copied into this period. Ongoing goals carry on by themselves."
 				)}</p>`,
 			},
@@ -91,5 +91,6 @@ vertex_outreach.copy_last_period_goals = function (done) {
 				});
 		},
 	});
+	vertex_outreach.ui.dialog(d);
 	d.show();
 };

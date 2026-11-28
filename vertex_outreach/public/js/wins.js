@@ -54,7 +54,7 @@ vertex_outreach.record_win = function (win_type, done) {
 		primary_action: () => save({}),
 	});
 
-	const say = (html, colour = "text-danger") =>
+	const say = (html, colour = "vx-bad") =>
 		d.fields_dict.message.$wrapper.html(html ? `<div class="${colour}" role="status" style="margin-top: var(--margin-sm)">${html}</div>` : "");
 
 	// The contact section: for a new company (name, email, WhatsApp), or the email or WhatsApp a
@@ -102,9 +102,9 @@ vertex_outreach.record_win = function (win_type, done) {
 	function credit_line(m) {
 		const credit = m.credits && m.credits[win_type];
 		const sla = m.credits && m.credits["SLA signed"];
-		let line = credit ? `<span class="text-warning">${esc(credit.text)}</span>` : "";
+		let line = credit ? `<span class="vx-warn">${esc(credit.text)}</span>` : "";
 		if (!credit && win_type === "Portal access given" && !sla) {
-			line = `<span class="text-muted">${__("No counted SLA yet")}</span>`;
+			line = `<span class="vx-muted">${__("No counted SLA yet")}</span>`;
 		}
 		return line;
 	}
@@ -115,35 +115,34 @@ vertex_outreach.record_win = function (win_type, done) {
 			.map((m, i) => {
 				const picked = state.picked === m;
 				const ids = [m.email, m.whatsapp].filter(Boolean).map(esc).join(" · ");
-				return `<button type="button" class="btn btn-default btn-sm vo-win-pick ${picked ? "active btn-primary" : ""}"
-						data-index="${i}" style="display:block; width:100%; text-align:left; margin-bottom:4px; white-space:normal">
+				return `<button type="button" class="vx-result vo-win-pick" aria-pressed="${picked}" data-index="${i}">
 					<b>${esc(m.organization || __("(no company name)"))}</b>
-					${m.signed_partner ? `<span class="text-muted small">${__("Signed partner")}</span>` : ""}
-					${m.no_contact ? `<span class="indicator-pill orange no-indicator-dot">${__("no contact details")}</span>` : ""}
-					<div class="small text-muted">${ids}</div>
-					<div class="small">${credit_line(m)}</div>
+					${m.signed_partner ? `<span class="vx-small vx-muted"> · ${__("Signed partner")}</span>` : ""}
+					${m.no_contact ? `<span class="vx-small vx-warn"> · ${__("no contact details")}</span>` : ""}
+					<div class="vx-small vx-muted">${ids}</div>
+					<div class="vx-small">${credit_line(m)}</div>
 				</button>`;
 			})
 			.join("");
 		if (state.similar) {
 			d.fields_dict.results.$wrapper.html(
-				`<div class="text-warning" style="margin-bottom: 4px"><b>${__("Is it one of these?")}</b>
-					<span class="small">${__("Companies already named like {0}.", [esc(state.similar_for || "")])}</span></div>
-				<div style="max-height: 260px; overflow-y: auto">${rows}</div>
-				<div style="margin: 4px 0 8px">
-					<button type="button" class="btn btn-xs btn-default vo-win-not-similar">${__("None of these: add a new company")}</button>
-					<a href="#" class="vo-win-search small" style="margin-left: 8px">${__("Back to search")}</a>
+				`<div style="margin-bottom: 8px"><b class="vx-warn">${__("Is it one of these?")}</b>
+					<span class="vx-small vx-muted">${__("Companies already named like {0}.", [esc(state.similar_for || "")])}</span></div>
+				<div class="vx-results">${rows}</div>
+				<div style="margin: 10px 0">
+					<button type="button" class="vx-btn vx-btn-small vo-win-not-similar">${__("None of these: add a new company")}</button>
+					<a href="#" class="vx-link vo-win-search" style="margin-left: 10px">${__("Back to search")}</a>
 				</div>`
 			);
 			return;
 		}
 		const add = state.adding
-			? `<a href="#" class="vo-win-search small">${__("Back to search")}</a>`
-			: `<a href="#" class="vo-win-add small">${__("Add new company")}</a>`;
+			? `<a href="#" class="vx-link vo-win-search">${__("Back to search")}</a>`
+			: `<a href="#" class="vx-link vo-win-add">${__("Add new company")}</a>`;
 		d.fields_dict.results.$wrapper.html(
-			`${state.message ? `<div class="small text-muted">${esc(state.message)}</div>` : ""}
-			<div style="max-height: 260px; overflow-y: auto">${state.adding ? "" : rows}</div>
-			<div style="margin: 4px 0 8px">${add}</div>`
+			`${state.message ? `<div class="vx-small vx-muted" style="margin-bottom: 6px">${esc(state.message)}</div>` : ""}
+			${state.adding || !rows ? "" : `<div class="vx-results">${rows}</div>`}
+			<div style="margin: 10px 0">${add}</div>`
 		);
 	}
 
@@ -254,13 +253,13 @@ vertex_outreach.record_win = function (win_type, done) {
 	// Already credited: say to whom, and offer the review list (with a reason).
 	function already(res) {
 		if (res.already.mine) {
-			return say(esc(__("{0}. It is already yours, so there is nothing to add.", [res.already.text])), "text-warning");
+			return say(esc(__("{0}. It is already yours, so there is nothing to add.", [res.already.text])), "vx-warn");
 		}
 		say(
 			`${esc(res.already.text)}.
-			<div style="margin-top: 6px"><button type="button" class="btn btn-xs btn-default vo-win-claim">
+			<div style="margin-top: 6px"><button type="button" class="vx-btn vx-btn-small vo-win-claim">
 				${__("Send to the duplicate review list")}</button></div>`,
-			"text-warning"
+			"vx-warn"
 		);
 		d.$wrapper.off("click.claim").on("click.claim", ".vo-win-claim", () => {
 			frappe.prompt(
@@ -276,9 +275,9 @@ vertex_outreach.record_win = function (win_type, done) {
 		if (!res.can_override) return say(esc(res.message));
 		say(
 			`${esc(res.message)}
-			<div style="margin-top: 6px"><button type="button" class="btn btn-xs btn-default vo-win-override">
+			<div style="margin-top: 6px"><button type="button" class="vx-btn vx-btn-small vo-win-override">
 				${__("Give portal access anyway (manager)")}</button></div>`,
-			"text-warning"
+			"vx-warn"
 		);
 		d.$wrapper.off("click.override").on("click.override", ".vo-win-override", () => {
 			frappe.prompt(
@@ -290,6 +289,7 @@ vertex_outreach.record_win = function (win_type, done) {
 		});
 	}
 
+	vertex_outreach.ui.dialog(d);
 	render();
 	d.show();
 	return d;
@@ -323,5 +323,6 @@ vertex_outreach.edit_manual_win = function (entry, done) {
 			);
 		},
 	});
+	vertex_outreach.ui.dialog(d);
 	d.show();
 };
