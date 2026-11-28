@@ -13,7 +13,7 @@ import frappe
 CSS = frappe.get_app_path("vertex_outreach", "public", "css", "vertex_ui.bundle.css")
 FONTS = frappe.get_app_path("vertex_outreach", "public", "fonts")
 TEXT = ("text", "strong", "muted", "faint", "good", "warn", "bad")
-BACKGROUNDS = ("bg", "surface")
+BACKGROUNDS = ("bg", "surface", "highlight")
 AA = 4.5
 
 

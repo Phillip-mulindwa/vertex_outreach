@@ -11,3 +11,4 @@ import "./operations";
 import "./vertex_ui";
 import "./goals";
 import "./wins";
+import "./standings";

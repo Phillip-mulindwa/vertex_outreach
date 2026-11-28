@@ -163,6 +163,18 @@ Try it with `vertex_outreach/tests/fixtures/daily_report_fixture.xlsx` after cre
 bench --site <site> execute vertex_outreach.operations.demo.load
 ```
 
+#### Team standings
+
+The Operations Dashboard and My Work show a Team standings card (Day / Week / Month, the week by
+default). Each team is scored per metric (meetings held, SLAs signed, portal given) as actual ÷
+its Team goal pro-rated to the working days so far, capped at 150%; a team without a goal for a
+metric shows "—" for it. A goal set for another period is scaled by working days. Overall is the
+average of the team's scores; equal scores share a position unless the raw total separates them.
+The last place is red and the rest green, except a last-placed team that is on pace, which is
+amber. The cap, red places, on-pace level and that exception are in Outreach Settings. My Work
+also says where you stand in your own team; only managers who see everyone can see other
+people's positions.
+
 ### Demo data
 
 ```bash

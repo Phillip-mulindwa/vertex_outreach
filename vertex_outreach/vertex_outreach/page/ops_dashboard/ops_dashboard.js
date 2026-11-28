@@ -66,12 +66,15 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<div><span class="vx-label">${__("Meetings this week")}</span><div class="vx-week"></div></div>
 			<div><span class="vx-label">${__("Partner journey")}</span><div class="vx-journey"></div></div>
 		</section>
+		<div class="vx-standings-slot"></div>
 		<section class="vx-section"><span class="vx-label">${__("Teams")}</span><div class="vx-teams"></div></section>
 		<div class="vx-main-cols">
 			<section class="vx-section"><span class="vx-label vx-people-label">${__("People")}</span><div class="vx-people"></div></section>
 			<section class="vx-section"><span class="vx-label">${__("Needs attention")}</span><ul class="vx-attention"></ul></section>
 		</div>
 	</div>`).appendTo($page);
+	// its own Day / Week / Month switch (Week first); follows the dashboard's date
+	const standings = vertex_outreach.standings_card($body.find(".vx-standings-slot"), { date: state.date });
 
 	// A number that opens the records behind it. Report in: "Missing" for Active staff with no
 	// report, "On leave" (never missing) for staff on leave with none; otherwise the time of the
@@ -317,6 +320,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	}
 
 	function load() {
+		standings.set_date(state.date);
 		frappe.call({
 			method: `${OPS_API}.get_dashboard`,
 			args: { date: state.date, team: state.team, period: state.period },

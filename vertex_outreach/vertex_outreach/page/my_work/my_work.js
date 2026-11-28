@@ -14,6 +14,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const $page = ui.frame(wrapper, page);
 	const $header = ui.header(__("Vertex · My Work")).appendTo($page);
 	const $controls = $header.find(".vx-controls");
+	// team standings for everyone, with only the viewer's own position in their team
+	const standings = vertex_outreach.standings_card($page, { show_me: true });
 	const $body = $(`<div>
 		<section class="vx-section vx-cols">
 			<div><span class="vx-label">${__("My goals")}</span><div class="vx-mine"></div></div>
@@ -113,6 +115,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	);
 
 	function load() {
+		standings.load();
 		frappe.call({
 			method: "vertex_outreach.operations.my_work.get_my_work",
 			freeze: !state.data,

@@ -12,7 +12,13 @@
   "time_slots",
   "operations_section",
   "default_sla_target",
-  "default_sla_period"
+  "default_sla_period",
+  "standings_section",
+  "standings_score_cap",
+  "standings_red_places",
+  "column_break_standings",
+  "standings_on_pace",
+  "standings_amber_when_on_pace"
  ],
  "fields": [
   {
@@ -68,12 +74,52 @@
    "fieldtype": "Select",
    "label": "Per",
    "options": "Day\nWeek\nMonth"
+  },
+  {
+   "fieldname": "standings_section",
+   "fieldtype": "Section Break",
+   "label": "Team standings"
+  },
+  {
+   "fieldname": "standings_score_cap",
+   "fieldtype": "Percent",
+   "label": "Score cap",
+   "default": "150",
+   "non_negative": 1,
+   "description": "The most one metric's score can count for, as a share of the pro-rated goal, so one huge day can't lock first place."
+  },
+  {
+   "fieldname": "standings_red_places",
+   "fieldtype": "Int",
+   "label": "Red places at the bottom",
+   "default": "1",
+   "non_negative": 1,
+   "description": "How many of the last places in each ranking are red. 0 shows no red."
+  },
+  {
+   "fieldname": "column_break_standings",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "standings_on_pace",
+   "fieldtype": "Percent",
+   "label": "On pace at",
+   "default": "100",
+   "non_negative": 1,
+   "description": "A score at or above this share of the pro-rated goal is on pace."
+  },
+  {
+   "fieldname": "standings_amber_when_on_pace",
+   "fieldtype": "Check",
+   "label": "Show an on-pace team in a red place as amber",
+   "default": "1",
+   "description": "So a team meeting its goal is never shown as failing."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-28 14:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Settings",

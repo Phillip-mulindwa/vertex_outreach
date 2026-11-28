@@ -44,13 +44,14 @@
 	--vx-text: #1c231d;
 	--vx-strong: #0c3b1b; /* Vertex Green */
 	--vx-muted: #5d6459;
-	--vx-faint: #6b7267;
+	--vx-faint: #61685d;
 	--vx-good: #2f6b3a;
 	--vx-warn: #8a5300;
 	--vx-bad: #b42318;
 	--vx-lime: #b5cf3a;
 	--vx-sage: #cfd8c8;
 	--vx-track: #eceee8;
+	--vx-highlight: #f1f2ee; /* the viewer's own row */
 	--vx-primary: #0c3b1b;
 	--vx-on-primary: #ffffff;
 	--vx-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
@@ -72,6 +73,7 @@
 	--vx-lime: #b5cf3a;
 	--vx-sage: #5d6b58;
 	--vx-track: #1f2a22;
+	--vx-highlight: #1a251e;
 	--vx-primary: #e4eed3;
 	--vx-on-primary: #0e1611;
 }
@@ -680,6 +682,46 @@
 	border: 0;
 	padding: 0;
 	font-size: 13px;
+}
+
+/* Team standings: colour only on the zone markers */
+.vertex-ui .vx-seg-small button {
+	height: 28px;
+	font-size: 12px;
+	padding: 0 10px;
+}
+.vertex-ui .vx-zone {
+	font-weight: 600;
+	white-space: nowrap;
+}
+.vertex-ui .vx-zone i {
+	display: inline-block;
+	width: 3px;
+	height: 12px;
+	border-radius: 2px;
+	background: currentColor;
+	margin-right: 6px;
+	vertical-align: -1px;
+}
+.vertex-ui .vx-standings-table tr.vx-mine td {
+	background: var(--vx-highlight);
+}
+.vertex-ui .vx-standings-table tr.vx-mine .vx-team-cell {
+	font-weight: 600;
+}
+.vertex-ui .vx-standings-table tr.vx-expand {
+	cursor: pointer;
+}
+.vertex-ui .vx-standings-table tr.vx-people-row td {
+	padding-top: 0;
+}
+.vertex-ui .sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
 }
 
 /* Laptop and tablet */
