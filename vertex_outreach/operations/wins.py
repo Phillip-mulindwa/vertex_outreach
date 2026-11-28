@@ -25,7 +25,7 @@ from frappe import _
 from frappe.utils import escape_html, get_system_timezone, getdate
 
 from vertex_outreach.contacts import CONTACT, LEAD_FIELDS, find_leads, find_partner_records, full_names
-from vertex_outreach.identifiers import normalize_email
+from vertex_outreach.identifiers import main_company_word, normalize_email, organization_key
 from vertex_outreach.meetings import DONE, MEETING_LOG, clean_email, clean_number, error_text, only_for
 from vertex_outreach.operations.distribute import (
 	PARTNER_WIN,
@@ -220,6 +220,8 @@ def _match(lead=None, partner=None) -> dict:
 		"organization": row.get("organization") or "",
 		"email": row.get("email") or "",
 		"whatsapp": row.get("whatsapp") or "",
+		# picked, it needs an email or WhatsApp added before a win is saved
+		"no_contact": not (row.get("email") or row.get("whatsapp")),
 		"credits": _credits(lead.name) if lead else {SLA_SIGNED: None, PORTAL_GIVEN: None},
 	}
 
@@ -251,53 +253,144 @@ def search_company(query: str | None = None) -> dict:
 		leads = list(find_leads([], [whatsapp], fields=LEAD_FIELDS)[1].values())
 		partners = list(find_partner_records([], [whatsapp])[1].values())
 	else:
-		from vertex_outreach.contacts import search_companies
+		from vertex_outreach.contacts import company_rows
 
-		# Check Leads' name search (same ranking); its matches carry identifiers, not lead names
-		found = search_companies(query, limit=MAX_MATCHES).get("matches", [])
-		by_email, by_whatsapp = find_leads([m["email"] for m in found], [m["whatsapp"] for m in found],
-			fields=LEAD_FIELDS)
-		leads = []
-		for m in found:
-			lead = by_email.get(m["email"]) or by_whatsapp.get(m["whatsapp"])
-			if lead and lead not in leads:
-				leads.append(lead)
-		partners = frappe.get_all(
-			"Signed Partner",
-			filters={"organization": ["like", f"%{query}%"]},
-			fields=["name", "organization", "email", "whatsapp"],
-			limit=MAX_MATCHES,
-		)
+		# Check Leads' name search and ranking, every lead including those without contact details
+		found = company_rows(query, limit=MAX_MATCHES)
+		names = [r.name for r in found.get("rows", [])]
+		by_name = {r.name: r for r in frappe.get_all(CONTACT, filters={"name": ["in", names or [""]]},
+			fields=LEAD_FIELDS)}
+		leads = [by_name[n] for n in names if n in by_name]
+		words = (organization_key(query) or "").split()
+		partners = [
+			p for p in partners_like(organization_key(query))
+			if all(w in (organization_key(p.organization) or "") for w in words)
+		]
+	matches = merge_matches(leads, partners)
+	return {"matches": matches, "message": None if matches else _("No company found.")}
+
+
+def partners_like(key: str | None) -> list[dict]:
+	"""Signed Partners whose name contains the main word of `key` (they have no stored key)."""
+	if not key:
+		return []
+	return frappe.get_all(
+		"Signed Partner",
+		filters={"organization": ["like", f"%{main_company_word(key)}%"]},
+		fields=["name", "organization", "email", "whatsapp"],
+		limit=200,
+	)
+
+
+def merge_matches(leads, partners) -> list[dict]:
+	"""Leads, then Signed Partners that aren't one of the leads (a signed partner with a lead's
+	email or WhatsApp is that lead)."""
 	matches = [_match(lead=lead) for lead in leads]
 	seen = {lead.name for lead in leads}
 	for partner in partners:
-		# a signed partner who is also a lead is that lead
-		by_email, by_whatsapp = find_leads([partner.email], [partner.whatsapp], fields=LEAD_FIELDS)
-		lead = by_email.get(partner.email) or by_whatsapp.get(partner.whatsapp)
+		lead = None
+		if partner.email or partner.whatsapp:
+			by_email, by_whatsapp = find_leads([partner.email], [partner.whatsapp], fields=LEAD_FIELDS)
+			lead = by_email.get(partner.email) or by_whatsapp.get(partner.whatsapp)
 		if lead:
 			if lead.name not in seen:
 				matches.append(_match(lead=lead))
 				seen.add(lead.name)
 			continue
 		matches.append(_match(partner=partner))
-	return {"matches": matches[:MAX_MATCHES], "message": None if matches else _("No company found.")}
+	return matches[:MAX_MATCHES]
+
+
+def similar_companies(company: str | None) -> list[dict]:
+	"""Companies whose name is the same as `company` once case, punctuation, extra spaces and
+	words like Ltd, Limited, Co and Company are ignored."""
+	key = organization_key(company)
+	if not key:
+		return []
+	leads = frappe.get_all(CONTACT, filters={"organization_key": key}, fields=LEAD_FIELDS, limit=MAX_MATCHES,
+		order_by="creation")
+	partners = [p for p in partners_like(key) if organization_key(p.organization) == key]
+	return merge_matches(leads, partners)
+
+
+@frappe.whitelist()
+def check_new_company(company: str | None = None) -> dict:
+	"""Add new company: the existing companies with the same name, shown first ("Is it one of
+	these?")."""
+	only_for(WIN_ROLES)
+	return {"company": (company or "").strip(), "similar": similar_companies(company)}
+
+
+def similar_to_new(values) -> list[dict]:
+	"""For a new company not already known by its email or WhatsApp: companies with the same
+	name. Empty once the user said it is none of them (not_similar_to the same name)."""
+	if values.get("lead") or values.get("signed_partner"):
+		return []
+	company = (values.get("company") or "").strip()
+	confirmed = values.get("not_similar_to")
+	if not company or (confirmed and organization_key(confirmed) == organization_key(company)):
+		return []
+	email = clean_email(values.get("email"))
+	_stored, whatsapp = clean_number(values.get("whatsapp"), values.get("country"))
+	by_email, by_whatsapp = find_leads([email], [whatsapp])
+	if by_email.get(email) or by_whatsapp.get(whatsapp):
+		return []  # it is that company: no new one is added
+	partners_email, partners_whatsapp = find_partner_records([email], [whatsapp])
+	if partners_email.get(email) or partners_whatsapp.get(whatsapp):
+		return []
+	return similar_companies(company)
+
+
+def add_contact_details(doctype: str, name: str, company: str, values) -> tuple[str | None, str | None]:
+	"""A picked company without an email or WhatsApp gets the ones typed in the dialog, unless
+	they already belong to another company."""
+	email = clean_email(values.get("email"))
+	_stored, whatsapp = clean_number(values.get("whatsapp"), values.get("country"))
+	if not email and not whatsapp:
+		frappe.throw(
+			_("{0} has no email or WhatsApp number yet. Add one before saving.").format(escape_html(company)),
+			title=_("Contact details needed"),
+		)
+	by_email, by_whatsapp = find_leads([email], [whatsapp])
+	other = by_email.get(email) or by_whatsapp.get(whatsapp)
+	if other and not (doctype == CONTACT and other.name == name):
+		frappe.throw(
+			_("{0} already belongs to {1}. Pick that company instead.").format(
+				escape_html(email if by_email.get(email) else whatsapp),
+				escape_html(other.organization or other.name),
+			),
+			title=_("Contact details in use"),
+		)
+	doc = frappe.get_doc(doctype, name)
+	if email:
+		doc.email = email
+	if whatsapp:
+		doc.whatsapp = whatsapp
+	doc.save(ignore_permissions=True)
+	return email, whatsapp
 
 
 def resolve_company(values, win_date) -> tuple[str, str]:
 	"""(Outreach Lead, company) for a picked lead, a picked Signed Partner, or a new company. A
 	new company is matched by email or WhatsApp first, so it is never added twice."""
 	if values.get("lead"):
-		org = frappe.db.get_value(CONTACT, values["lead"], "organization")
-		if org is None and not frappe.db.exists(CONTACT, values["lead"]):
+		lead = frappe.db.get_value(CONTACT, values["lead"], ["name", "organization", "email", "whatsapp"],
+			as_dict=True)
+		if not lead:
 			frappe.throw(_("That company is no longer in the system. Search again."))
-		return values["lead"], org or values.get("company") or values["lead"]
+		company = lead.organization or values.get("company") or lead.name
+		if not (lead.email or lead.whatsapp):
+			add_contact_details(CONTACT, lead.name, company, values)
+		return lead.name, company
 	if values.get("signed_partner"):
 		partner = frappe.db.get_value(
-			"Signed Partner", values["signed_partner"], ["organization", "email", "whatsapp"], as_dict=True
+			"Signed Partner", values["signed_partner"], ["name", "organization", "email", "whatsapp"], as_dict=True
 		)
 		if not partner:
 			frappe.throw(_("That signed partner is no longer in the system. Search again."))
 		email, whatsapp, company = partner.email, partner.whatsapp, partner.organization
+		if not (email or whatsapp):
+			email, whatsapp = add_contact_details("Signed Partner", partner.name, company, values)
 	else:
 		company = (values.get("company") or "").strip()
 		email = clean_email(values.get("email"))
@@ -321,7 +414,10 @@ def record_win(win_type: str, values) -> dict:
 	"""Save a manual win credited to the current user. Without saving anything, returns
 	{"already": ...} when the company is already credited (send again with claim_reason to put
 	the claim up for review), {"needs_sla": ...} for portal access without a counted SLA (a
-	manager may send again with portal_override_reason), or {"error"}."""
+	manager may send again with portal_override_reason), {"similar": [...]} for a new company named
+	like existing ones (send again with not_similar_to set to that name once the user says it is
+	none of them), or {"error"}. A picked company without contact details needs email or whatsapp
+	in `values`; they are saved on that company."""
 	only_for(WIN_ROLES)
 	if win_type not in WIN_TYPES:
 		frappe.throw(_("Unknown win type {0}").format(escape_html(win_type)))
@@ -333,6 +429,9 @@ def record_win(win_type: str, values) -> dict:
 	try:
 		win_date = getdate(values.win_date or goals.london_today())
 		check_date(win_date, is_win_admin())
+		if similar := similar_to_new(values):
+			frappe.db.rollback(save_point=SAVEPOINT)
+			return {"similar": similar, "company": (values.company or "").strip()}
 		lead, company = resolve_company(values, win_date)
 		original = credited_win(lead, win_type)
 		if original and not claim_reason:

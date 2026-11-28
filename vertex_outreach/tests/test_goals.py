@@ -490,6 +490,78 @@ class TestManualWins(GoalsTestCase):
 			self.record(checker.name, lead=self.lead())
 
 
+class TestCompanySearchInWins(GoalsTestCase):
+	def bare_lead(self, company) -> str:
+		"""A lead without an email or WhatsApp, as older imports left them (saving one now needs either)."""
+		from vertex_outreach.identifiers import organization_key
+
+		doc = frappe.get_doc(
+			{"doctype": CONTACT, "name": f"LEAD-VO-{organization_key(company).replace(' ', '-')}", "status": CONTACTED,
+				"organization": company, "organization_key": organization_key(company)}
+		)
+		doc.db_insert()
+		return doc.name
+
+	def test_name_search_finds_companies_without_contact_details(self):
+		bare = self.bare_lead("Zebrafinch Tutors")
+		with_email = self.lead("Zebrafinch Tutors Annex", "annex@zebra-vo.example")
+		matches = self.as_user(self.amina, wins.search_company, "zebrafinch")["matches"]
+		by_lead = {m["lead"]: m for m in matches}
+		self.assertEqual(set(by_lead), {bare, with_email})
+		self.assertTrue(by_lead[bare]["no_contact"])
+		self.assertFalse(by_lead[with_email]["no_contact"])
+
+	def test_contact_details_are_asked_for_and_saved_on_the_company(self):
+		bare = self.bare_lead("Zebrafinch Tutors")
+		missing = self.record(self.amina, lead=bare)
+		self.assertIn("Add one before saving", missing["error"])
+		self.assertEqual(frappe.db.count("Partner Win", {"partner": bare}), 0)
+
+		self.lead("Other School", "taken@other-vo.example")
+		taken = self.record(self.amina, lead=bare, email="taken@other-vo.example")
+		self.assertIn("already belongs to Other School", taken["error"])
+		self.assertIsNone(frappe.db.get_value(CONTACT, bare, "email"))
+
+		saved = self.record(self.amina, lead=bare, email=" Info@Zebra-VO.example ", whatsapp="+256 772 555 111")
+		self.assertEqual(saved["status"], wins.COUNTED)
+		self.assertEqual(frappe.db.get_value(CONTACT, bare, ["email", "whatsapp"]),
+			("info@zebra-vo.example", "+256772555111"))
+		self.assertFalse(self.as_user(self.amina, wins.search_company, "zebrafinch")["matches"][0]["no_contact"])
+
+	def test_contact_details_survive_a_claim_retry(self):
+		bare = self.bare_lead("Zebrafinch Tutors")
+		self.record(self.amina, lead=bare, email="info@zebra-vo.example")
+		# Brian now finds it with its email; his claim goes to review
+		claim = self.record(self.brian, lead=bare, claim_reason="Mine")
+		self.assertEqual(claim["status"], wins.UNDER_REVIEW)
+
+	def test_similar_names_are_shown_before_adding_a_new_company(self):
+		gro = self.lead("Quillwort Consult Ltd", "gro@gro-vo.example")
+		similar = self.as_user(self.amina, wins.check_new_company, "quillwort   consult, LIMITED")["similar"]
+		self.assertEqual([m["lead"] for m in similar], [gro])
+		self.assertEqual(self.as_user(self.amina, wins.check_new_company, "Quillwort Consulting")["similar"], [])
+
+		leads = frappe.db.count(CONTACT)
+		asked = self.record(self.amina, company="Quillwort-Consult Co.", email="new@gro2-vo.example")
+		self.assertEqual([m["lead"] for m in asked["similar"]], [gro])
+		self.assertEqual(frappe.db.count(CONTACT), leads)  # nothing added yet
+		# a confirmation for another name doesn't count
+		other = self.record(self.amina, company="Quillwort-Consult Co.", email="new@gro2-vo.example",
+			not_similar_to="Something Else")
+		self.assertIn("similar", other)
+
+		added = self.record(self.amina, company="Quillwort-Consult Co.", email="new@gro2-vo.example",
+			not_similar_to="Quillwort-Consult Co.")
+		self.assertEqual(added["status"], wins.COUNTED)
+		self.assertNotEqual(added["lead"], gro)
+		self.assertEqual(frappe.db.count(CONTACT), leads + 1)
+
+	def test_a_new_company_known_by_its_email_is_not_asked_about(self):
+		gro = self.lead("Quillwort Consult Ltd", "gro@gro-vo.example")
+		result = self.record(self.amina, company="Quillwort Consult", email="gro@gro-vo.example")
+		self.assertEqual((result["lead"], result["status"]), (gro, wins.COUNTED))
+
+
 class TestMyWork(GoalsTestCase):
 	def test_shows_only_my_goals_and_my_entries(self):
 		mine = self.goal(scope="Person", user=self.amina, metric="meetings_held", target_value=10)

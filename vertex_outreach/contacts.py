@@ -670,6 +670,30 @@ def search_companies(company: str, limit: int = MAX_COMPANY_MATCHES) -> dict:
 
 	Returns {"query", "key", "matches": [...], "total"} or {"query", "error"} when too short.
 	"""
+	found = company_rows(company, limit)
+	if "error" in found:
+		return found
+	rows = found["rows"]
+	names = full_names({r.uploaded_by or r.owner for r in rows})
+	matches = [
+		{
+			"organization": r.organization,
+			"country": r.country,
+			"email": r.email,
+			"whatsapp": r.whatsapp,
+			"status": r.status,
+			"claimed_by": r.uploaded_by or r.owner,
+			"claimed_by_name": names.get(r.uploaded_by or r.owner, r.uploaded_by or r.owner),
+			"claimed_on": r.claimed_on or r.creation,
+		}
+		for r in rows
+	]
+	return {"query": found["query"], "key": found["key"], "matches": matches, "total": rows[0].total if rows else 0}
+
+
+def company_rows(company: str, limit: int = MAX_COMPANY_MATCHES) -> dict:
+	"""The leads search_companies ranks for `company`, as rows with their names:
+	{"query", "key", "rows"} or {"query", "error"}. Also used by Record SLA signed."""
 	query = (company or "").strip()
 	key = organization_key(query)
 	if not key or len(key) < MIN_COMPANY_SEARCH:
@@ -705,21 +729,7 @@ def search_companies(company: str, limit: int = MAX_COMPANY_MATCHES) -> dict:
 		params,
 		as_dict=True,
 	)
-	names = full_names({r.uploaded_by or r.owner for r in rows})
-	matches = [
-		{
-			"organization": r.organization,
-			"country": r.country,
-			"email": r.email,
-			"whatsapp": r.whatsapp,
-			"status": r.status,
-			"claimed_by": r.uploaded_by or r.owner,
-			"claimed_by_name": names.get(r.uploaded_by or r.owner, r.uploaded_by or r.owner),
-			"claimed_on": r.claimed_on or r.creation,
-		}
-		for r in rows
-	]
-	return {"query": query, "key": key, "matches": matches, "total": rows[0].total if rows else 0}
+	return {"query": query, "key": key, "rows": rows}
 
 
 def update_organization_keys(names: list[str] | None = None):
