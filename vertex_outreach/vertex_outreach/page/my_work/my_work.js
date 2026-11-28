@@ -48,6 +48,12 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		</div>`;
 	}
 
+	// a checker's route guard (frappe.boot.checker_routes) decides what they may open
+	const can_open = (doctype) => {
+		const allowed = frappe.boot.checker_routes;
+		return !allowed || allowed.includes(frappe.router.slug(doctype));
+	};
+
 	function render(data) {
 		state.data = data;
 		$body.find(".vo-actions").html(
@@ -78,7 +84,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<td><span class="indicator-pill ${STATUS_COLOURS[e.status] || "gray"} no-indicator-dot">${esc(__(e.status))}</span></td>
 				<td class="text-right">
 					${e.can_change ? `<button class="btn btn-xs btn-default vo-change" data-index="${i}">${__("Change")}</button>` : ""}
-					<a class="btn btn-xs btn-link" href="/app/${frappe.router.slug(e.doctype)}/${encodeURIComponent(e.name)}">${__("Open")}</a>
+					${can_open(e.doctype) ? `<a class="btn btn-xs btn-link" href="/app/${frappe.router.slug(e.doctype)}/${encodeURIComponent(e.name)}">${__("Open")}</a>` : ""}
 				</td>
 			</tr>`)
 			.join("");

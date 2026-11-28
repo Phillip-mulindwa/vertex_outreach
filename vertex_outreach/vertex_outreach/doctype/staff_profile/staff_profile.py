@@ -10,10 +10,28 @@ from vertex_outreach.operations.metrics import clear_cache
 from vertex_outreach.operations.normalize import key
 
 
+DAILY_REPORTER = "Daily Reporter"
+
+
+def grant_daily_reporter(user: str) -> bool:
+	"""A checker (Outreach User) with a Staff Profile sends daily reports from the same login.
+	Adds only the role; never creates or otherwise changes the user. True when it was added."""
+	from vertex_outreach.access import is_checker
+
+	if not frappe.db.exists("User", user) or not is_checker(user) or DAILY_REPORTER in frappe.get_roles(user):
+		return False
+	frappe.get_doc(
+		{"doctype": "Has Role", "parenttype": "User", "parentfield": "roles", "parent": user, "role": DAILY_REPORTER}
+	).insert(ignore_permissions=True)
+	frappe.clear_cache(user=user)
+	return True
+
+
 class StaffProfile(Document):
 	def on_update(self):
 		# who is listed, their team and On leave all change the dashboard
 		clear_cache()
+		grant_daily_reporter(self.user)
 
 	def validate(self):
 		if not self.full_name:

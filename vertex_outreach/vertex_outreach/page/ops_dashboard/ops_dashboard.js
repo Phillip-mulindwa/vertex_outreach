@@ -131,7 +131,11 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 
 	function render(data) {
 		state.data = data;
-		const options = [{ value: "", label: __("All teams") }, ...data.teams.map((t) => ({ value: t, label: t }))];
+		const options = [
+			{ value: "", label: __("All teams") },
+			...data.teams.map((t) => ({ value: t, label: t })),
+			{ value: data.no_team_filter, label: __("No team") },
+		];
 		team_field.df.options = options;
 		team_field.refresh();
 		team_field.set_input(state.team);
@@ -150,7 +154,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				(r) => `<tr>
 				<td><a href="/app/staff-profile/${encodeURIComponent(r.user)}">${frappe.utils.escape_html(r.name)}</a>
 					${r.goal_status ? `<a href="/app/vertex-goal?scope=Person&user=${encodeURIComponent(r.user)}" title="${__("Goals")}">${vertex_outreach.goal_pill(r.goal_status)}</a>` : ""}</td>
-				<td>${frappe.utils.escape_html(r.team || "")}</td>
+				<td>${r.team ? frappe.utils.escape_html(r.team) : `<span class="text-warning">${__("No team")}</span>`}</td>
 				${data.columns.map((c) => `<td class="vo-num">${cell(c.metric, r[c.metric], r.user, r)}</td>`).join("")}
 			</tr>`
 			)
@@ -174,6 +178,10 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<h6>${__("Needs attention")}</h6>
 			<div class="small text-muted">${__("No report for {0}", [frappe.datetime.str_to_user(data.date)])}</div>
 			<ul class="small" style="padding-left: 18px">${no_report}</ul>
+			${a.no_team.length ? `<div class="small text-muted">${__("No team yet")}</div>
+			<ul class="small" style="padding-left: 18px">${a.no_team
+				.map((s) => `<li><a href="/app/staff-profile/${encodeURIComponent(s.user)}">${frappe.utils.escape_html(s.name)}</a></li>`)
+				.join("")}</ul>` : ""}
 			<div class="small"><a href="/app/report-import-row?status=Warning&row_date=${day_filter}">
 				${__("Rows with warnings")}: <b>${a.warning_rows}</b></a></div>
 			<div class="small"><a href="/app/partner-win?review_status=Pending%20review">

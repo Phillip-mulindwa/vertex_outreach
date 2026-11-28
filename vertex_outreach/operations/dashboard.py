@@ -15,12 +15,16 @@ from vertex_outreach.operations.scope import DASHBOARD_ROLES, allowed_teams, all
 PERIODS = ("Day", "Week", "Month")
 ACTIVE = "Active"
 NO_TEAM = ""
+# the team filter's value for staff whose Staff Profile has no team yet
+NO_TEAM_FILTER = "__no_team__"
 
 
 def _staff(team: str | None, scope: list[str] | None) -> list[dict]:
 	"""Staff Profiles in scope (and team), not Left."""
 	filters = {"status": ["!=", "Left"]}
-	if team:
+	if team == NO_TEAM_FILTER:
+		filters["team"] = ["is", "not set"]
+	elif team:
 		filters["team"] = team
 	if scope is not None:
 		filters["user"] = ["in", scope or [""]]
@@ -33,7 +37,8 @@ def _users_for(team: str | None, scope: list[str] | None) -> list[str] | None:
 	"""The users whose numbers this request covers: None for everyone."""
 	if not team:
 		return scope
-	in_team = frappe.get_all("Staff Profile", filters={"team": team}, pluck="user")
+	team_filter = ["is", "not set"] if team == NO_TEAM_FILTER else team
+	in_team = frappe.get_all("Staff Profile", filters={"team": team_filter}, pluck="user")
 	return sorted(set(in_team) & set(scope)) if scope is not None else in_team
 
 
@@ -102,6 +107,7 @@ def _build(day, team, period, scope) -> dict:
 		"to_date": str(to_date),
 		"team": team,
 		"teams": team_options(),
+		"no_team_filter": NO_TEAM_FILTER,
 		"columns": [{"metric": m, "label": _(metrics.METRIC_LABELS[m])} for m in metrics.METRICS],
 		"rows": rows,
 		"totals": metrics.total(rows),
@@ -133,7 +139,7 @@ def goal_panels(day, period: str, team: str | None, scope: list[str] | None, row
 
 	actuals = G.Actuals(day)
 	current = G.current_goals(day)
-	visible_teams = [t for t in team_options() if not team or t == team]
+	visible_teams = [] if team == NO_TEAM_FILTER else [t for t in team_options() if not team or t == team]
 	visible_users = {r["user"] for r in rows}
 
 	def visible(g) -> bool:
@@ -242,6 +248,8 @@ def needs_attention(day, team, scope) -> dict:
 		"no_report": [
 			{"user": s.user, "name": s.full_name or s.user} for s in active if s.user not in reported
 		],
+		# Staff Profiles still waiting for a team
+		"no_team": [{"user": s.user, "name": s.full_name or s.user} for s in _staff(team, scope) if not s.team],
 		"warning_rows": frappe.db.count("Report Import Row", row_filters),
 		"duplicate_claims": frappe.db.count("Partner Win", win_filters),
 	}
@@ -254,7 +262,7 @@ def export_xlsx(date: str | None = None, team: str | None = None, period: str | 
 	labels = [c["label"] for c in data["columns"]]
 	sheet = [[_("Name"), _("Team"), *labels]]
 	for r in data["rows"]:
-		sheet.append([r["name"], r["team"], *[r[c["metric"]] for c in data["columns"]]])
+		sheet.append([r["name"], r["team"] or _("No team"), *[r[c["metric"]] for c in data["columns"]]])
 	sheet.append([_("Total"), "", *[data["totals"][c["metric"]] for c in data["columns"]]])
 	title = f"Operations {data['from_date']}"
 	if data["to_date"] != data["from_date"]:

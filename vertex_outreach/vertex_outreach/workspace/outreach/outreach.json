@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"shortcutck\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Check Leads\",\"col\":12}},{\"id\":\"shortcutml\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"My Leads\",\"col\":6}}]",
+ "content": "[{\"id\":\"shortcutck\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Check Leads\",\"col\":6}},{\"id\":\"shortcutmw\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"My Work\",\"col\":6}},{\"id\":\"shortcutml\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"My Leads\",\"col\":6}}]",
  "creation": "2026-10-27 12:00:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,7 +12,7 @@
  "is_hidden": 0,
  "label": "Outreach",
  "links": [],
- "modified": "2026-11-02 12:00:00.000000",
+ "modified": "2026-11-28 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach",
@@ -49,6 +49,13 @@
    "link_to": "Outreach Contact",
    "stats_filter": "{\"uploaded_by\": [\"=\", frappe.session.user]}",
    "type": "DocType"
+  },
+  {
+   "color": "Green",
+   "doctype": "Workspace Shortcut",
+   "label": "My Work",
+   "link_to": "my-work",
+   "type": "Page"
   }
  ],
  "title": "Outreach"

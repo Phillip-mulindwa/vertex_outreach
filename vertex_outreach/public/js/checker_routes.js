@@ -6,21 +6,41 @@
 // "No permission for Page". frappe.boot.checker_routes is set only for checkers, by
 // vertex_outreach.access.trim_checker_boot.
 //
-// A Meeting Logger with no other outreach role (frappe.boot.outreach_home) lands on the Meeting
-// Log list instead of a workspace when opening /app.
+// A checker who also sends daily reports may open My Work and their own Report Imports, Meeting
+// Logs and goals. For a record of those (frappe.boot.checker_own_records) the server is asked
+// whether it is one they may open; someone else's sends them to Check Leads too.
+//
+// A Meeting Logger with no other outreach role, or a Daily Reporter or Team Lead
+// (frappe.boot.outreach_home), lands on their own page instead of a workspace when opening /app.
 const route = frappe.router.route;
 
 frappe.router.route = function () {
-	const allowed = frappe.boot && frappe.boot.checker_routes;
-	const first = this.get_sub_path().split("/")[0];
-	if (allowed && first && !allowed.includes(first)) {
+	const boot = frappe.boot || {};
+	const allowed = boot.checker_routes;
+	const parts = this.get_sub_path().split("/");
+	const first = parts[0];
+	const to_home = () => {
 		// replace, so Back doesn't return to the blocked route
 		frappe.route_flags.replace_route = true;
-		return frappe.set_route(frappe.boot.checker_home);
+		return frappe.set_route(boot.checker_home);
+	};
+	if (allowed && first && !allowed.includes(first)) {
+		return to_home();
 	}
-	if (!first && frappe.boot && frappe.boot.outreach_home) {
+	const name = parts[1] && decodeURIComponent(parts[1].split("?")[0]);
+	if (allowed && name && name !== "new" && name !== "view" && !name.startsWith("new-")
+		&& (boot.checker_own_records || []).includes(first)) {
+		const doctype = (frappe.router.routes[first] || {}).doctype;
+		if (doctype) {
+			const args = arguments;
+			return frappe
+				.xcall("vertex_outreach.access.checker_can_open", { doctype, name })
+				.then((ok) => (ok ? route.apply(this, args) : to_home()));
+		}
+	}
+	if (!first && boot.outreach_home) {
 		frappe.route_flags.replace_route = true;
-		return frappe.set_route(frappe.boot.outreach_home);
+		return frappe.set_route(boot.outreach_home);
 	}
 	return route.apply(this, arguments);
 };

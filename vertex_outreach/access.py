@@ -32,6 +32,24 @@ TEAM_LEAD = "Team Lead"
 SEE_ALL_ROLES = ("Operations Director", "Outreach Manager", "System Manager")
 MY_WORK_PAGE = "my-work"
 MY_WORK_ROUTE = f"/app/{MY_WORK_PAGE}"
+# A checker who also sends daily reports may open, besides Check Leads: My Work, their own Report
+# Imports and Meeting Logs, and their own goals (read only). Every other operations list, form,
+# page and workspace stays closed to them.
+OPERATIONS_DOCTYPES = (
+	"Report Import",
+	"Report Import Row",
+	"Partner Win",
+	"Import Template",
+	"Team",
+	"Vertex Goal",
+	"Staff Profile",
+	"Meeting Log",
+)
+REPORTING_CHECKER_DOCTYPES = ("Report Import", "Meeting Log", "Vertex Goal")
+REPORTING_CHECKER_CREATE = ("Report Import", "Meeting Log")
+# records of these open only when the checker may read that one record (their own)
+OWN_RECORD_DOCTYPES = REPORTING_CHECKER_DOCTYPES
+CHECKER_HIDDEN_WORKSPACES = ("Operations",)
 
 
 def is_checker(user: str | None = None) -> bool:
@@ -51,6 +69,12 @@ def is_meeting_logger_only(user: str | None = None) -> bool:
 		return False
 	roles = frappe.get_roles(user)
 	return MEETING_LOGGER in roles and not any(role in roles for role in OUTREACH_ROLES)
+
+
+def is_reporting_checker(user: str | None = None) -> bool:
+	"""A checker who also sends daily reports (Daily Reporter)."""
+	user = user or frappe.session.user
+	return is_checker(user) and DAILY_REPORTER in frappe.get_roles(user)
 
 
 def lands_on_my_work(user: str | None = None) -> bool:
@@ -129,16 +153,50 @@ def trim_checker_boot(bootinfo):
 		bootinfo["outreach_home"] = MEETING_LOG_PATH
 	if not is_checker():
 		return
+	reporting = is_reporting_checker()
 	user = bootinfo["user"]
 	user["can_search"] = [d for d in user["can_search"] if d in CHECKER_SEARCH]
-	user["can_create"] = []
+	user["can_create"] = [d for d in user["can_create"] if d in REPORTING_CHECKER_CREATE] if reporting else []
 	# their own User is shared with them; without this the desk opens /app/user
-	user["can_read"] = [d for d in user["can_read"] if d != "User"]
-	pages = (*CHECKER_PAGES, MY_WORK_PAGE) if DAILY_REPORTER in frappe.get_roles() else CHECKER_PAGES
+	closed = {"User", *(d for d in OPERATIONS_DOCTYPES if not reporting or d not in REPORTING_CHECKER_DOCTYPES)}
+	if not reporting:
+		closed.discard("Meeting Log")  # a checker who is also a Meeting Logger keeps it
+	user["can_read"] = [d for d in user["can_read"] if d not in closed]
+	pages = (*CHECKER_PAGES, MY_WORK_PAGE) if reporting else CHECKER_PAGES
 	bootinfo["page_info"] = {name: p for name, p in bootinfo["page_info"].items() if name in pages}
+	bootinfo["allowed_workspaces"] = checker_workspaces(bootinfo.get("allowed_workspaces"))
 	# read by the route guard in checker_routes.js
 	bootinfo["checker_routes"] = checker_routes(bootinfo)
+	bootinfo["checker_own_records"] = [slug(d) for d in OWN_RECORD_DOCTYPES if d in user["can_read"]]
 	bootinfo["checker_home"] = CHECK_LEADS_PAGE
+
+
+def checker_workspaces(pages):
+	"""The sidebar without the workspaces a checker never opens (Operations, which Daily Reporter
+	would otherwise show them)."""
+	if pages is None:
+		return None
+	return [p for p in pages if (p.get("name") if isinstance(p, dict) else p.name) not in CHECKER_HIDDEN_WORKSPACES]
+
+
+@frappe.whitelist()
+def workspace_sidebar_items():
+	"""frappe.desk.desktop.get_workspace_sidebar_items, which the desk calls for the sidebar, with
+	checker_workspaces applied for checkers."""
+	from frappe.desk.desktop import get_workspace_sidebar_items
+
+	items = get_workspace_sidebar_items()
+	if is_checker():
+		items["pages"] = checker_workspaces(items.get("pages"))
+	return items
+
+
+@frappe.whitelist()
+def checker_can_open(doctype: str, name: str) -> bool:
+	"""For checker_routes.js: may this checker open this one record (one of their own)?"""
+	if doctype not in OWN_RECORD_DOCTYPES:
+		return False
+	return bool(frappe.db.exists(doctype, name)) and bool(frappe.has_permission(doctype, "read", name))
 
 
 def checker_routes(bootinfo) -> list[str]:
