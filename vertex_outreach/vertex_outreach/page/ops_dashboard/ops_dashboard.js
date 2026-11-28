@@ -1,326 +1,368 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Operations Dashboard: per person, meetings held (New / Second / Follow-up), no-shows, SLAs signed and
-// portal access given for a day, week or month, with the teams' goals and what needs attention.
-// Every number opens the records behind it. All numbers and the team scope come from the server
-// (vertex_outreach.operations.dashboard); the look is vertex_ui.bundle.css.
+// Operations Dashboard (design/ops-dashboard-reference.html): the team race, the headline figures,
+// what needs attention, meetings by day, the partner journey, and every team and person with
+// meetings held (New / Second / Follow-up), no-shows, SLAs signed and portal access given for a
+// day, week or month. Every number opens the records behind it. All numbers and the team scope
+// come from the server (vertex_outreach.operations.dashboard and .standings).
 
 const OPS_API = "vertex_outreach.operations.dashboard";
 
 frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
-	const page = frappe.ui.make_app_page({
-		parent: wrapper,
-		title: __("Operations Dashboard"),
-		single_column: true,
-	});
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Operations Dashboard"), single_column: true });
 	const ui = vertex_outreach.ui;
-	const esc = (s) => frappe.utils.escape_html(s == null ? "" : String(s));
-	const state = { date: frappe.datetime.get_today(), team: "", period: "Day", data: null };
-	const PERIODS = [
-		["Day", __("Day")],
-		["Week", __("Week")],
-		["Month", __("Month")],
-	];
-	const PREVIOUS = { Day: __("yesterday"), Week: __("last week"), Month: __("last month") };
+	const esc = ui.esc;
+	const state = { date: frappe.datetime.get_today(), team: "", period: "Week", data: null };
+	const MIXED = ["new", "second", "follow_up"];
 
-	const $page = ui.frame(wrapper, page);
-	const $header = ui.header(__("Vertex · Operations")).appendTo($page);
-	const $controls = $header.find(".vx-controls");
+	const $main = ui.shell(wrapper, page, "ops-dashboard");
+	const { $when, $ctrl } = ui.top($main);
 
 	const $team = $(`<select class="vx-select" aria-label="${__("Team")}"></select>`)
 		.on("change", function () {
 			state.team = this.value || "";
 			load();
 		})
-		.appendTo($controls);
-	ui.date_control($controls, state.date, (value) => {
+		.appendTo($ctrl);
+	ui.date_control($ctrl, state.date, (value) => {
 		state.date = value;
 		load();
 	});
-	ui.segmented(PERIODS, state.period, (value) => {
+	ui.segmented(ui.PERIODS, state.period, (value) => {
 		state.period = value;
 		load();
-	}).appendTo($controls);
-	if (frappe.user.has_role(["Operations Director", "Outreach Manager", "System Manager"])) {
-		$(`<button type="button" class="vx-btn">${__("Goals")}</button>`)
-			.on("click", () => frappe.set_route("vertex-goals"))
-			.appendTo($controls);
-	}
-	$(`<button type="button" class="vx-btn vx-btn-quiet" title="${__("Export to XLSX")}">${__("Export")}</button>`)
-		.on("click", () => {
+	}).appendTo($ctrl);
+	ui.button(__("Export"), {
+		icon: "download",
+		click: () => {
 			const args = new URLSearchParams({ date: state.date, team: state.team, period: state.period });
 			window.open(`/api/method/${OPS_API}.export_xlsx?${args}`);
-		})
-		.appendTo($controls);
-	$(`<button type="button" class="vx-btn vx-btn-quiet">${__("Refresh")}</button>`)
-		.on("click", () => load())
-		.appendTo($controls);
-	$(`<button type="button" class="vx-btn vx-btn-primary">${__("Upload report")}</button>`)
-		.on("click", () => frappe.new_doc("Report Import"))
-		.appendTo($controls);
+		},
+	})
+		.attr("title", __("Export to XLSX"))
+		.appendTo($ctrl);
+	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => frappe.new_doc("Report Import") }).appendTo($ctrl);
 
+	// The team race follows the dashboard's date and period
+	const race = vertex_outreach.race_panel($main, { period: state.period, date: state.date });
 	const $body = $(`<div>
-		<section class="vx-section vx-stats" aria-label="${__("Headline figures")}"></section>
-		<section class="vx-section vx-cols">
-			<div><span class="vx-label">${__("Meetings this week")}</span><div class="vx-week"></div></div>
-			<div><span class="vx-label">${__("Partner journey")}</span><div class="vx-journey"></div></div>
+		<section class="vx-strip" aria-label="${__("Headline figures")}"></section>
+		<section class="vx-row"><div class="vx-panel vx-att"></div></section>
+		<section class="vx-row vx-r2">
+			<div class="vx-panel vx-meetings"></div>
+			<div class="vx-panel vx-journey-panel"></div>
 		</section>
-		<div class="vx-standings-slot"></div>
-		<section class="vx-section"><span class="vx-label">${__("Teams")}</span><div class="vx-teams"></div></section>
-		<div class="vx-main-cols">
-			<section class="vx-section"><span class="vx-label vx-people-label">${__("People")}</span><div class="vx-people"></div></section>
-			<section class="vx-section"><span class="vx-label">${__("Needs attention")}</span><ul class="vx-attention"></ul></section>
-		</div>
-	</div>`).appendTo($page);
-	// its own Day / Week / Month switch (Week first); follows the dashboard's date
-	const standings = vertex_outreach.standings_card($body.find(".vx-standings-slot"), { date: state.date });
+		<section class="vx-row"><div class="vx-panel vx-teams"></div></section>
+		<section class="vx-row"><div class="vx-panel vx-people"></div></section>
+	</div>`).appendTo($main);
 
-	// A number that opens the records behind it. Report in: "Missing" for Active staff with no
-	// report, "On leave" (never missing) for staff on leave with none; otherwise the time of the
-	// report for a day, or the number of days with a report.
-	function cell(metric, value, user, row, label) {
-		let text = label ?? value;
-		let extra = value ? "" : "vo-zero";
-		if (metric === "report_in" && row) {
-			if (row.missing) [text, extra] = [__("Missing"), "vo-missing"];
-			else if (!value && row.status === "On leave") [text, extra] = [__("On leave"), "vo-leave"];
-			else if (state.period === "Day") [text, extra] = [value ? row.report_at || __("Yes") : __("No"), value ? "vx-muted" : "vo-zero"];
-			else text = __("{0} days", [value]);
-		}
-		return `<a href="#" class="vo-cell ${extra}" data-metric="${metric}" data-user="${esc(user || "")}">${esc(text)}</a>`;
+	// A number that opens the records behind it (person, team, or everyone in view).
+	function num(metric, value, opts = {}) {
+		const attrs = `data-metric="${metric}" data-user="${esc(opts.user || "")}" data-team="${esc(opts.team || "")}" data-day="${esc(opts.day || "")}"`;
+		return `<a href="#" class="vo-cell ${opts.cls ?? `vx-num ${value ? "" : "zero"}`}" ${attrs}>${esc(opts.label ?? value)}</a>`;
 	}
 
-	function compare(now, before, lower_is_better = false) {
-		const diff = now - before;
-		if (!diff) return `<span class="vx-muted">${__("Same as {0}", [PREVIOUS[state.period]])}</span>`;
-		const better = lower_is_better ? diff < 0 : diff > 0;
-		const sign = diff > 0 ? "+" : "−";
-		return `<span class="${better ? "vx-good" : "vx-warn"}">${sign}${Math.abs(diff)} ${__("vs {0}", [PREVIOUS[state.period]])}</span>`;
-	}
-
-	function render_header(data) {
-		const range = ui.range_in_words(data.from_date, data.to_date);
-		$header.find(".vx-sub").text(`${range} · ${__("{0} of {1} reports in", [data.reports.in, data.reports.expected])}`);
-		const options = [
-			["", __("All teams")],
-			...data.teams.map((t) => [t, t]),
-			[data.no_team_filter, __("No team")],
-		];
+	function render_head(data) {
+		const updated = moment().format("HH:mm");
+		$when.text(`${ui.range_in_words(data.from_date, data.to_date)}, ${__("updated {0}", [updated])}`);
+		const options = [["", __("All teams")], ...data.teams.map((t) => [t, t]), [data.no_team_filter, __("No team")]];
 		$team.html(options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")).val(state.team);
 	}
 
-	function render_stats(data) {
+	function render_race_head(data) {
+		const sla = data.sla_card;
+		race.$race.find(".vx-race-title").html(`<h2>${__("SLAs signed {0}", [ui.THIS[data.period]])}</h2>
+			<div class="vx-big tn">${num("slas_signed", sla.actual, { cls: "" })}${sla.target ? `<span> ${__("of {0}", [sla.target])}</span>` : ""}</div>`);
+		const n = data.signed_no_portal;
+		race.$race.find(".vx-race-meta").html(`
+			<div><div class="k">${__("Needed per day")}</div><div class="v tn">${sla.target ? data.sla_needed_per_day : "—"}</div></div>
+			<div><div class="k">${__("Portal given")}</div><div class="v tn">${num("portal_given", data.totals.portal_given, { cls: "" })}</div></div>
+			<div><div class="k">${__("Signed, no portal")}</div><div class="v tn ${n ? "warn" : ""}">${n}</div></div>`);
+	}
+
+	function render_strip(data) {
 		const t = data.totals;
 		const p = data.previous.totals;
-		const sla = data.sla_card;
-		const stat = (label, value, note, metric) => `<div class="vx-stat">
-			<div class="vx-label">${label}</div>
-			<div class="vx-stat-value">${metric ? `<a href="#" class="vo-cell" data-metric="${metric}" data-user="">${value}</a>` : value}</div>
-			<div class="vx-stat-note">${note}</div>
-		</div>`;
-		const reports_pct = data.reports.expected ? (100 * data.reports.in) / data.reports.expected : 0;
-		$body.find(".vx-stats").html(
-			[
-				stat(__("Meetings held"), t.meetings_held, compare(t.meetings_held, p.meetings_held), "meetings_held"),
-				stat(
-					__("SLAs signed"),
-					sla.target ? `${sla.actual} <small>/ ${sla.target}</small>` : t.slas_signed,
-					sla.target ? ui.line((100 * sla.actual) / sla.target) : compare(t.slas_signed, p.slas_signed),
-					"slas_signed"
-				),
-				stat(__("Portal given"), t.portal_given, compare(t.portal_given, p.portal_given), "portal_given"),
-				stat(__("Reports in"), `${data.reports.in} <small>/ ${data.reports.expected}</small>`, ui.line(reports_pct)),
-				stat(__("No-shows"), t.no_shows, compare(t.no_shows, p.no_shows, true), "no_shows"),
-			].join("")
-		);
-	}
-
-	function render_week(data) {
-		const max = Math.max(1, ...data.week.map((d) => d.new + d.second + d.follow_up));
-		const bars = data.week
-			.map((d) => {
-				const total = d.new + d.second + d.follow_up;
-				const h = (n) => Math.round((130 * n) / max);
-				return `<div class="vx-bar" title="${esc(__("{0}: {1} new, {2} second, {3} follow-up", [moment(d.date).format("ddd D MMM"), d.new, d.second, d.follow_up]))}">
-					<div class="vx-bar-count">${total || ""}</div>
-					<div class="vx-bar-stack">
-						<span class="vx-new" style="height:${h(d.new)}px"></span>
-						<span class="vx-second" style="height:${h(d.second)}px"></span>
-						<span class="vx-follow" style="height:${h(d.follow_up)}px"></span>
-					</div>
-					<div class="vx-bar-day ${d.date === data.date ? "vx-today" : ""}">${moment(d.date).format("ddd")}</div>
-				</div>`;
-			})
-			.join("");
-		$body.find(".vx-week").html(`<div class="vx-bars">${bars}</div>
-			<div class="vx-legend">
-				<span><span class="vx-swatch vx-new"></span>${__("New")}</span>
-				<span><span class="vx-swatch vx-second"></span>${__("Second")}</span>
-				<span><span class="vx-swatch vx-follow"></span>${__("Follow-up")}</span>
-			</div>`);
-	}
-
-	function render_journey(data) {
-		const t = data.totals;
-		const rate = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "–");
-		const row = (label, value, metric, conversion) => `<div class="vx-journey-row">
-			<span class="vx-journey-step">${label}${conversion ? `<span class="vx-journey-rate">${conversion}</span>` : ""}</span>
-			<a href="#" class="vo-cell vx-journey-count" data-metric="${metric}" data-user="">${value}</a>
-		</div>`;
-		const n = data.signed_no_portal;
-		$body.find(".vx-journey").html(
-			row(__("Meetings held"), t.meetings_held, "meetings_held") +
-				row(__("SLA signed"), t.slas_signed, "slas_signed", __("{0} of meetings held", [rate(t.slas_signed, t.meetings_held)])) +
-				row(__("Portal active"), t.portal_given, "portal_given", __("{0} of SLAs", [rate(t.portal_given, t.slas_signed)])) +
-				`<div class="vx-journey-note ${n ? "vx-warn" : "vx-muted"}">${
-					n
-						? __("{0} partners signed an SLA but have no portal access yet.", [n])
-						: __("Every signed partner has portal access.")
-				}</div>`
-		);
-	}
-
-	function team_state(c) {
-		if (c.missing) return `<span class="vx-bad">${__("Missing")}</span>`;
-		if (c.sla_status) return ui.status(c.sla_status);
-		const statuses = c.goals.map((g) => g.status);
-		const order = ["Below concern", "Behind", "Slightly behind", "On pace", "Met"];
-		const worst = order.find((s) => statuses.includes(s));
-		return worst ? ui.status(worst) : `<span class="vx-faint">${__("No goal")}</span>`;
-	}
-
-	function render_teams(data) {
-		const html = data.team_cards
-			.map((c) => {
-				const others = c.goals
-					.filter((g) => g.metric !== "slas_signed")
-					.map((g) => `<div>${esc(g.metric_label)}: ${g.actual} / ${g.target_value} · ${ui.status(g.status)}</div>`)
-					.join("");
-				const reports = c.reports_expected
-					? __("{0} of {1} reports in", [c.reports_in, c.reports_expected])
-					: __("No active staff");
-				const goal = c.sla_target
-					? `<div class="vx-team-goal">${c.slas_signed} <small>/ ${c.sla_target} ${__("SLAs")}${c.sla_target_source === "setting" ? " · " + __("default") : ""}</small></div>${ui.line((100 * c.slas_signed) / c.sla_target)}`
-					: `<div class="vx-team-goal">${c.slas_signed} <small>${__("SLAs")}</small></div>`;
-				return `<div class="vx-team">
-					<div class="vx-team-name">${esc(c.team)}</div>
-					<div class="vx-small">${team_state(c)} · <span class="vx-muted">${reports}</span></div>
-					${goal}
-					<div class="vx-team-other">${__("Meetings held: {0}", [c.meetings_held])}${others}</div>
-				</div>`;
-			})
-			.join("");
-		$body.find(".vx-teams").html(html || `<div class="vx-empty">${__("No teams in view.")}</div>`);
-	}
-
-	function mix(r, user) {
-		const total = r.new + r.second + r.follow_up;
-		const w = (n) => (total ? (100 * n) / total : 0);
-		return `<div class="vx-mix" aria-hidden="true">
-				<span class="vx-new" style="width:${w(r.new)}%"></span>
-				<span class="vx-second" style="width:${w(r.second)}%"></span>
-				<span class="vx-follow" style="width:${w(r.follow_up)}%"></span>
-			</div>
-			<div class="vx-small vx-muted">
-				${cell("new", r.new, user, null, __("{0} new", [r.new]))} ·
-				${cell("second", r.second, user, null, __("{0} second", [r.second]))} ·
-				${cell("follow_up", r.follow_up, user, null, __("{0} follow-up", [r.follow_up]))}
-			</div>`;
-	}
-
-	function render_people(data) {
-		// New, Second and Follow-up are under each name; every other metric has its own column
-		const MIXED = ["new", "second", "follow_up"];
-		const columns = data.columns.filter((c) => !MIXED.includes(c.metric));
-		const head = columns.map((c) => `<th class="vx-num">${esc(c.label)}</th>`).join("");
-		const rows = data.rows
-			.map((r) => {
-				const team = r.team ? esc(r.team) : `<span class="vx-warn">${__("No team")}</span>`;
-				const goal = r.goal_status
-					? ` · <a href="/app/vertex-goal?scope=Person&user=${encodeURIComponent(r.user)}">${ui.status(r.goal_status)}</a>`
-					: "";
-				return `<tr>
-					<td class="vx-person">
-						<a href="/app/staff-profile/${encodeURIComponent(r.user)}">${esc(r.name)}</a>
-						<span class="vx-small vx-muted">${team}${goal}</span>
-						${mix(r, r.user)}
-					</td>
-					${columns.map((c) => `<td class="vx-num">${cell(c.metric, r[c.metric], r.user, r)}</td>`).join("")}
-				</tr>`;
-			})
-			.join("");
-		const totals = `<tr class="vx-total"><td>${__("Total")}${mix(data.totals, "")}</td>
-			${columns.map((c) => `<td class="vx-num">${cell(c.metric, data.totals[c.metric], "")}</td>`).join("")}</tr>`;
-		$body.find(".vx-people").html(
-			data.rows.length
-				? `<div class="vx-table-wrap"><table class="vx-table">
-					<thead><tr><th>${__("Name")}</th>${head}</tr></thead>
-					<tbody>${rows}${totals}</tbody></table></div>`
-				: `<div class="vx-empty">${__("No staff or activity for this period.")}</div>`
+		const last = ui.LAST[data.period];
+		const rate = (x) => (x.meetings_held + x.no_shows ? Math.round((100 * x.no_shows) / (x.meetings_held + x.no_shows)) : 0);
+		const series = data.series;
+		const missing = data.reports.expected - data.reports.in;
+		const missing_teams = data.team_cards.filter((c) => c.missing).map((c) => c.team);
+		const cell = (k, v, s, spark = "") => `<div class="vx-cell"><div class="k">${k}</div><div class="v tn">${v}</div><div class="s">${s}</div>${spark}</div>`;
+		$body.find(".vx-strip").html(
+			cell(
+				__("Meetings held"),
+				num("meetings_held", t.meetings_held, { cls: "" }),
+				`${ui.delta(t.meetings_held, p.meetings_held)}${__("on {0}", [last])}`,
+				ui.spark(series.map((d) => d.meetings_held))
+			) +
+				cell(
+					__("New companies met"),
+					num("new", t.new, { cls: "" }),
+					`${ui.delta(t.new, p.new)}${__("on {0}", [last])}`,
+					ui.spark(series.map((d) => d.new))
+				) +
+				cell(
+					data.period === "Day" ? __("Reports in today") : __("Reports in {0}", [ui.THIS[data.period]]),
+					`${num("report_in", data.reports.in, { cls: "" })}<small> / ${data.reports.expected}</small>`,
+					missing
+						? `<span class="vx-d warn">${__("{0} missing", [missing])}</span>${esc(missing_teams.join(", "))}`
+						: `<span class="vx-d up">${__("All in")}</span>`
+				) +
+				cell(
+					__("No-show rate"),
+					`${rate(t)}%`,
+					`${ui.delta(rate(t), rate(p), "down", true)}${__("on {0}", [last])}`,
+					ui.spark(
+						series.map((d) => rate(d)),
+						"vx-spark-bad"
+					)
+				)
 		);
 	}
 
 	function render_attention(data) {
 		const a = data.attention;
+		const I = ui.ICONS;
 		const items = [];
-		const item = (cls, head, detail) => items.push(`<li><span class="vx-head ${cls}">${head}</span><span class="vx-detail">${detail}</span></li>`);
-		const people = (list) =>
-			list.map((s) => `<a href="/app/staff-profile/${encodeURIComponent(s.user)}">${esc(s.name)}</a>`).join(", ");
+		const item = (kind, icon, head, detail, go = "") =>
+			items.push(`<div class="i"><div class="vx-ic ${kind}">${icon}</div><div><div class="a">${head}</div><div class="b">${detail}</div></div>${go}</div>`);
+		const names = (list) => {
+			const shown = list.slice(0, 2).map((s) => esc(s.name));
+			return list.length > 2 ? __("{0} and {1} more", [shown.join(", "), list.length - 2]) : shown.join(", ");
+		};
 		if (a.no_report.length) {
-			item("vx-bad", __("{0} reports missing for {1}", [a.no_report.length, moment(data.date).format("D MMM")]), people(a.no_report));
-		}
-		for (const g of a.goals_below_concern) {
 			item(
-				"vx-bad",
-				`<a href="/app/vertex-goal/${encodeURIComponent(g.name)}">${__("Below concern: {0}", [esc(g.title)])}</a>`,
-				__("{0} of {1} so far", [g.actual, g.target_value])
+				"r",
+				I.file,
+				a.no_report.length === 1 ? __("Report missing") : __("{0} reports missing", [a.no_report.length]),
+				`${names(a.no_report)}, ${esc(moment(data.date).format("D MMM"))}`,
+				`<a class="vx-go" href="/app/report-import">${__("Open reports")}</a>`
+			);
+		}
+		if (data.signed_no_portal) {
+			item(
+				"a",
+				I.lock,
+				__("{0} signed without portal", [data.signed_no_portal]),
+				__("An SLA is in but no portal access yet"),
+				`<a href="#" class="vx-go vo-cell" data-metric="slas_signed" data-user="" data-team="" data-day="">${__("Review")}</a>`
 			);
 		}
 		if (a.duplicate_claims) {
 			item(
-				"vx-warn",
-				`<a href="/app/partner-win?review_status=Pending%20review">${__("{0} duplicate claims to review", [a.duplicate_claims])}</a>`,
-				__("Approve or reject them in the review list.")
+				"a",
+				I.swap,
+				a.duplicate_claims === 1 ? __("Duplicate claim") : __("{0} duplicate claims", [a.duplicate_claims]),
+				__("The same partner credited twice"),
+				`<a class="vx-go" href="/app/partner-win?review_status=Pending%20review">${__("Decide")}</a>`
+			);
+		}
+		for (const g of a.goals_below_concern) {
+			item(
+				"r",
+				I.down,
+				__("Goal below concern"),
+				`${esc(g.title)}, ${__("{0} of {1}", [g.actual, g.target_value])}`,
+				`<a class="vx-go" href="/app/vertex-goal/${encodeURIComponent(g.name)}">${__("Open")}</a>`
 			);
 		}
 		if (a.warning_rows) {
 			const day = encodeURIComponent(JSON.stringify(["=", data.date]));
 			item(
-				"vx-warn",
-				`<a href="/app/report-import-row?status=Warning&row_date=${day}">${__("{0} report rows with warnings", [a.warning_rows])}</a>`,
-				__("Imported, but worth a look.")
+				"a",
+				I.alert,
+				__("{0} report rows with warnings", [a.warning_rows]),
+				__("Imported, but worth a look"),
+				`<a class="vx-go" href="/app/report-import-row?status=Warning&row_date=${day}">${__("Check")}</a>`
 			);
 		}
 		if (a.no_team.length) {
-			item("vx-warn", __("{0} staff without a team", [a.no_team.length]), people(a.no_team));
+			item(
+				"a",
+				I.people,
+				__("{0} staff without a team", [a.no_team.length]),
+				names(a.no_team),
+				`<a class="vx-go" href="/app/staff-profile?team=${encodeURIComponent(JSON.stringify(["is", "not set"]))}">${__("Assign")}</a>`
+			);
 		}
+		const open = items.length;
 		for (const c of data.team_cards) {
 			if (!c.missing && ["On pace", "Met"].includes(c.sla_status)) {
 				item(
-					"vx-good",
-					c.sla_status === "Met" ? __("{0} has met its SLA goal", [esc(c.team)]) : __("{0} is on pace", [esc(c.team)]),
+					"g",
+					I.check,
+					c.sla_status === "Met" ? __("{0} hit its goal", [esc(c.team)]) : __("{0} is on pace", [esc(c.team)]),
 					__("{0} of {1} SLAs", [c.slas_signed, c.sla_target])
 				);
 			}
 		}
-		if (!items.length) item("vx-good", __("All clear"), __("Every report is in and nothing is waiting."));
-		$body.find(".vx-attention").html(items.join(""));
+		if (!items.length) item("g", I.check, __("All clear"), __("Every report is in and nothing is waiting"));
+		$body.find(".vx-att").html(
+			`<div class="vx-ph"><div><h3>${__("Needs your attention")}</h3><p>${
+				open === 1 ? __("1 open item") : __("{0} open items", [open])
+			}</p></div></div>${items.join("")}`
+		);
+	}
+
+	function render_meetings(data) {
+		// Monday to Friday, and the weekend only when something happened then
+		const days = data.week.filter((d) => moment(d.date).isoWeekday() <= 5 || d.new + d.second + d.follow_up);
+		const max = Math.max(1, ...days.map((d) => d.new + d.second + d.follow_up));
+		const h = (n) => (85 * n) / max; // the tallest column fills 85%, leaving room for its label
+		const today = frappe.datetime.get_today();
+		const cols = days
+			.map((d) => {
+				const total = d.new + d.second + d.follow_up;
+				const label = __("{0}: {1} new, {2} second, {3} follow-up", [moment(d.date).format("dddd D MMM"), d.new, d.second, d.follow_up]);
+				return `<button type="button" class="vx-col vo-cell ${d.date === today ? "today" : ""}" data-metric="meetings_held" data-user="" data-team="" data-day="${d.date}" aria-label="${esc(label)}" title="${esc(label)}">
+					<i class="vx-new" style="height:${h(d.new)}%"></i><i class="vx-second" style="height:${h(d.second)}%"></i><i class="vx-follow" style="height:${h(d.follow_up)}%"></i>
+					<span class="t tn" style="bottom:calc(${h(total)}% + 6px)">${total}</span>
+				</button>`;
+			})
+			.join("");
+		const x = days.map((d) => `<div class="${d.date === today ? "on" : ""}">${moment(d.date).format("ddd")}</div>`).join("");
+		$body.find(".vx-meetings").html(`<div class="vx-ph"><div><h3>${__("Meetings this week")}</h3><p>${__("New companies, second meetings and follow-ups")}</p></div>
+			<div class="vx-legend"><span><i class="vx-new"></i>${__("New")}</span><span><i class="vx-second"></i>${__("Second")}</span><span><i class="vx-follow"></i>${__("Follow-up")}</span></div></div>
+			<div class="vx-chart">${cols}</div><div class="vx-x" aria-hidden="true">${x}</div>`);
+	}
+
+	function render_journey(data) {
+		const t = data.totals;
+		const base = Math.max(1, t.meetings_held, t.slas_signed, t.portal_given);
+		const w = (n) => (100 * n) / base;
+		const rate = (a, b) => (b ? Math.round((100 * a) / b) : 0);
+		const n = data.signed_no_portal;
+		const row = (label, metric, value, cls, note = "") => `<div class="vx-jr">
+			<div class="l"><span>${label}</span>${num(metric, value, { cls: "tn" })}</div>
+			<div class="tr" role="img" aria-label="${esc(`${label}: ${value}`)}"><i class="${cls}" style="width:${w(value)}%"></i></div>
+			${note ? `<div class="c">${note}</div>` : ""}</div>`;
+		$body.find(".vx-journey-panel").html(`<div class="vx-ph"><div><h3>${__("Partner journey")}</h3><p>${__("From first meeting to portal access")}</p></div></div>
+			<div class="vx-journey">
+				${row(__("Meetings held"), "meetings_held", t.meetings_held, "vx-j-meet")}
+				${row(__("SLA signed"), "slas_signed", t.slas_signed, "vx-new", t.meetings_held ? __("{0}% of meetings led to a signed SLA", [rate(t.slas_signed, t.meetings_held)]) : "")}
+				${row(__("Portal active"), "portal_given", t.portal_given, "vx-second", t.slas_signed ? __("{0}% of signed companies have portal access", [rate(t.portal_given, t.slas_signed)]) : "")}
+			</div>
+			${
+				n
+					? `<div class="vx-note">${ui.ICONS.alert}<span>${__("{0} companies signed but have no portal access yet.", [n])}</span></div>`
+					: `<div class="vx-note ok">${ui.ICONS.check}<span>${__("Every signed company has portal access.")}</span></div>`
+			}`);
+	}
+
+	function mix(r, opts) {
+		const total = r.new + r.second + r.follow_up;
+		const bar = total
+			? `<div class="vx-mix" aria-hidden="true"><i class="vx-new" style="width:${(100 * r.new) / total}%"></i><i class="vx-second" style="width:${(100 * r.second) / total}%"></i><i class="vx-follow" style="width:${(100 * r.follow_up) / total}%"></i></div>`
+			: `<div class="vx-mix none" aria-hidden="true"></div>`;
+		const link = (metric, label) => num(metric, r[metric], { ...opts, cls: "", label });
+		return `${bar}<div class="vx-mixl tn">${link("new", __("{0} new", [r.new]))}, ${link("second", __("{0} second", [r.second]))}, ${link("follow_up", __("{0} follow-up", [r.follow_up]))}</div>`;
+	}
+
+	function sum(rows) {
+		const out = {};
+		for (const c of data_columns()) out[c] = rows.reduce((n, r) => n + (r[c] || 0), 0);
+		return out;
+	}
+	const data_columns = () => state.data.columns.map((c) => c.metric);
+
+	function render_teams(data) {
+		const groups = data.team_cards.map((c) => ({ card: c, team: c.team, rows: data.rows.filter((r) => r.team === c.team) }));
+		const unassigned = data.rows.filter((r) => !r.team);
+		if (unassigned.length) groups.push({ card: null, team: data.no_team_filter, rows: unassigned });
+		const rows = groups
+			.map(({ card, team, rows: members }) => {
+				const s = sum(members);
+				const name = card ? card.team : __("No team");
+				const missing = members.filter((r) => r.missing).length;
+				const expected = members.filter((r) => r.status === "Active");
+				let today = `<span class="vx-muted">—</span>`;
+				if (state.period === "Day" && expected.length) {
+					const times = members.map((r) => r.report_at).filter(Boolean).sort();
+					today = missing
+						? `<span class="vx-pill miss">${missing === expected.length ? __("Missing") : __("{0} missing", [missing])}</span>`
+						: `<span class="vx-pill in">${times.length ? __("In {0}", [times[times.length - 1]]) : __("In")}</span>`;
+				} else if (expected.length) {
+					const reported = expected.filter((r) => r.report_in).length;
+					today = `<span class="vx-pill ${reported === expected.length ? "in" : "warn"}">${__("{0} of {1} in", [reported, expected.length])}</span>`;
+				}
+				const goal = card && card.sla_target ? ui.goal_bar(card.slas_signed, card.sla_target, ui.status_bar_class(card.sla_status)) : `<span class="vx-muted">—</span>`;
+				const lead = card && card.lead_name ? __("Lead: {0}", [esc(card.lead_name)]) : card ? __("No lead set") : __("Staff without a team");
+				return `<tr>
+					<td><div class="vx-tm"><div class="vx-av ${missing ? "bad" : ""}" aria-hidden="true">${esc(ui.initials(name))}</div><div><div class="n">${esc(name)}</div><div class="s">${lead}</div></div></div></td>
+					<td>${mix(s, { team })}</td>
+					<td class="r tn">${num("meetings_held", s.meetings_held, { team })}</td>
+					<td class="r tn">${num("slas_signed", s.slas_signed, { team })}</td>
+					<td class="r tn">${num("portal_given", s.portal_given, { team })}</td>
+					<td>${goal}</td>
+					<td>${today}</td>
+				</tr>`;
+			})
+			.join("");
+		$body.find(".vx-teams").html(`<div class="vx-ph"><div><h3>${__("Teams {0}", [ui.THIS[data.period]])}</h3><p>${__("Select a number to see the companies behind it")}</p></div></div>
+			${
+				rows
+					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Team")}</th><th>${__("Meeting mix")}</th><th class="r">${__("Held")}</th>
+						<th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th><th>${__("Goal")}</th><th>${data.period === "Day" ? __("Today") : __("Reports")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+					: `<div class="vx-empty">${__("No teams in view.")}</div>`
+			}`);
+	}
+
+	// Report in: "Missing" for Active staff with no report, "On leave" (never missing) for staff on
+	// leave with none; otherwise the time of the report for a day, or the days with a report.
+	function report_pill(r) {
+		const open = (cls, label) => num("report_in", r.report_in, { user: r.user, cls: `vx-pill ${cls}`, label });
+		if (r.missing) return open("miss", __("Missing"));
+		if (!r.report_in && r.status === "On leave") return open("off", __("On leave"));
+		if (!r.report_in) return open("off", __("No report"));
+		if (state.period === "Day") return open("in", r.report_at ? __("In {0}", [r.report_at]) : __("In"));
+		return open("in", r.report_in === 1 ? __("1 day") : __("{0} days", [r.report_in]));
+	}
+
+	function render_people(data) {
+		const columns = data.columns.filter((c) => !MIXED.includes(c.metric) && c.metric !== "report_in");
+		const head = columns.map((c) => `<th class="r">${esc(c.label)}</th>`).join("");
+		const rows = data.rows
+			.map((r) => {
+				const team = r.team ? esc(r.team) : `<span class="vx-warn">${__("No team")}</span>`;
+				const goal = r.goal_status ? ` · <a class="vx-link" href="/app/vertex-goal?scope=Person&user=${encodeURIComponent(r.user)}">${esc(__(r.goal_status))}</a>` : "";
+				return `<tr>
+					<td><div class="vx-tm"><div class="vx-av ${r.missing ? "bad" : ""}" aria-hidden="true">${esc(ui.initials(r.name))}</div>
+						<div><a class="n" href="/app/staff-profile/${encodeURIComponent(r.user)}">${esc(r.name)}</a><div class="s">${team}${goal}</div></div></div></td>
+					<td>${mix(r, { user: r.user })}</td>
+					${columns.map((c) => `<td class="r tn">${num(c.metric, r[c.metric], { user: r.user })}</td>`).join("")}
+					<td>${report_pill(r)}</td>
+				</tr>`;
+			})
+			.join("");
+		const t = data.totals;
+		const totals = `<tr class="vx-total"><td>${__("Total")}</td><td>${mix(t, {})}</td>
+			${columns.map((c) => `<td class="r tn">${num(c.metric, t[c.metric])}</td>`).join("")}
+			<td>${num("report_in", t.report_in, { cls: "vx-pill in", label: __("{0} in", [data.reports.in]) })}</td></tr>`;
+		$body.find(".vx-people").html(`<div class="vx-ph"><div><h3>${__("People {0}", [ui.THIS[data.period]])}</h3><p>${__("Missing reports first. Select a number to see the records behind it")}</p></div></div>
+			${
+				data.rows.length
+					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Name")}</th><th>${__("Meeting mix")}</th>${head}<th>${__("Report")}</th></tr></thead>
+						<tbody>${rows}${totals}</tbody></table></div>`
+					: `<div class="vx-empty">${__("No staff or activity for this period.")}</div>`
+			}`);
 	}
 
 	function render(data) {
 		state.data = data;
-		render_header(data);
-		render_stats(data);
-		render_week(data);
+		render_head(data);
+		render_race_head(data);
+		render_strip(data);
+		render_attention(data);
+		render_meetings(data);
 		render_journey(data);
 		render_teams(data);
 		render_people(data);
-		render_attention(data);
 	}
 
 	function load() {
-		standings.set_date(state.date);
+		race.set({ date: state.date, period: state.period });
 		frappe.call({
 			method: `${OPS_API}.get_dashboard`,
 			args: { date: state.date, team: state.team, period: state.period },
@@ -329,10 +371,17 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		});
 	}
 
-	function show_records(metric, user) {
+	// The records behind a number: for a person, a team, a single day, or everyone in view.
+	function show_records(metric, user, team, day) {
 		frappe.call({
 			method: `${OPS_API}.get_records`,
-			args: { metric, user, date: state.date, team: state.team, period: state.period },
+			args: {
+				metric,
+				user,
+				date: day || state.date,
+				team: team || state.team,
+				period: day ? "Day" : state.period,
+			},
 			callback: (r) => {
 				const data = r.message;
 				const rows = data.records
@@ -343,18 +392,22 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 						return `<tr>
 							<td>${esc(rec.company || "")}</td>
 							<td>${esc(rec.staff || "")}</td>
-							<td>${rec.day ? frappe.datetime.str_to_user(rec.day) : ""} ${esc(rec.time || "")}</td>
+							<td class="tn">${rec.day ? frappe.datetime.str_to_user(rec.day) : ""} ${esc(rec.time || "")}</td>
 							<td>${esc([rec.meeting_type, rec.status].filter(Boolean).join(" · "))}</td>
 							<td>${esc(rec.notes || rec.outcome || "")}</td>
 							<td>${source}</td>
-							<td><a href="/app/${frappe.router.slug(rec.doctype)}/${encodeURIComponent(rec.name)}">${esc(rec.name)}</a></td>
+							<td><a class="vx-link" href="/app/${frappe.router.slug(rec.doctype)}/${encodeURIComponent(rec.name)}">${esc(rec.name)}</a></td>
 						</tr>`;
 					})
 					.join("");
-				const who = user ? (state.data.rows.find((x) => x.user === user) || {}).name || user : __("Everyone");
+				const team_name = team === state.data.no_team_filter ? __("No team") : team;
+				const who = user
+					? (state.data.rows.find((x) => x.user === user) || {}).name || user
+					: team_name || __("Everyone");
+				const when = day ? ` · ${moment(day).format("ddd D MMM")}` : "";
 				const d = ui.dialog(
 					new frappe.ui.Dialog({
-						title: `${data.label} · ${who} (${data.records.length})`,
+						title: `${data.label} · ${who}${when} (${data.records.length})`,
 						size: "extra-large",
 						fields: [{ fieldtype: "HTML", fieldname: "list" }],
 					})
@@ -372,9 +425,10 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		});
 	}
 
-	$page.on("click", "a.vo-cell", (e) => {
+	$main.on("click", ".vo-cell", (e) => {
 		e.preventDefault();
-		show_records(e.currentTarget.dataset.metric, e.currentTarget.dataset.user || null);
+		const el = e.currentTarget.dataset;
+		show_records(el.metric, el.user || null, el.team || null, el.day || null);
 	});
 
 	frappe.realtime.on("vo_operations_refresh", () => load());

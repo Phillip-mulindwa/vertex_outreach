@@ -5,6 +5,7 @@
 
 import frappe
 from frappe import _
+import math
 from datetime import timedelta
 
 from frappe.utils import getdate, today
@@ -110,6 +111,10 @@ def _build(day, team, period, scope) -> dict:
 		card["reports_in"] = sum(1 for r in members if r["report_in"])
 		card["reports_expected"] = len(members)
 		card["missing"] = sum(1 for r in members if r["missing"])
+		lead = frappe.db.get_value("Team", card["team"], "team_lead")
+		card["lead_name"] = (frappe.db.get_value("User", lead, "full_name") or lead) if lead else None
+	sla = panels["sla_card"]
+	sla_left = max((sla["target"] or 0) - sla["actual"], 0)
 	prev_from, prev_to = metrics.period_range(from_date - timedelta(days=1), period)
 	return {
 		"date": str(day),
@@ -133,8 +138,32 @@ def _build(day, team, period, scope) -> dict:
 			"totals": metrics.total(metrics.per_user(prev_from, prev_to, users).values()),
 		},
 		"week": meetings_by_day(day, users),
+		"series": daily_series(day, period, users),
+		"sla_needed_per_day": math.ceil(sla_left / remaining_working_days(day, period)) if sla_left else 0,
 		"signed_no_portal": signed_without_portal(users),
 	}
+
+
+def remaining_working_days(day, period: str) -> int:
+	from vertex_outreach.operations import goals as G  # goals imports this module
+
+	return G.remaining_working_days(day, period)
+
+
+def daily_series(day, period: str, users: list[str] | None) -> list[dict]:
+	"""Per day figures for the sparklines: the days of the week or month, or the last 7 days for a
+	day."""
+	if period == "Day":
+		start, end = day - timedelta(days=6), day
+	else:
+		start, end = metrics.period_range(day, period)
+	keys = ("meetings_held", "new", "no_shows")
+	days = {start + timedelta(days=i): dict.fromkeys(keys, 0) for i in range((end - start).days + 1)}
+	for (_user, d), m in metrics.per_user_date(start, end, users).items():
+		if d in days:
+			for k in keys:
+				days[d][k] += m[k]
+	return [{"date": str(d), **v} for d, v in sorted(days.items())]
 
 
 def first_report_times(day, users: list[str] | None) -> dict[str, str]:

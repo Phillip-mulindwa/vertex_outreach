@@ -1,18 +1,61 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Building blocks for the Vertex look (vertex_ui.bundle.css): the page frame, the header with a
-// greeting, thin progress lines and plain-text goal states. Used by the Operations Dashboard, My
-// Work, Goals and the Record SLA / portal dialogs.
+// Building blocks for the Vertex pages (design/ops-dashboard-reference.html, styled by
+// vertex_ui.bundle.css): the forest rail, the greeting row, segmented controls, sparklines, delta
+// badges and pills. Used by the Operations Dashboard, My Work, Goals and their dialogs.
 frappe.provide("vertex_outreach.ui");
 
 (function (ui) {
 	const esc = (s) => frappe.utils.escape_html(s == null ? "" : String(s));
+	ui.esc = esc;
 
-	// Turn a desk page into a Vertex page: hides the desk's page head, returns the content box.
-	ui.frame = function (wrapper, page) {
-		$(wrapper).addClass("vertex-ui vx-frame");
-		return $(`<div class="vx-page"></div>`).appendTo(page.body);
+	const svg = (body, size = 18, width = 1.8) =>
+		`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+	ui.ICONS = {
+		dashboard: svg('<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>'),
+		work: svg('<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>'),
+		goals: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
+		reports: svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'),
+		wins: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/>'),
+		teams: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 19c0-2 1.5-3.5 4-3.5"/>'),
+		leads: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+		download: svg('<path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/>', 16, 2),
+		upload: svg('<path d="M12 21V9m0 0-4 4m4-4 4 4M4 3h16"/>', 16, 2),
+		plus: svg('<path d="M12 5v14M5 12h14"/>', 16, 2),
+		file: svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>', 18, 2),
+		lock: svg('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>', 18, 2),
+		swap: svg('<path d="M7 7h11l-3-3M17 17H6l3 3"/>', 18, 2),
+		down: svg('<path d="M3 7l6 6 4-4 8 8M21 11v6h-6"/>', 18, 2),
+		check: svg('<path d="m5 12 5 5L20 7"/>', 18, 2),
+		alert: svg('<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>', 18, 2),
+		people: svg('<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5"/><path d="M19 8v6M16 11h6"/>', 18, 2),
+	};
+
+	// The rail's links; each shows only to people who may open it.
+	const NAV = [
+		{ key: "ops-dashboard", label: __("Dashboard"), icon: "dashboard", page: true },
+		{ key: "my-work", label: __("My work"), icon: "work", page: true },
+		{ key: "vertex-goals", label: __("Goals"), icon: "goals", page: true },
+		{ key: "check-leads", label: __("Check leads"), icon: "leads", page: true, checkers_only: true },
+		{ key: "report-import", label: __("Reports"), icon: "reports", doctype: "Report Import" },
+		{ key: "partner-win", label: __("Partner wins"), icon: "wins", doctype: "Partner Win" },
+		{ key: "team", label: __("Teams"), icon: "teams", doctype: "Team" },
+	];
+
+	function may_open(item) {
+		const checker_routes = frappe.boot.checker_routes; // a lead checker's route guard
+		if (checker_routes) return checker_routes.includes(item.key);
+		if (item.checkers_only) return false;
+		if (item.page) return !!(frappe.boot.page_info || {})[item.key];
+		return frappe.model.can_read(item.doctype);
+	}
+
+	ui.initials = function (name) {
+		// "Amina Okello" -> AO; an email address uses its local part ("amina.okello@..." -> AO)
+		const parts = String(name || "").split("@")[0].split(/[\s.]+/).filter(Boolean);
+		if (!parts.length) return "?";
+		return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : parts[0][1] || "")).toUpperCase();
 	};
 
 	ui.first_name = function () {
@@ -20,62 +63,88 @@ frappe.provide("vertex_outreach.ui");
 		return full.split(/\s+/)[0];
 	};
 
-	ui.greeting = function () {
+	// The page frame: forest rail on the left, the page in <main>. Returns the <main> node.
+	ui.shell = function (wrapper, page, active) {
+		$(wrapper).addClass("vertex-ui vx-frame");
+		const links = NAV.filter(may_open)
+			.map(
+				(item) => `<a href="/app/${item.key}" class="${item.key === active ? "on" : ""}" ${item.key === active ? 'aria-current="page"' : ""}>${ui.ICONS[item.icon]}${esc(item.label)}</a>`
+			)
+			.join("");
+		const name = frappe.session.user_fullname || frappe.session.user;
+		const $app = $(`<div class="vx-app">
+			<aside class="vx-rail" aria-label="${__("Vertex navigation")}">
+				<a href="/app/${active}" aria-label="${__("Vertex International Recruitment")}">
+					<img class="vx-logo" src="/assets/vertex_outreach/images/vertex-logo-horizontal-white.png" alt="${__("Vertex International Recruitment")}">
+				</a>
+				<nav class="vx-nav">${links}</nav>
+				<div class="vx-spacer"></div>
+				<div class="vx-challenge-slot"></div>
+				<div class="vx-me"><div class="vx-av">${esc(ui.initials(name))}</div><div><span class="vx-me-name">${esc(ui.first_name())}</span><small class="vx-me-role"></small></div></div>
+			</aside>
+			<main class="vx-main"></main>
+		</div>`).appendTo(page.body);
+		frappe.call({
+			method: "vertex_outreach.operations.shell.get_shell",
+			callback: (r) => r.message && fill_rail($app, r.message),
+		});
+		return $app.find(".vx-main");
+	};
+
+	function fill_rail($app, data) {
+		$app.find(".vx-av").first().text(data.user.initials);
+		$app.find(".vx-me-name").text(data.user.first_name);
+		$app.find(".vx-me-role").text(data.user.role);
+		const c = data.challenge;
+		if (!c) return $app.find(".vx-challenge-slot").empty();
+		// one square a day when it fits, otherwise a bar
+		const days =
+			c.days <= 31
+				? `<div class="vx-days" style="grid-template-columns: repeat(${c.days}, 1fr)" aria-hidden="true">${Array.from(
+						{ length: c.days },
+						(_x, i) => `<i class="${i + 1 < c.day ? "done" : i + 1 === c.day ? "today" : ""}"></i>`
+					).join("")}</div>`
+				: `<div class="vx-days-bar" aria-hidden="true"><i style="width:${(100 * c.day) / c.days}%"></i></div>`;
+		const can_open = may_open({ key: "vertex-goal", doctype: "Vertex Goal" });
+		const tag = can_open ? "a" : "div";
+		$app.find(".vx-challenge-slot").html(
+			`<${tag} class="vx-challenge" ${can_open ? `href="/app/vertex-goal/${encodeURIComponent(c.goal)}"` : ""} title="${esc(c.title)}">
+				<div class="t">${esc(c.label)}</div>
+				<div class="d">${__("Day {0} of {1}", [`<b>${c.day}</b>`, c.days])}</div>
+				${days}
+			</${tag}>`
+		);
+	}
+
+	ui.greeting_html = function () {
 		const hour = new Date().getHours();
 		const part = hour < 12 ? __("Good morning") : hour < 18 ? __("Good afternoon") : __("Good evening");
-		return `${part}, ${ui.first_name()}`;
+		return `${esc(part)}, <b>${esc(ui.first_name())}</b>`;
 	};
 
-	ui.date_in_words = function (date) {
-		return moment(date).format("dddd D MMMM YYYY");
-	};
+	ui.date_in_words = (date) => moment(date).format("dddd D MMMM");
 
 	ui.range_in_words = function (from, to) {
-		if (from === to) return ui.date_in_words(from);
+		if (from === to) return moment(from).format("dddd D MMMM");
 		const a = moment(from);
 		const b = moment(to);
-		return a.month() === b.month() && b.diff(a, "days") > 7
-			? a.format("MMMM YYYY")
-			: `${a.format("D MMM")} – ${b.format("D MMM YYYY")}`;
+		if (a.date() === 1 && b.clone().add(1, "day").date() === 1) return a.format("MMMM YYYY");
+		return `${a.format("D MMM")} – ${b.format("D MMM YYYY")}`;
 	};
 
-	// <header>: eyebrow, greeting, sub line on the left; controls (a jQuery node) on the right.
-	ui.header = function (eyebrow) {
-		return $(`<header class="vx-header">
-			<div>
-				<div class="vx-eyebrow">${esc(eyebrow)}</div>
-				<h1 class="vx-greeting">${esc(ui.greeting())}</h1>
-				<div class="vx-sub"></div>
-			</div>
-			<div class="vx-controls"></div>
-		</header>`);
+	// The greeting row. Returns { $top, $when, $ctrl }.
+	ui.top = function ($main, title_html) {
+		const $top = $(`<div class="vx-top">
+			<div><h1 class="vx-greet">${title_html || ui.greeting_html()}</h1><div class="vx-when"></div></div>
+			<div class="vx-ctrl"></div>
+		</div>`).appendTo($main);
+		return { $top, $when: $top.find(".vx-when"), $ctrl: $top.find(".vx-ctrl") };
 	};
 
-	// A 3px progress line; `mark` (0–100) is where it should be by today.
-	ui.line = function (pct, mark) {
-		const width = Math.max(0, Math.min(100, pct || 0));
-		const tick = mark == null ? "" : `<i style="left: calc(${Math.max(0, Math.min(100, mark))}% - 1px)"></i>`;
-		return `<div class="vx-line" role="img" aria-label="${esc(__("{0}% done", [Math.round(width)]))}"><span style="width:${width}%"></span>${tick}</div>`;
-	};
-
-	// Goal states as coloured words: green when fine, amber behind, red below concern.
-	ui.STATUS_CLASS = {
-		Met: "vx-good",
-		"On pace": "vx-good",
-		"Slightly behind": "vx-warn",
-		Behind: "vx-warn",
-		"Below concern": "vx-bad",
-	};
-	ui.status = function (status) {
-		if (!status) return "";
-		return `<span class="${ui.STATUS_CLASS[status] || "vx-muted"}">${esc(__(status))}</span>`;
-	};
-
-	// A Day / Week / Month switch.
-	ui.segmented = function (options, value, on_change) {
-		const $seg = $(`<div class="vx-seg" role="group"></div>`);
-		for (const [v, label] of options) {
-			$(`<button type="button" aria-pressed="${v === value}">${esc(label)}</button>`)
+	ui.segmented = function (options, value, on_change, label) {
+		const $seg = $(`<div class="vx-seg" role="group" aria-label="${esc(label || __("Period"))}"></div>`);
+		for (const [v, text] of options) {
+			$(`<button type="button" aria-pressed="${v === value}">${esc(text)}</button>`)
 				.on("click", function () {
 					$seg.find("button").attr("aria-pressed", "false");
 					$(this).attr("aria-pressed", "true");
@@ -86,7 +155,21 @@ frappe.provide("vertex_outreach.ui");
 		return $seg;
 	};
 
-	// A date picker in the header, using the desk's own Date control.
+	ui.PERIODS = [
+		["Day", __("Today")],
+		["Week", __("This week")],
+		["Month", __("This month")],
+	];
+	ui.THIS = { Day: __("today"), Week: __("this week"), Month: __("this month") };
+	ui.LAST = { Day: __("yesterday"), Week: __("last week"), Month: __("last month") };
+
+	ui.button = function (label, opts = {}) {
+		return $(`<button type="button" class="vx-btn ${opts.primary ? "pri" : ""} ${opts.small ? "sm" : ""}">${opts.icon ? ui.ICONS[opts.icon] : ""}${esc(label)}</button>`).on(
+			"click",
+			opts.click || (() => {})
+		);
+	};
+
 	ui.date_control = function ($parent, value, on_change) {
 		const $box = $(`<div class="vx-date"></div>`).appendTo($parent);
 		const control = frappe.ui.form.make_control({
@@ -101,10 +184,48 @@ frappe.provide("vertex_outreach.ui");
 		});
 		control.set_value(value);
 		$box.find(".control-label, .help-box").remove();
+		$box.find("input").attr("aria-label", __("Date"));
 		return control;
 	};
 
-	// The dialogs (Record SLA / portal, record lists) in the same look.
+	// A sparkline: a thin line through the values, coloured by the class (currentColor).
+	ui.spark = function (values, cls = "vx-spark-up") {
+		if (!values || values.length < 2) return "";
+		const max = Math.max(...values);
+		const min = Math.min(...values);
+		const span = max - min || 1;
+		const step = 120 / (values.length - 1);
+		const d = values.map((v, i) => `${i ? "L" : "M"}${(i * step).toFixed(1)} ${(24 - (20 * (v - min)) / span).toFixed(1)}`).join(" ");
+		return `<svg class="${cls}" width="100%" height="28" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+	};
+
+	// A delta badge against the previous period. `better` is "up" or "down".
+	ui.delta = function (now, before, better = "up", as_points = false) {
+		const diff = now - before;
+		if (!diff) return `<span class="vx-d flat">${__("Same")}</span>`;
+		const good = better === "up" ? diff > 0 : diff < 0;
+		const cls = good ? "up" : better === "down" ? "bad" : "warn";
+		let text;
+		if (as_points) text = diff > 0 ? __("Up {0} pts", [Math.abs(diff)]) : __("Down {0} pts", [Math.abs(diff)]);
+		else if (!before) text = `+${diff}`;
+		else text = `${diff > 0 ? "+" : "−"}${Math.abs(Math.round((100 * diff) / before))}%`;
+		return `<span class="vx-d ${cls}">${esc(text)}</span>`;
+	};
+
+	// Goal states as pills: mint when fine, amber behind, red below concern.
+	ui.STATUS_PILL = { Met: "in", "On pace": "in", "Slightly behind": "warn", Behind: "warn", "Below concern": "miss" };
+	ui.status_pill = function (status) {
+		if (!status) return "";
+		return `<span class="vx-pill ${ui.STATUS_PILL[status] || "off"}">${esc(__(status))}</span>`;
+	};
+	ui.status_bar_class = (status) => ({ "Below concern": "red", Behind: "amber", "Slightly behind": "amber" })[status] || "";
+
+	// A small goal bar with "actual/target".
+	ui.goal_bar = function (actual, target, cls = "") {
+		const pct = target ? Math.min(100, (100 * actual) / target) : 0;
+		return `<div class="vx-gp"><div class="tr" role="img" aria-label="${esc(__("{0} of {1}", [actual, target]))}"><i class="${cls}" style="width:${pct}%"></i></div><span class="tn">${actual}/${target}</span></div>`;
+	};
+
 	ui.dialog = function (dialog) {
 		dialog.$wrapper.addClass("vertex-ui");
 		return dialog;

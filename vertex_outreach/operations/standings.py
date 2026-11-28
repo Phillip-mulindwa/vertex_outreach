@@ -229,6 +229,8 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 			"position": e.position,
 			"position_label": ordinal(e.position),
 			"score": None if e.score is None else round(100 * e.score),
+			# how far along the whole period's goal: the score times the share of it due by now
+			"progress": None if e.score is None else round(100 * e.score * share),
 			"zone": e.zone,
 			"mine": e.key == my_team,
 			"metrics": {
@@ -249,6 +251,7 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 		"to_date": str(to_date),
 		"metrics": [{"metric": m, "label": _(metrics.GOAL_METRIC_LABELS[m])} for m in STANDING_METRICS],
 		"rows": rows,
+		"pace": round(100 * share),  # where a team on pace is by today, as a share of the goal
 		"my_team": my_team,
 		"me": None,
 	}

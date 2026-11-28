@@ -130,7 +130,7 @@ vertex_outreach.record_win = function (win_type, done) {
 					<span class="vx-small vx-muted">${__("Companies already named like {0}.", [esc(state.similar_for || "")])}</span></div>
 				<div class="vx-results">${rows}</div>
 				<div style="margin: 10px 0">
-					<button type="button" class="vx-btn vx-btn-small vo-win-not-similar">${__("None of these: add a new company")}</button>
+					<button type="button" class="vx-btn sm vo-win-not-similar">${__("None of these: add a new company")}</button>
 					<a href="#" class="vx-link vo-win-search" style="margin-left: 10px">${__("Back to search")}</a>
 				</div>`
 			);
@@ -257,7 +257,7 @@ vertex_outreach.record_win = function (win_type, done) {
 		}
 		say(
 			`${esc(res.already.text)}.
-			<div style="margin-top: 6px"><button type="button" class="vx-btn vx-btn-small vo-win-claim">
+			<div style="margin-top: 6px"><button type="button" class="vx-btn sm vo-win-claim">
 				${__("Send to the duplicate review list")}</button></div>`,
 			"vx-warn"
 		);
@@ -275,7 +275,7 @@ vertex_outreach.record_win = function (win_type, done) {
 		if (!res.can_override) return say(esc(res.message));
 		say(
 			`${esc(res.message)}
-			<div style="margin-top: 6px"><button type="button" class="vx-btn vx-btn-small vo-win-override">
+			<div style="margin-top: 6px"><button type="button" class="vx-btn sm vo-win-override">
 				${__("Give portal access anyway (manager)")}</button></div>`,
 			"vx-warn"
 		);

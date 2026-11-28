@@ -135,6 +135,8 @@ class TestStandings(OperationsTestCase):
 		one, two = self.row(data, "Team 1"), self.row(data, "Team 2")
 		self.assertEqual((one["score"], one["position_label"], one["zone"]), (125, "1st", GREEN))  # (150 + 100) / 2
 		self.assertEqual((two["score"], two["position_label"], two["zone"]), (50, "2nd", RED))
+		# the race lanes: how far along the period's goals (score x 60% of the week gone)
+		self.assertEqual((data["pace"], one["progress"], two["progress"]), (60, 75, 30))
 		self.assertEqual(self.row(data, "Team 1")["metrics"]["meetings_held"]["zone"], GREEN)
 		self.assertEqual(self.row(data, "Team 2")["metrics"]["meetings_held"]["zone"], RED)
 		# teams with no goals at all are listed after the ranked ones, unranked
