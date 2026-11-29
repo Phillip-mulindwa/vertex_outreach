@@ -43,7 +43,10 @@ from vertex_outreach.operations.distribute import (
 from vertex_outreach.operations import goals
 from vertex_outreach.operations.scope import DAILY_REPORTER, REVIEW_ROLES, TEAM_LEAD
 
-MANUAL, IMPORT = "Manual", "Import"
+MANUAL, IMPORT, QUICK, BULK = "Manual", "Import", "Quick", "Bulk"
+# entered by hand on My Work: the single form (Manual), the companies list (Quick) or a pasted
+# list (Bulk). They follow the same rules; Import wins come from daily reports.
+HAND = (MANUAL, QUICK, BULK)
 WIN_TYPES = (SLA_SIGNED, PORTAL_GIVEN)
 WIN_ROLES = (DAILY_REPORTER, TEAM_LEAD, *REVIEW_ROLES)
 MAX_BACKDATE_DAYS = 7
@@ -125,7 +128,7 @@ def check_can_change(doc, before=None):
 	if is_win_admin():
 		return
 	win = before or doc
-	if win.source != MANUAL:
+	if win.source not in HAND:
 		raise frappe.PermissionError(_("Wins from daily reports change only through a new upload."))
 	if win.credited_to != frappe.session.user:
 		raise frappe.PermissionError(_("You can change only your own wins."))
@@ -137,7 +140,7 @@ def check_can_change(doc, before=None):
 
 def guard_import_wins(doc):
 	"""Non-manual wins come from imports (which save without permission checks) or managers."""
-	if doc.source == MANUAL or doc.flags.ignore_permissions or is_win_admin():
+	if doc.source in HAND or doc.flags.ignore_permissions or is_win_admin():
 		return
 	raise frappe.PermissionError(_("Record wins with Record SLA signed or Record portal given."))
 
@@ -419,9 +422,17 @@ def record_win(win_type: str, values) -> dict:
 	none of them), or {"error"}. A picked company without contact details needs email or whatsapp
 	in `values`; they are saved on that company."""
 	only_for(WIN_ROLES)
+	return save_win(win_type, values, source=MANUAL)
+
+
+def save_win(win_type: str, values, source: str = MANUAL) -> dict:
+	"""record_win for every hand-entry path (the single form, My Work's companies list and pasted
+	list): the same checks and answers, saved with `source`."""
 	if win_type not in WIN_TYPES:
 		frappe.throw(_("Unknown win type {0}").format(escape_html(win_type)))
-	values = frappe._dict(frappe.parse_json(values))
+	if source not in HAND:
+		frappe.throw(_("Unknown source {0}").format(escape_html(source)))
+	values = frappe._dict(frappe.parse_json(values) if isinstance(values, str) else values)
 	claim_reason = (values.claim_reason or "").strip()
 	override = (values.portal_override_reason or "").strip()
 	frappe.clear_messages()
@@ -461,7 +472,7 @@ def record_win(win_type: str, values) -> dict:
 		doc = frappe.get_doc(
 			{
 				"doctype": PARTNER_WIN,
-				"source": MANUAL,
+				"source": source,
 				"partner": lead,
 				"company": company,
 				"win_type": win_type,
@@ -507,9 +518,9 @@ def delete_manual_win(name: str) -> dict:
 
 def can_change(win) -> bool:
 	if is_win_admin():
-		return win.source == MANUAL
+		return win.source in HAND
 	return (
-		win.source == MANUAL
+		win.source in HAND
 		and win.credited_to == frappe.session.user
 		and london_date(win.creation) == goals.london_today()
 	)
@@ -555,7 +566,7 @@ def recent_entries(user: str, days: int = RECENT_DAYS) -> list[dict]:
 				"name": w.name,
 				"company": w.company,
 				"date": str(w.win_date),
-				"detail": _("Entered by hand") if w.source == MANUAL else _("Daily report"),
+				"detail": _("Entered by hand") if w.source in HAND else _("Daily report"),
 				"status": win_status(w),
 				"can_change": can_change(w),
 				"note": w.note,

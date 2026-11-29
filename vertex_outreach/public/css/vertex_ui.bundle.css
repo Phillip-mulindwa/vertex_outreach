@@ -1448,3 +1448,417 @@
 	clip: rect(0 0 0 0);
 	white-space: nowrap;
 }
+
+/* My Work for staff (.vx-simple): no rail, a slim top bar with the logo, big plain buttons.
+   Every control is at least 44px tall for a finger. */
+.vertex-ui.vx-simple .vx-s {
+	min-height: 100vh;
+	background: var(--vx-porcelain);
+	color: var(--vx-body);
+	font-family: var(--vx-font);
+}
+.vertex-ui .vx-s-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 56px;
+	padding: 0 20px;
+	background: var(--vx-panel);
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-s-logo {
+	height: 28px;
+	width: auto;
+}
+[data-theme="dark"] .vertex-ui .vx-s-logo {
+	content: url("/assets/vertex_outreach/images/vertex-logo-horizontal-white.png");
+}
+.vertex-ui .vx-s-link,
+.vertex-ui .vx-s-small a,
+.vertex-ui .vx-s-linkbtn {
+	color: var(--vx-brand-ink);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.vertex-ui .vx-s-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+}
+.vertex-ui .vx-s-main {
+	max-width: 880px;
+	margin: 0 auto;
+	padding: 28px 20px 64px;
+}
+.vertex-ui .vx-s-main h1 {
+	font-size: 26px;
+	font-weight: 600;
+	color: var(--vx-ink);
+	margin: 0;
+}
+.vertex-ui .vx-s-main h2 {
+	font-size: 17px;
+	font-weight: 700;
+	color: var(--vx-ink);
+	margin: 0 0 10px;
+}
+.vertex-ui .vx-s-report {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0 0;
+	font-size: 15px;
+}
+.vertex-ui .vx-s-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	flex: none;
+}
+.vertex-ui .vx-s-dot.red {
+	background: var(--vx-red);
+}
+.vertex-ui .vx-s-dot.green {
+	background: var(--vx-brand);
+}
+.vertex-ui .vx-s-actions {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 14px;
+	margin: 24px 0 8px;
+}
+.vertex-ui .vx-s-big {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 18px;
+	min-height: 112px;
+	padding: 18px;
+	border: 1px solid var(--vx-line);
+	border-radius: 14px;
+	background: var(--vx-panel);
+	color: var(--vx-ink);
+	font: 700 17px/1.25 var(--vx-font);
+	text-align: left;
+	box-shadow: var(--vx-shadow);
+	cursor: pointer;
+}
+.vertex-ui .vx-s-big svg {
+	width: 26px;
+	height: 26px;
+	color: var(--vx-brand-ink);
+}
+.vertex-ui .vx-s-big:hover {
+	border-color: var(--vx-brand);
+}
+.vertex-ui .vx-s-big:first-child {
+	background: var(--vx-brand);
+	border-color: var(--vx-brand);
+	color: var(--vx-on-brand);
+}
+.vertex-ui .vx-s-big:first-child svg {
+	color: var(--vx-on-brand);
+}
+.vertex-ui .vx-s-small {
+	font-size: 13px;
+	color: var(--vx-muted);
+	margin: 6px 0 0;
+}
+.vertex-ui .vx-s-goal {
+	margin: 22px 0;
+}
+.vertex-ui .vx-s-goal-line {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 8px 12px;
+	width: 100%;
+	min-height: 44px;
+	padding: 14px 16px;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+	background: var(--vx-panel);
+	color: var(--vx-body);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.vertex-ui .vx-s-goal-line:disabled {
+	cursor: default;
+	opacity: 1;
+}
+.vertex-ui .vx-s-goal-text b {
+	color: var(--vx-ink);
+	font-size: 16px;
+}
+.vertex-ui .vx-s-goal-text small,
+.vertex-ui .vx-s-goal-more small {
+	color: var(--vx-muted);
+	margin-left: 6px;
+}
+.vertex-ui .vx-s-place {
+	font-weight: 700;
+	color: var(--vx-brand-ink);
+}
+.vertex-ui .vx-s-bar-track {
+	grid-column: 1 / -1;
+	height: 6px;
+	border-radius: 3px;
+	background: var(--vx-seg);
+	overflow: hidden;
+}
+.vertex-ui .vx-s-bar-track i {
+	display: block;
+	height: 100%;
+	background: var(--vx-brand);
+}
+.vertex-ui .vx-s-bar-track i.met {
+	background: var(--vx-lime);
+}
+.vertex-ui .vx-s-goal-more {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 12px 16px;
+	border-radius: 12px;
+	background: var(--vx-panel);
+	border: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-s-goal-more li {
+	display: grid;
+	gap: 6px;
+	padding: 6px 0;
+}
+.vertex-ui .vx-s-recent {
+	margin-top: 26px;
+}
+.vertex-ui .vx-s-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+	background: var(--vx-panel);
+}
+.vertex-ui .vx-s-list > li {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 52px;
+	padding: 8px 14px;
+	border-top: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-s-list > li:first-child {
+	border-top: 0;
+}
+.vertex-ui .vx-s-what {
+	flex: 1;
+	min-width: 0;
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-s-what small {
+	display: block;
+	color: var(--vx-muted);
+	font-size: 13px;
+}
+.vertex-ui .vx-s-what small.vx-s-other {
+	color: var(--vx-amber-ink);
+}
+.vertex-ui .vx-s-empty {
+	padding: 16px;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-s-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 44px;
+	min-width: 44px;
+	padding: 0 14px;
+	border: 1px solid var(--vx-line);
+	border-radius: 10px;
+	background: var(--vx-panel);
+	color: var(--vx-ink);
+	font: 600 14px var(--vx-font);
+	cursor: pointer;
+	white-space: nowrap;
+}
+.vertex-ui .vx-s-btn.pri {
+	background: var(--vx-brand);
+	border-color: var(--vx-brand);
+	color: var(--vx-on-brand);
+}
+.vertex-ui .vx-s-btn.ghost {
+	background: transparent;
+}
+.vertex-ui .vx-s-btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+.vertex-ui .vx-s-btn small {
+	font-weight: 500;
+}
+.vertex-ui .vx-s-linkbtn {
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	cursor: pointer;
+}
+.vertex-ui .vx-s-tick {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 44px;
+	padding: 0 8px;
+	color: var(--vx-brand-ink);
+	font-weight: 600;
+	font-size: 14px;
+}
+.vertex-ui .vx-s-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 16px;
+}
+.vertex-ui .vx-s-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 16px;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-s-tabs [role="tab"] {
+	min-height: 44px;
+	padding: 0 14px;
+	border: 0;
+	border-bottom: 3px solid transparent;
+	background: none;
+	color: var(--vx-muted);
+	font: 600 15px var(--vx-font);
+	cursor: pointer;
+}
+.vertex-ui .vx-s-tabs [aria-selected="true"] {
+	color: var(--vx-ink);
+	border-bottom-color: var(--vx-brand);
+}
+.vertex-ui .vx-s-filters,
+.vertex-ui .vx-s-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: flex-end;
+	margin: 12px 0;
+}
+.vertex-ui .vx-s-field {
+	display: grid;
+	gap: 4px;
+	flex: 1 1 200px;
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-s-field input,
+.vertex-ui .vx-s-field select,
+.vertex-ui .vx-s-field textarea {
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 1px solid var(--vx-line);
+	border-radius: 10px;
+	background: var(--vx-panel);
+	color: var(--vx-ink);
+	font: 500 15px var(--vx-font);
+}
+.vertex-ui .vx-s-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-end;
+}
+.vertex-ui .vx-s-pop-wrap {
+	position: relative;
+}
+.vertex-ui .vx-s-pop {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 6px);
+	z-index: 10;
+	width: 220px;
+	padding: 12px;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+	background: var(--vx-panel);
+	box-shadow: 0 8px 24px rgba(15, 46, 33, 0.16);
+}
+.vertex-ui .vx-s-inline {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+.vertex-ui .vx-s-result {
+	font-weight: 700;
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-s-form {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	margin: 12px 0;
+}
+.vertex-ui .vx-s-progress {
+	height: 8px;
+	border-radius: 4px;
+	background: var(--vx-seg);
+	overflow: hidden;
+}
+.vertex-ui .vx-s-progress i {
+	display: block;
+	height: 100%;
+	background: var(--vx-brand);
+	transition: width 0.2s;
+}
+.vertex-ui .vx-s-upload-text {
+	margin: 12px 0 6px;
+	font-weight: 700;
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-s-fix {
+	padding-left: 18px;
+	color: var(--vx-body);
+}
+.vertex-ui .vx-s-big:focus-visible,
+.vertex-ui .vx-s-btn:focus-visible,
+.vertex-ui .vx-s-linkbtn:focus-visible,
+.vertex-ui .vx-s-goal-line:focus-visible,
+.vertex-ui .vx-s-tabs [role="tab"]:focus-visible {
+	outline: 3px solid var(--vx-brand);
+	outline-offset: 2px;
+}
+
+/* phones: the three actions stack, rows wrap */
+@media (max-width: 640px) {
+	.vertex-ui .vx-s-actions {
+		grid-template-columns: 1fr;
+	}
+	.vertex-ui .vx-s-big {
+		min-height: 64px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: flex-start;
+	}
+	.vertex-ui .vx-s-list > li {
+		flex-wrap: wrap;
+	}
+	.vertex-ui .vx-s-acts {
+		justify-content: flex-start;
+		width: 100%;
+	}
+	.vertex-ui .vx-s-form {
+		grid-template-columns: 1fr;
+	}
+}

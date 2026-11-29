@@ -47,6 +47,7 @@ frappe.provide("vertex_outreach.ui");
 		const checker_routes = frappe.boot.checker_routes; // a lead checker's route guard
 		if (checker_routes) return checker_routes.includes(item.key);
 		if (item.checkers_only) return false;
+		if (item.key === "report-import" && frappe.boot.uploads_on_my_work) return false; // staff upload on My Work
 		if (item.page) return !!(frappe.boot.page_info || {})[item.key];
 		return frappe.model.can_read(item.doctype);
 	}

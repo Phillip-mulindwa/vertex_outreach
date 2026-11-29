@@ -20,7 +20,7 @@ from datetime import date, datetime, time
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, get_url_to_form, getdate, today
+from frappe.utils import escape_html, get_url, get_url_to_form, getdate, today
 
 from vertex_outreach.identifiers import extract_tables
 from vertex_outreach.operations import normalize as N
@@ -671,11 +671,18 @@ def notify_uploader(doc):
 			summary = _(
 				"{0} rows: {1} imported, {2} updated, {3} skipped, {4} with errors, {5} with warnings."
 			).format(doc.rows_total, doc.imported, doc.updated, doc.skipped, doc.errors, doc.warnings)
+		from vertex_outreach.access import MY_WORK_ROUTE, lands_on_my_work
+
+		# staff see their upload's result on My Work, never the Report Import form
+		staff = lands_on_my_work(recipient)
+		link = (get_url(MY_WORK_ROUTE), _("Open My Work")) if staff else (
+			get_url_to_form(REPORT_IMPORT, doc.name), _("Open the import"))
+		subject = _("Your daily report: {0}").format(_(doc.status)) if staff else _("Daily report {0}: {1}").format(
+			doc.name, _(doc.status))
 		frappe.sendmail(
 			recipients=[recipient],
-			subject=_("Daily report {0}: {1}").format(doc.name, _(doc.status)),
-			message=f"<p>{summary}</p><p><a href='{get_url_to_form(REPORT_IMPORT, doc.name)}'>"
-			f"{_('Open the import')}</a></p>",
+			subject=subject,
+			message=f"<p>{summary}</p><p><a href='{link[0]}'>{link[1]}</a></p>",
 			reference_doctype=REPORT_IMPORT,
 			reference_name=doc.name,
 		)

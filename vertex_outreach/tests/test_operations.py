@@ -443,7 +443,8 @@ class TestFixtureImport(OperationsTestCase):
 		held = dashboard.get_records("meetings_held", date="2026-11-23", user=self.amina)["records"]
 		self.assertEqual([(r.company, r.time, r.row_number) for r in held], [("Sunrise Academy", "09:00 - 09:30", 2)])
 		self.assertEqual(held[0].report_import, self.imp.name)
-		self.assertTrue(held[0].file.endswith("daily_report_fixture.xlsx"))
+		# Frappe adds a suffix when a file of that name is already on disk (from an earlier run)
+		self.assertRegex(held[0].file, r"/daily_report_fixture\w*\.xlsx$")
 
 	def test_needs_attention(self):
 		data = dashboard.get_dashboard(date="2026-11-24")
@@ -642,7 +643,10 @@ class TestReimport(OperationsTestCase):
 			imp = self.upload(xlsx([row(day=24)]))
 			sendmail.assert_called_once()
 			self.assertEqual(sendmail.call_args.kwargs["recipients"], [self.amina])
-			self.assertIn(imp.name, sendmail.call_args.kwargs["subject"])
+			# Amina is staff: a plain subject and a link to My Work, never the Report Import form
+			self.assertNotIn(imp.name, sendmail.call_args.kwargs["subject"])
+			self.assertIn("/app/my-work", sendmail.call_args.kwargs["message"])
+			self.assertNotIn("report-import", sendmail.call_args.kwargs["message"])
 
 	def test_problem_rows_for_the_form(self):
 		from vertex_outreach.operations.importer import problem_rows

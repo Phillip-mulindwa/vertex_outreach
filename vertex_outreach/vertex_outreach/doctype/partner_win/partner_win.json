@@ -143,9 +143,10 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "Import\nManual",
+   "options": "Import\nManual\nQuick\nBulk",
    "read_only": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "description": "Import: from a daily report. Manual: the single form. Quick: My Work's companies list. Bulk: a pasted list."
   },
   {
    "fieldname": "source_import_row",
@@ -166,7 +167,7 @@
    "fieldname": "manual_section",
    "fieldtype": "Section Break",
    "label": "Entered by hand",
-   "depends_on": "eval:doc.source=='Manual'"
+   "depends_on": "eval:doc.source!='Import'"
   },
   {
    "fieldname": "evidence",
@@ -207,7 +208,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 14:00:00.000000",
+ "modified": "2026-11-28 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Partner Win",

@@ -1,141 +1,593 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// My Work: the team race with where I stand in my team, my goals, my team's goals (with what I
-// contributed), buttons to record what I did, and my entries of the last 14 days. Everything is
-// the current user's own and comes from vertex_outreach.operations.my_work and .standings.
+// My Work: the simplest screen, for staff and team leads. A greeting with today's report status,
+// three big buttons (upload today's report, mark SLAs and portal, log a meeting), one line for the
+// team's main goal, and what they added today and yesterday (with Undo for today's own entries).
+// Everything comes from vertex_outreach.operations.quick; nothing here opens a desk form or list.
 
 frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("My Work"), single_column: true });
 	const ui = vertex_outreach.ui;
 	const esc = ui.esc;
-	const state = { data: null, period: "Week" };
+	const Q = "vertex_outreach.operations.quick.";
+	const SLA = "SLA signed";
+	const PORTAL = "Portal access given";
+	const TEMPLATE_URL = "/api/method/vertex_outreach.operations.setup.download_template";
+	const state = { home: null, view: "home", tab: "companies" };
 
-	const $main = ui.shell(wrapper, page, "my-work");
-	const { $when, $ctrl } = ui.top($main);
-	const $period = ui.segmented(ui.PERIODS, state.period, (value) => {
-		state.period = value;
-		race.set({ period: value });
-	});
-	const $actions = $(`<div class="vx-ctrl"></div>`);
-	$ctrl.append($period, $actions);
+	const call = (method, args = {}, opts = {}) =>
+		frappe.call({ method: Q + method, args, ...opts }).then((r) => r && r.message);
+	const toast = (message, ok = true) => frappe.show_alert({ message: esc(message), indicator: ok ? "green" : "orange" }, 5);
 
-	// Staff see team standings and only their own position in their team
-	const race = vertex_outreach.race_panel($main, {
-		period: state.period,
-		show_me: true,
-		head(data, $race) {
-			const mine = data.rows.find((r) => r.mine);
-			const ranked = data.rows.filter((r) => r.position).length;
-			$race.find(".vx-race-title").html(
-				mine && mine.position
-					? `<h2>${__("{0} {1}", [esc(mine.team), ui.THIS[data.period]])}</h2>
-						<div class="vx-big tn">${esc(mine.position_label)}<span> ${__("of {0} teams", [ranked])}</span></div>`
-					: `<h2>${__("Team standings {0}", [ui.THIS[data.period]])}</h2>
-						<div class="vx-big tn">${ranked}<span> ${__("teams racing")}</span></div>`
-			);
-			$race.find(".vx-race-meta").html(
-				mine && mine.position
-					? `<div><div class="k">${__("Team progress")}</div><div class="v tn">${mine.progress}%</div></div>
-						<div><div class="k">${__("Expected by today")}</div><div class="v tn">${data.pace}%</div></div>
-						<div><div class="k">${__("Pace score")}</div><div class="v tn ${mine.zone === "red" ? "warn" : ""}">${mine.score}%</div></div>`
-					: `<div><div class="k">${__("Expected by today")}</div><div class="v tn">${data.pace}%</div></div>`
-			);
-		},
-	});
+	$(wrapper).addClass("vertex-ui vx-frame vx-simple");
+	const dashboard = (frappe.boot.page_info || {})["ops-dashboard"] && !frappe.boot.checker_routes;
+	const $root = $(`<div class="vx-s">
+		<header class="vx-s-bar">
+			<img class="vx-s-logo" src="/assets/vertex_outreach/images/vertex-logo-horizontal.png" alt="${__("Vertex International Recruitment")}">
+			${dashboard ? `<a class="vx-s-link" href="/app/ops-dashboard">${__("Dashboard")}</a>` : ""}
+		</header>
+		<main class="vx-s-main" aria-live="polite"></main>
+	</div>`).appendTo(page.body);
+	const $main = $root.find(".vx-s-main");
 
-	const $body = $(`<div>
-		<section class="vx-row vx-r2-even">
-			<div class="vx-panel vx-mine"></div>
-			<div class="vx-panel vx-team-goals"></div>
-		</section>
-		<section class="vx-row"><div class="vx-panel vx-recent"></div></section>
-	</div>`).appendTo($main);
+	// Home
+	// ----
 
-	const ACTIONS = [
-		{ key: "record_wins", label: __("Record SLA signed"), run: () => vertex_outreach.record_win("SLA signed", load) },
-		{ key: "record_wins", label: __("Record portal given"), run: () => vertex_outreach.record_win("Portal access given", load) },
-		{ key: "log_meeting", label: __("Log a meeting"), run: () => vertex_outreach.log_meeting({}, load) },
-		{ key: "upload_report", label: __("Upload report"), icon: "upload", primary: true, run: () => frappe.new_doc("Report Import") },
-	];
-
-	// a checker's route guard (frappe.boot.checker_routes) decides what they may open
-	const can_open = (doctype) => {
-		const allowed = frappe.boot.checker_routes;
-		return !allowed || allowed.includes(frappe.router.slug(doctype));
-	};
-
-	function goal_rows(goals, team) {
-		const rows = goals
-			.map((g) => {
-				const left = g.status === "Met" ? __("Met") : __("{0} to go, {1} a working day", [g.left, g.needed_per_day]);
-				return `<tr>
-					<td><div style="font-weight:600;color:var(--vx-ink)">${esc(g.metric_label)}</div>
-						<div class="vx-small vx-muted">${__("Per {0}", [__(g.period).toLowerCase()])}${team ? ` · ${__("you did {0}", [g.contributed])}` : ""}</div></td>
-					<td>${ui.goal_bar(g.actual, g.target_value, ui.status_bar_class(g.status))}<div class="vx-small vx-muted" style="margin-top:6px">${esc(left)}</div></td>
-					<td class="r">${ui.status_pill(g.status)}</td>
-				</tr>`;
-			})
-			.join("");
-		return `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Goal")}</th><th>${__("Progress")}</th><th class="r">${__("Status")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+	function render_home() {
+		const d = state.home;
+		state.view = "home";
+		const sent = !!d.report_at;
+		const goal = d.goal && d.goal.main;
+		$main.html(`
+			<section class="vx-s-hello">
+				<h1>${ui.greeting_html()}</h1>
+				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
+					${sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet")}</p>
+			</section>
+			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
+				${d.can.upload ? `<button type="button" class="vx-s-big" data-act="upload">${ui.ICONS.upload}<span>${__("Upload today's report")}</span></button>` : ""}
+				${d.can.mark ? `<button type="button" class="vx-s-big" data-act="mark">${ui.ICONS.check}<span>${__("Mark SLAs and portal")}</span></button>` : ""}
+				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
+			</section>
+			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
+			${goal ? goal_html(d.goal) : ""}
+			<section class="vx-s-recent">
+				<h2>${__("Recently added")}</h2>
+				${recent_html(d.recent)}
+			</section>
+			<input type="file" class="vx-s-file" accept=".xlsx,.csv" hidden>`);
 	}
 
-	const STATUS_PILL = { Counted: "in", "Duplicate under review": "warn", Rejected: "miss" };
+	function bar(line) {
+		return `<div class="vx-s-bar-track" aria-hidden="true"><i class="${line.met ? "met" : ""}" style="width:${line.percent}%"></i></div>`;
+	}
 
-	function render(data) {
-		state.data = data;
-		$when.text([ui.date_in_words(data.date), data.team || __("Not in a team yet")].join(" · "));
-		$actions.empty();
-		for (const a of ACTIONS) {
-			if (data.can[a.key]) ui.button(a.label, { icon: a.icon, primary: a.primary, click: a.run }).appendTo($actions);
-		}
+	function goal_html(g) {
+		const m = g.main;
+		const others = g.others
+			.map((o) => `<li><span>${esc(o.label)}: ${__("{0} of {1}", [o.actual, o.target])} <small>${__("this {0}", [esc(o.period)])}</small></span>${bar(o)}</li>`)
+			.join("");
+		return `<section class="vx-s-goal">
+			<button type="button" class="vx-s-goal-line" aria-expanded="false" ${others ? "" : "disabled"}>
+				<span class="vx-s-goal-text"><b>${esc(m.label)}: ${__("{0} of {1}", [m.actual, m.target])}</b>
+					<small>${__("this {0}", [esc(m.period)])}</small></span>
+				${g.place ? `<span class="vx-s-place">${esc(g.place)}</span>` : ""}
+				${bar(m)}
+			</button>
+			${others ? `<ul class="vx-s-goal-more" hidden><li class="vx-s-small">${__("{0}'s other goals", [esc(g.team)])}</li>${others}</ul>` : ""}
+		</section>`;
+	}
 
-		$body.find(".vx-mine").html(`<div class="vx-ph"><div><h3>${__("My goals")}</h3><p>${__("Set for you by your manager")}</p></div></div>
-			${data.my_goals.length ? goal_rows(data.my_goals, false) : `<div class="vx-empty">${__("No goals set for you right now.")}</div>`}`);
-		$body.find(".vx-team-goals").html(`<div class="vx-ph"><div><h3>${data.team ? __("{0}'s goals", [esc(data.team)]) : __("My team's goals")}</h3>
-			<p>${__("The whole team's total, with what you contributed")}</p></div></div>
-			${
-				!data.team
-					? `<div class="vx-empty">${esc(data.labels.no_team)}</div>`
-					: data.team_goals.length
-						? goal_rows(data.team_goals, true)
-						: `<div class="vx-empty">${__("No team goals right now.")}</div>`
-			}`);
-
-		const rows = data.recent
+	function recent_html(rows) {
+		if (!rows.length) return `<p class="vx-s-empty">${__("Nothing added today or yesterday.")}</p>`;
+		return `<ul class="vx-s-list">${rows
 			.map(
-				(e, i) => `<tr>
-				<td class="vx-muted tn">${esc(moment(e.date).format("ddd D MMM"))}</td>
-				<td style="font-weight:600;color:var(--vx-ink)">${esc(e.kind)}</td>
-				<td>${esc(e.company || "")}<div class="vx-small vx-muted">${esc(e.detail || "")}</div></td>
-				<td><span class="vx-pill ${STATUS_PILL[e.status] || "off"}">${esc(__(e.status))}</span></td>
-				<td class="r"><span class="vx-links">
-					${e.can_change ? `<button type="button" class="vx-link vx-change" data-index="${i}">${__("Change")}</button>` : ""}
-					${can_open(e.doctype) ? `<a class="vx-link" href="/app/${frappe.router.slug(e.doctype)}/${encodeURIComponent(e.name)}">${__("Open")}</a>` : ""}
-				</span></td>
-			</tr>`
+				(e, i) => `<li>
+					<span class="vx-s-what">${esc(e.text)}${e.note ? `<small>${esc(e.note)}</small>` : ""}</span>
+					${e.undo ? `<button type="button" class="vx-s-btn ghost" data-undo="${i}">${__("Undo")}</button>` : ""}
+					${e.view ? `<button type="button" class="vx-s-btn ghost" data-view="${i}">${__("View")}</button>` : ""}
+				</li>`
 			)
-			.join("");
-		$body.find(".vx-recent").html(`<div class="vx-ph"><div><h3>${__("My entries")}</h3><p>${__("The last {0} days", [data.recent_days])}</p></div></div>
-			${
-				rows
-					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Date")}</th><th>${__("What")}</th>
-						<th>${__("Company")}</th><th>${__("Status")}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
-					: `<div class="vx-empty">${__("Nothing recorded in the last {0} days.", [data.recent_days])}</div>`
-			}`);
+			.join("")}</ul>`;
 	}
 
-	$main.on("click", ".vx-change", (e) => vertex_outreach.edit_manual_win(state.data.recent[Number(e.currentTarget.dataset.index)], load));
+	$main.on("click", ".vx-s-goal-line", function () {
+		const open = $(this).attr("aria-expanded") === "true";
+		$(this).attr("aria-expanded", String(!open));
+		$main.find(".vx-s-goal-more").prop("hidden", open);
+	});
+	$main.on("click", "[data-act=upload]", () => $main.find(".vx-s-file").trigger("click"));
+	$main.on("change", ".vx-s-file", function () {
+		const file = this.files && this.files[0];
+		this.value = "";
+		if (file) upload(file);
+	});
+	$main.on("click", "[data-act=mark]", () => render_mark());
+	$main.on("click", "[data-act=meeting]", () => vertex_outreach.log_meeting({}, load));
+	$main.on("click", "[data-undo]", function () {
+		const e = state.home.recent[Number(this.dataset.undo)];
+		$(this).prop("disabled", true);
+		call("undo", { kind: e.kind, id: e.id }).then((r) => {
+			if (r) toast(r.message);
+			load();
+		});
+	});
+	$main.on("click", "[data-view]", function () {
+		const e = state.home.recent[Number(this.dataset.view)];
+		const d = upload_dialog();
+		poll(d, e.id);
+	});
 
-	function load() {
-		race.load();
-		frappe.call({
-			method: "vertex_outreach.operations.my_work.get_my_work",
-			freeze: !state.data,
-			callback: (r) => r.message && render(r.message),
+	// Upload today's report
+	// ---------------------
+
+	function upload_dialog() {
+		const d = ui.dialog(new frappe.ui.Dialog({ title: __("Upload today's report"), fields: [{ fieldtype: "HTML", fieldname: "body" }] }));
+		d.fields_dict.body.$wrapper.html(`<div class="vx-s-upload">
+			<div class="vx-s-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width:0%"></i></div>
+			<p class="vx-s-upload-text">${__("Uploading…")}</p>
+			<ul class="vx-s-fix"></ul>
+			<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>
+		</div>`);
+		d.show();
+		return d;
+	}
+
+	function progress(d, pct, text) {
+		const $w = d.fields_dict.body.$wrapper;
+		$w.find(".vx-s-progress").attr("aria-valuenow", pct).find("i").css("width", `${pct}%`);
+		if (text) $w.find(".vx-s-upload-text").text(text);
+	}
+
+	function upload(file) {
+		const d = upload_dialog();
+		const form = new FormData();
+		form.append("file", file, file.name);
+		form.append("is_private", 1);
+		form.append("folder", "Home");
+		const xhr = new XMLHttpRequest();
+		xhr.open("POST", "/api/method/upload_file");
+		xhr.setRequestHeader("Accept", "application/json");
+		xhr.setRequestHeader("X-Frappe-CSRF-Token", frappe.csrf_token);
+		xhr.upload.onprogress = (e) => e.lengthComputable && progress(d, Math.round((60 * e.loaded) / e.total));
+		xhr.onerror = () => progress(d, 0, __("The file could not be uploaded. Check your connection and try again."));
+		xhr.onload = () => {
+			let url = null;
+			try {
+				url = JSON.parse(xhr.responseText).message.file_url;
+			} catch (e) {
+				url = null;
+			}
+			if (xhr.status !== 200 || !url) return progress(d, 0, __("The file could not be uploaded. Try again."));
+			progress(d, 65, __("Reading your file…"));
+			call("upload_report", { file_url: url }).then((r) => r && poll(d, r.upload));
+		};
+		xhr.send(form);
+	}
+
+	function poll(d, name, tries = 0) {
+		call("upload_result", { upload: name }).then((r) => {
+			if (!r) return;
+			if (!r.done) {
+				progress(d, Math.min(95, 70 + tries * 3), r.text);
+				setTimeout(() => d.display && poll(d, name, tries + 1), 1500);
+				return;
+			}
+			progress(d, 100, r.text);
+			d.fields_dict.body.$wrapper
+				.find(".vx-s-fix")
+				.html(r.fix.map((f) => `<li>${esc(__("Row {0}: {1}", [f.row, f.reason]))}</li>`).join(""));
+			d.fields_dict.body.$wrapper.find(".vx-s-upload-text").toggleClass("ok", !!r.ok);
+			if (state.view === "home") load();
 		});
 	}
-	wrapper.vo_my_work_reload = () => state.data && load();
+
+	// Mark SLAs and portal
+	// --------------------
+
+	const TABS = [
+		["companies", __("Companies we've met")],
+		["paste", __("Paste a list")],
+		["add", __("Company not in the list?")],
+	];
+
+	function render_mark() {
+		state.view = "mark";
+		$main.html(`
+			<div class="vx-s-head">
+				<button type="button" class="vx-s-btn ghost vx-s-back">← ${__("Back")}</button>
+				<h1>${__("Mark SLAs and portal")}</h1>
+			</div>
+			<div class="vx-s-tabs" role="tablist">${TABS.map(
+				([key, label]) => `<button type="button" role="tab" id="vx-tab-${key}" data-tab="${key}" aria-selected="${key === state.tab}" tabindex="${key === state.tab ? 0 : -1}">${esc(label)}</button>`
+			).join("")}</div>
+			<div class="vx-s-panel" role="tabpanel"></div>`);
+		show_tab(state.tab);
+	}
+
+	function show_tab(tab) {
+		state.tab = tab;
+		$main.find("[role=tab]").each(function () {
+			const on = this.dataset.tab === tab;
+			$(this).attr({ "aria-selected": on, tabindex: on ? 0 : -1 });
+		});
+		const $panel = $main.find(".vx-s-panel").attr("aria-labelledby", `vx-tab-${tab}`).empty();
+		({ companies: companies_tab, paste: paste_tab, add: add_tab })[tab]($panel);
+	}
+
+	$main.on("click", ".vx-s-back", () => load());
+	$main.on("click", "[role=tab]", function () {
+		show_tab(this.dataset.tab);
+	});
+	$main.on("keydown", "[role=tab]", function (e) {
+		const keys = TABS.map((t) => t[0]);
+		const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+		if (!step) return;
+		const next = keys[(keys.indexOf(this.dataset.tab) + step + keys.length) % keys.length];
+		show_tab(next);
+		$main.find(`[data-tab=${next}]`).trigger("focus");
+	});
+
+	const short_date = (value, today) => (value === today ? __("Today") : moment(value).format("D MMM"));
+
+	// (a) the companies we've met
+	function companies_tab($panel) {
+		const list = { search: "", stage: "all", start: 0, rows: [], dates: {}, data: null };
+		$panel.html(`<div class="vx-s-filters">
+				<label class="vx-s-field"><span>${__("Search")}</span><input type="search" class="vx-s-search" placeholder="${__("Name, email or WhatsApp")}"></label>
+				<label class="vx-s-field"><span>${__("Stage")}</span><select class="vx-s-stage"><option value="all">${__("All stages")}</option></select></label>
+			</div>
+			<ul class="vx-s-list vx-s-companies"></ul>
+			<p class="vx-s-small vx-s-count"></p>
+			<button type="button" class="vx-s-btn vx-s-more" hidden>${__("Show more")}</button>`);
+		const $list = $panel.find(".vx-s-companies");
+
+		function fetch(append) {
+			call("team_companies", { search: list.search, stage: list.stage, start: list.start }).then((d) => {
+				if (!d) return;
+				list.data = d;
+				list.rows = append ? list.rows.concat(d.companies) : d.companies;
+				const $stage = $panel.find(".vx-s-stage");
+				if ($stage.children().length === 1) {
+					for (const s of d.stages) $stage.append(`<option value="${esc(s.value)}">${esc(s.label)}</option>`);
+				}
+				draw();
+			});
+		}
+
+		function draw() {
+			const d = list.data;
+			$list.html(
+				list.rows.length
+					? list.rows.map((c, i) => company_row(c, i, list.dates[c.lead] || d.today, d)).join("")
+					: `<li class="vx-s-empty">${list.search ? __("No company matches “{0}”.", [esc(list.search)]) : __("Your team has no meetings yet.")}</li>`
+			);
+			$panel.find(".vx-s-count").text(d.total ? __("Showing {0} of {1}", [list.rows.length, d.total]) : "");
+			$panel.find(".vx-s-more").prop("hidden", list.rows.length >= d.total);
+		}
+
+		function win_button(c, i, type, credit) {
+			const label = type === SLA ? __("SLA signed") : __("Portal given");
+			if (credit && credit.state === "done") return `<span class="vx-s-tick">${ui.ICONS.check}${esc(label)}</span>`;
+			if (credit && credit.state === "needs_sla")
+				return `<button type="button" class="vx-s-btn" disabled title="${__("Needs SLA first")}">${esc(label)}<small>${__("SLA first")}</small></button>`;
+			if (credit && credit.state === "other") return "";
+			return `<button type="button" class="vx-s-btn pri" data-mark="${i}" data-type="${type}">${esc(label)}</button>`;
+		}
+
+		function company_row(c, i, date, d) {
+			const others = [c.sla, c.portal].filter((x) => x && x.state === "other");
+			return `<li class="vx-s-co">
+				<div class="vx-s-what"><b>${esc(c.company)}</b>
+					<small>${c.last_meeting ? __("Last met {0}", [moment(c.last_meeting).format("D MMM")]) : ""} · ${esc(c.stage)}</small>
+					${others
+						.map(
+							(o) => `<small class="vx-s-other">${esc(o.text)} ·
+								<button type="button" class="vx-s-linkbtn" data-ask="${i}" data-type="${o === c.sla ? SLA : PORTAL}">${__("Ask Operations to check")}</button></small>`
+						)
+						.join("")}
+				</div>
+				<div class="vx-s-acts">
+					${win_button(c, i, SLA, c.sla)}
+					${win_button(c, i, PORTAL, c.portal)}
+					<span class="vx-s-pop-wrap">
+						<button type="button" class="vx-s-btn ghost" data-date="${i}" aria-haspopup="true" aria-expanded="false"
+							aria-label="${__("Date: {0}. Change the date", [short_date(date, d.today)])}">${short_date(date, d.today)} ▾</button>
+					</span>
+				</div>
+			</li>`;
+		}
+
+		let timer = null;
+		$panel.on("input", ".vx-s-search", function () {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				list.search = this.value.trim();
+				list.start = 0;
+				fetch(false);
+			}, 300);
+		});
+		$panel.on("change", ".vx-s-stage", function () {
+			list.stage = this.value;
+			list.start = 0;
+			fetch(false);
+		});
+		$panel.on("click", ".vx-s-more", () => {
+			list.start = list.rows.length;
+			fetch(true);
+		});
+		$panel.on("click", "[data-date]", function () {
+			const c = list.rows[Number(this.dataset.date)];
+			const $wrap = $(this).parent();
+			const open = $wrap.find(".vx-s-pop").length;
+			$panel.find(".vx-s-pop").remove();
+			$panel.find("[data-date]").attr("aria-expanded", "false");
+			if (open) return;
+			$(this).attr("aria-expanded", "true");
+			const d = list.data;
+			$(`<div class="vx-s-pop" role="dialog" aria-label="${__("Date")}">
+				<label class="vx-s-field"><span>${__("Date it happened")}</span>
+				<input type="date" value="${list.dates[c.lead] || d.today}" min="${d.earliest}" max="${d.today}"></label></div>`)
+				.appendTo($wrap)
+				.find("input")
+				.trigger("focus")
+				.on("change", function () {
+					if (this.value) list.dates[c.lead] = this.value;
+					draw();
+				})
+				.on("keydown", (e) => e.key === "Escape" && draw());
+		});
+		$panel.on("click", "[data-mark]", function () {
+			const c = list.rows[Number(this.dataset.mark)];
+			const type = this.dataset.type;
+			$(this).prop("disabled", true);
+			call("mark", { lead: c.lead, win_type: type, win_date: list.dates[c.lead] || list.data.today }).then((r) => {
+				if (!r) return draw();
+				toast(r.message, r.ok);
+				if (r.state === "done" || r.state === "sent") {
+					c[type === SLA ? "sla" : "portal"] = { state: "done" };
+					if (type === SLA && c.portal && c.portal.state === "needs_sla") c.portal = null;
+				} else if (r.state === "other") {
+					c[type === SLA ? "sla" : "portal"] = { state: "other", text: r.message };
+				}
+				draw();
+			});
+		});
+		$panel.on("click", "[data-ask]", function () {
+			const c = list.rows[Number(this.dataset.ask)];
+			ask_operations(this.dataset.type, (reason) =>
+				call("ask_operations", { lead: c.lead, win_type: this.dataset.type, win_date: list.dates[c.lead] || list.data.today, reason }).then((r) => {
+					if (r) toast(r.message, r.ok);
+					fetch(false);
+				})
+			);
+		});
+		fetch(false);
+	}
+
+	function ask_operations(type, send) {
+		const d = ui.dialog(
+			new frappe.ui.Dialog({
+				title: __("Ask Operations to check"),
+				fields: [
+					{
+						fieldtype: "Small Text",
+						fieldname: "reason",
+						label: __("Why should it count for you? (optional)"),
+					},
+				],
+				primary_action_label: __("Send"),
+				primary_action(values) {
+					d.hide();
+					send(values.reason || "");
+				},
+			})
+		);
+		d.show();
+	}
+
+	// (b) a pasted list
+	function paste_tab($panel) {
+		const today = frappe.datetime.get_today();
+		const bulk = { rows: [], type: SLA, date: today, totals: { saved: 0, sent: 0, needs: 0 } };
+		$panel.html(`<label class="vx-s-field"><span>${__("One company per line: email, WhatsApp number or name")}</span>
+				<textarea class="vx-s-paste" rows="7"></textarea></label>
+			<div class="vx-s-filters">
+				<div class="vx-s-field"><span>${__("What happened")}</span><div class="vx-s-seg-slot"></div></div>
+				<label class="vx-s-field"><span>${__("Date")}</span><input type="date" class="vx-s-bulk-date" value="${today}"
+					min="${frappe.datetime.add_days(today, -7)}" max="${today}"></label>
+			</div>
+			<button type="button" class="vx-s-btn pri vx-s-check">${__("Check list")}</button>
+			<div class="vx-s-preview"></div>`);
+		$panel.find(".vx-s-seg-slot").append(
+			ui.segmented(
+				[
+					[SLA, __("SLA signed")],
+					[PORTAL, __("Portal given")],
+				],
+				bulk.type,
+				(v) => {
+					bulk.type = v;
+					if (bulk.rows.length) check(lines_payload());
+				},
+				__("What happened")
+			)
+		);
+		const $preview = $panel.find(".vx-s-preview");
+		const STATUS_PILL = { ready: "in", already: "off", other_team: "warn", not_found: "miss", many: "warn", needs_sla: "warn", twice: "off", unreadable: "miss" };
+
+		function lines_payload() {
+			return bulk.rows.map((r) => ({ line: r.line, pick: r.pick || null, add: r.add || null }));
+		}
+
+		function check(lines) {
+			const args = lines ? { lines: JSON.stringify(lines), win_type: bulk.type } : { text: $panel.find(".vx-s-paste").val(), win_type: bulk.type };
+			call("bulk_check", args, { freeze: true }).then((r) => {
+				if (!r) return;
+				const old = Object.fromEntries(bulk.rows.map((x) => [x.line, x]));
+				bulk.rows = r.rows.map((x) => ({ ...x, pick: (old[x.line] || {}).pick, add: (old[x.line] || {}).add }));
+				draw();
+			});
+		}
+
+		function draw() {
+			const ready = bulk.rows.filter((r) => r.status === "ready").length;
+			const adds = bulk.rows.filter((r) => r.status === "not_found" && r.add && (r.add.email || r.add.whatsapp)).length;
+			const others = bulk.rows.filter((r) => r.status === "other_team").length;
+			const t = bulk.totals;
+			$preview.html(`
+				${t.saved || t.sent || t.needs ? `<p class="vx-s-result" role="status">${esc(summary(t))}</p>` : ""}
+				<ul class="vx-s-list">${bulk.rows.map((r, i) => preview_row(r, i)).join("")}</ul>
+				<div class="vx-s-row">
+					<button type="button" class="vx-s-btn pri vx-s-save" ${ready + adds ? "" : "disabled"}>${__("Save {0} ready", [ready + adds])}</button>
+					${others ? `<button type="button" class="vx-s-btn vx-s-send">${__("Send {0} to Operations to check", [others])}</button>` : ""}
+				</div>`);
+		}
+
+		function summary(t) {
+			const parts = [__("Saved {0}", [t.saved])];
+			if (t.sent) parts.push(__("{0} sent to Operations", [t.sent]));
+			if (t.needs) parts.push(t.needs === 1 ? __("1 needs details") : __("{0} need details", [t.needs]));
+			return parts.join(", ");
+		}
+
+		function preview_row(r, i) {
+			let extra = "";
+			if (r.status === "not_found") {
+				const a = r.add || {};
+				extra = `<div class="vx-s-inline" data-add="${i}">
+					<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(a.company || (r.line.includes("@") ? "" : r.line))}"></label>
+					<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(a.email || (r.line.includes("@") ? r.line : ""))}"></label>
+					<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…" value="${esc(a.whatsapp || "")}"></label>
+				</div>`;
+			} else if (r.status === "many") {
+				extra = `<label class="vx-s-field"><span>${__("Which one?")}</span><select data-pick="${i}"><option value="">${__("Pick one")}</option>
+					${r.choices.map((c, j) => `<option value="${j}">${esc(c.company)}${c.contact ? ` (${esc(c.contact)})` : ""}</option>`).join("")}</select></label>`;
+			}
+			return `<li class="vx-s-prev">
+				<span class="vx-s-what"><b>${esc(r.company || r.line)}</b>${r.company && r.company !== r.line ? `<small>${esc(r.line)}</small>` : ""}${extra}</span>
+				<span class="vx-pill ${STATUS_PILL[r.status] || "off"}">${esc(r.text)}</span>
+			</li>`;
+		}
+
+		$panel.on("click", ".vx-s-check", () => {
+			bulk.totals = { saved: 0, sent: 0, needs: 0 };
+			bulk.rows = [];
+			check(null);
+		});
+		$panel.on("change", ".vx-s-bulk-date", function () {
+			bulk.date = this.value || today;
+		});
+		$panel.on("input", "[data-add] input", function () {
+			const r = bulk.rows[Number($(this).closest("[data-add]").data("add"))];
+			r.add = r.add || {};
+			r.add[this.dataset.k] = this.value.trim();
+			const n = bulk.rows.filter((x) => x.status === "ready").length + bulk.rows.filter((x) => x.status === "not_found" && x.add && (x.add.email || x.add.whatsapp)).length;
+			$panel.find(".vx-s-save").prop("disabled", !n).text(__("Save {0} ready", [n]));
+		});
+		$panel.on("change", "[data-pick]", function () {
+			const r = bulk.rows[Number(this.dataset.pick)];
+			const c = r.choices[Number(this.value)];
+			if (!c) return;
+			r.pick = { lead: c.lead, signed_partner: c.signed_partner };
+			check(lines_payload());
+		});
+		$panel.on("click", ".vx-s-save", function () {
+			$(this).prop("disabled", true);
+			call("bulk_save", { lines: JSON.stringify(lines_payload()), win_type: bulk.type, win_date: bulk.date }, { freeze: true }).then((r) => {
+				if (!r) return draw();
+				bulk.totals.saved += r.saved;
+				bulk.totals.needs = r.needs_details;
+				for (const res of r.results) if (!res.ok && res.state !== "done") toast(res.message, false);
+				for (const row of bulk.rows) if (row.status === "not_found" && r.results.some((x) => x.line === row.line && x.ok)) row.add = null;
+				toast(summary(bulk.totals));
+				check(lines_payload());
+			});
+		});
+		$panel.on("click", ".vx-s-send", () =>
+			ask_operations(bulk.type, (reason) =>
+				call("bulk_send", { lines: JSON.stringify(lines_payload()), win_type: bulk.type, win_date: bulk.date, reason }, { freeze: true }).then((r) => {
+					if (!r) return;
+					bulk.totals.sent += r.sent;
+					toast(summary(bulk.totals));
+					check(lines_payload());
+				})
+			)
+		);
+	}
+
+	// (c) a company not in the list
+	function add_tab($panel) {
+		const today = frappe.datetime.get_today();
+		let type = SLA;
+		$panel.html(`<p class="vx-s-small">${__("Add the company with its email or WhatsApp number, so it is never added twice.")}</p>
+			<div class="vx-s-form">
+				<label class="vx-s-field"><span>${__("Company name")}</span><input class="vx-s-in" data-k="company" autocomplete="off"></label>
+				<label class="vx-s-field"><span>${__("Email")}</span><input type="email" class="vx-s-in" data-k="email"></label>
+				<label class="vx-s-field"><span>${__("WhatsApp (with the country code)")}</span><input type="tel" class="vx-s-in" data-k="whatsapp" placeholder="+256…"></label>
+				<div class="vx-s-field"><span>${__("What happened")}</span><div class="vx-s-seg-slot"></div></div>
+				<label class="vx-s-field"><span>${__("Date")}</span><input type="date" class="vx-s-in" data-k="win_date" value="${today}"
+					min="${frappe.datetime.add_days(today, -7)}" max="${today}"></label>
+			</div>
+			<div class="vx-s-similar"></div>
+			<button type="button" class="vx-s-btn pri vx-s-add">${__("Save")}</button>`);
+		$panel.find(".vx-s-seg-slot").append(
+			ui.segmented(
+				[
+					[SLA, __("SLA signed")],
+					[PORTAL, __("Portal given")],
+				],
+				type,
+				(v) => (type = v),
+				__("What happened")
+			)
+		);
+		const values = () => {
+			const v = {};
+			$panel.find(".vx-s-in").each(function () {
+				v[this.dataset.k] = this.value.trim();
+			});
+			return v;
+		};
+		function save(extra = {}) {
+			const v = { ...values(), ...extra };
+			if (!extra.lead && !extra.signed_partner && !v.email && !v.whatsapp) return toast(__("Add an email or a WhatsApp number."), false);
+			call("add_company", { win_type: type, values: JSON.stringify(v) }, { freeze: true }).then((r) => {
+				if (!r) return;
+				const $similar = $panel.find(".vx-s-similar").empty();
+				if (r.state === "similar") {
+					$similar.html(`<p><b>${esc(r.message)}</b></p><ul class="vx-s-list">${r.similar
+						.map((s, i) => `<li><span class="vx-s-what">${esc(s.company)}<small>${esc(s.contact || "")}</small></span>
+							<button type="button" class="vx-s-btn" data-same="${i}">${__("Yes, this one")}</button></li>`)
+						.join("")}</ul>
+						<button type="button" class="vx-s-btn ghost vx-s-none">${__("None of these, add it")}</button>`);
+					$similar.data("similar", r.similar);
+					return;
+				}
+				toast(r.message, r.ok);
+				if (r.ok) $panel.find(".vx-s-in[data-k=company], .vx-s-in[data-k=email], .vx-s-in[data-k=whatsapp]").val("");
+			});
+		}
+		$panel.on("click", ".vx-s-add", () => save());
+		$panel.on("click", ".vx-s-none", () => save({ not_similar_to: values().company }));
+		$panel.on("click", "[data-same]", function () {
+			const s = $panel.find(".vx-s-similar").data("similar")[Number(this.dataset.same)];
+			save({ lead: s.lead, signed_partner: s.signed_partner });
+		});
+	}
+
+	// Loading
+	// -------
+
+	function load() {
+		call("get_home", {}, { freeze: !state.home }).then((d) => {
+			if (!d) return;
+			state.home = d;
+			render_home();
+		});
+	}
+	wrapper.vo_my_work_reload = () => state.home && state.view === "home" && load();
 	load();
 };
 

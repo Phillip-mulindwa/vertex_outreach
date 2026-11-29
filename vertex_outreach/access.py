@@ -149,6 +149,8 @@ def trim_checker_boot(bootinfo):
 	Meeting Loggers only get the Meeting Log list as the page /app opens."""
 	if lands_on_my_work():
 		bootinfo["outreach_home"] = MY_WORK_PAGE  # read by checker_routes.js
+		# staff upload on My Work and never open the Report Import form (checker_routes.js)
+		bootinfo["uploads_on_my_work"] = True
 	elif is_meeting_logger_only():
 		bootinfo["outreach_home"] = MEETING_LOG_PATH
 	if not is_checker():

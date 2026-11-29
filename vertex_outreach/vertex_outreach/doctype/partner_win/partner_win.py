@@ -16,7 +16,7 @@ class PartnerWin(Document):
 	def validate(self):
 		from vertex_outreach.operations import wins
 
-		if self.source == wins.MANUAL:
+		if self.source in wins.HAND:
 			wins.validate_manual(self)
 		else:
 			wins.guard_import_wins(self)
@@ -27,7 +27,7 @@ class PartnerWin(Document):
 	def on_trash(self):
 		from vertex_outreach.operations import wins
 
-		if self.source == wins.MANUAL:
+		if self.source in wins.HAND:
 			wins.check_can_change(self)
 		else:
 			wins.guard_import_wins(self)
