@@ -180,7 +180,7 @@ class TestStandings(OperationsTestCase):
 		data = self.build(viewer=self.dina)
 		self.assertIsNone(data["me"])  # not in a team
 		team_1 = [(p["user"], p["position_label"], p["score"]) for p in data["people"]["Team 1"]]
-		self.assertEqual(team_1, [(self.brian, "1st", 150), (self.amina, "2nd", 125), (self.tess, "3rd", 0)])
+		self.assertEqual(team_1, [(self.brian, "1st", 150), (self.amina, "2nd", 125), (self.tess, "—", 0)])  # nothing done: no place
 		self.assertEqual([p["user"] for p in data["people"]["Team 2"]], [self.chloe])
 
 	def test_personal_goals_rank_a_person_against_their_own_goals(self):

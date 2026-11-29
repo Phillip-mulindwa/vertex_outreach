@@ -135,7 +135,7 @@ class TestDashboard(UniversalGoalsTestCase):
 		names = [g["name"] for g in below]
 		self.assertIn(company.name, names)
 		self.assertIn(every.name, names)
-		self.assertIn(f"{every.title} (Team 1)", [g["title"] for g in below])
+		self.assertIn(f"{every.title} (Tess's team)", [g["title"] for g in below])
 
 
 class TestPermissionsAndNotifications(UniversalGoalsTestCase):

@@ -27,11 +27,48 @@ def grant_daily_reporter(user: str) -> bool:
 	return True
 
 
+TEAM_LEAD = "Team Lead"
+# see everyone already, so never get the team lead's roles
+SEE_ALL_ROLES = ("Operations Director", "Outreach Manager", "System Manager")
+
+
+def leads_a_team(user: str) -> bool:
+	"""Set as the lead of an active team, or as the lead on someone's Staff Profile."""
+	return bool(
+		frappe.db.exists("Team", {"team_lead": user, "active": 1})
+		or frappe.db.exists("Staff Profile", {"team_lead": user})
+	)
+
+
+def grant_lead_roles(user: str | None) -> list[str]:
+	"""A team lead records all their team's work on My Work, so they need Team Lead and Daily
+	Reporter (upload today's report, mark SLAs and portal, log a meeting). Anyone leading a team, or
+	with Team Lead, gets what is missing. Adds roles only; managers are left alone. Returns the
+	roles added."""
+	if not user or user in ("Administrator", "Guest") or not frappe.db.exists("User", user):
+		return []
+	roles = set(frappe.get_roles(user))
+	if not roles.isdisjoint(SEE_ALL_ROLES):
+		return []
+	wanted = []
+	if TEAM_LEAD in roles or leads_a_team(user):
+		wanted = [r for r in (TEAM_LEAD, DAILY_REPORTER) if r not in roles]
+	for role in wanted:
+		frappe.get_doc(
+			{"doctype": "Has Role", "parenttype": "User", "parentfield": "roles", "parent": user, "role": role}
+		).insert(ignore_permissions=True)
+	if wanted:
+		frappe.clear_cache(user=user)
+	return wanted
+
+
 class StaffProfile(Document):
 	def on_update(self):
 		# who is listed, their team and On leave all change the dashboard
 		clear_cache()
 		grant_daily_reporter(self.user)
+		grant_lead_roles(self.user)
+		grant_lead_roles(self.team_lead)
 
 	def validate(self):
 		if not self.full_name:

@@ -43,7 +43,7 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 			.map(
 				(r, i) => `<tr>
 					<td><div class="n">${esc(r.by)}</div><div class="s vx-muted">${esc(r.team)}</div></td>
-					<td class="tn">${esc(moment(r.at).format("ddd D MMM, HH:mm"))}</td>
+					<td class="tn">${esc(`${ui.uk_date(r.at)} ${r.at_time}`)}</td>
 					<td class="vx-muted">${esc(r.file)}</td>
 					<td class="r tn">${r.counted} / ${r.rows}</td>
 					<td><span class="vx-pill ${r.ok ? "in" : r.errors ? "miss" : "warn"}">${esc(r.status)}</span>${
@@ -86,7 +86,7 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	});
 	$panel.on("click", "[data-rows]", function () {
 		const r = state.rows[Number(this.dataset.rows)];
-		vertex_outreach.report_rows_panel({ report: r.id }, __("{0}'s report, {1}", [r.by, moment(r.at).format("D MMM")]));
+		vertex_outreach.report_rows_panel({ report: r.id }, __("{0}'s report, {1}", [r.by, ui.uk_date(r.at)]));
 	});
 	wrapper.vo_reload = () => state.data && reload();
 	reload();

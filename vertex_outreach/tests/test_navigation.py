@@ -57,7 +57,7 @@ class TestWorkingDays(NavigationTestCase):
 		self.assertIsNone(dashboard.get_dashboard(date=FRIDAY)["reports"]["note"])
 		self.set_today(SATURDAY)
 		home = self.as_user(self.amina, quick.get_home)
-		self.assertEqual((home["report_day"], home["report_note"]), (FRIDAY, "It's the weekend, so this is Friday's report"))
+		self.assertEqual((home["report_day"], home["report_weekday"]), (FRIDAY, "Friday"))  # "Friday's report: ..."
 		self.assertIsNotNone(home["report_at"])
 
 	def test_standings_pace_ignores_the_weekend(self):

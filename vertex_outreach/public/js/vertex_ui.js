@@ -171,22 +171,53 @@ frappe.provide("vertex_outreach.ui");
 		);
 	};
 
+	// UK dates (public/js/uk_date.js): shown and typed as dd/mm/yyyy, whatever the browser locale
+	// or the site's date format; the value is ISO (yyyy-mm-dd).
+	ui.uk_date = (value) => vertex_outreach.uk_date.format(value);
+
+	// A dd/mm/yyyy date box. opts: value, min, max (ISO), label, on_change(iso). Returns
+	// { $el, get(), set(iso) }; get() is null while what is typed isn't a valid date in range.
+	ui.uk_date_input = function (opts = {}) {
+		const UK = vertex_outreach.uk_date;
+		let value = opts.value || "";
+		const $el = $(`<input type="text" class="vx-uk-date" inputmode="numeric" autocomplete="off" maxlength="10"
+			placeholder="${__("dd/mm/yyyy")}" aria-label="${esc(opts.label || __("Date"))}" value="${esc(UK.format(value))}">`);
+		const check = () => {
+			const iso = UK.parse($el.val());
+			const outside = iso && UK.outside(iso, opts.min, opts.max);
+			const why = !iso
+				? __("Type the date as dd/mm/yyyy")
+				: outside === "min"
+					? __("The earliest date is {0}", [UK.format(opts.min)])
+					: outside === "max"
+						? __("The latest date is {0}", [UK.format(opts.max)])
+						: "";
+			$el.attr({ "aria-invalid": why ? "true" : "false", title: why });
+			return why ? null : iso;
+		};
+		$el.on("change blur", () => {
+			const iso = check();
+			if (!iso || iso === value) return;
+			value = iso;
+			$el.val(UK.format(iso));
+			if (opts.on_change) opts.on_change(iso);
+		});
+		return {
+			$el,
+			get: () => check(),
+			set(iso) {
+				value = iso || "";
+				$el.val(UK.format(value));
+				check();
+			},
+		};
+	};
+
 	ui.date_control = function ($parent, value, on_change) {
 		const $box = $(`<div class="vx-date"></div>`).appendTo($parent);
-		const control = frappe.ui.form.make_control({
-			parent: $box,
-			df: {
-				fieldtype: "Date",
-				fieldname: "vx_date",
-				placeholder: __("Date"),
-				change: () => on_change(control.get_value() || frappe.datetime.get_today()),
-			},
-			render_input: true,
-		});
-		control.set_value(value);
-		$box.find(".control-label, .help-box").remove();
-		$box.find("input").attr("aria-label", __("Date"));
-		return control;
+		const input = ui.uk_date_input({ value, label: __("Date"), on_change });
+		input.$el.appendTo($box);
+		return { get_value: input.get, set_value: input.set, $input: input.$el };
 	};
 
 	// A sparkline: a thin line through the values, coloured by the class (currentColor).

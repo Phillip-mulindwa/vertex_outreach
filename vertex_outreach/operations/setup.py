@@ -40,6 +40,17 @@ def team_leads() -> dict[str, dict]:
 	}
 
 
+def team_labels() -> dict[str, str]:
+	"""{team: "<lead first name>'s team"}, or the stored name for a team without a lead."""
+	from vertex_outreach.operations import metrics
+
+	return metrics.shared(("team_labels",), lambda: {t: x["label"] for t, x in team_leads().items()})
+
+
+def display_team(team: str | None) -> str:
+	return team_labels().get(team, team) if team else ""
+
+
 def full_names_of(users) -> dict[str, str]:
 	users = [u for u in users if u]
 	return dict(frappe.get_all("User", filters={"name": ["in", users or [""]]}, fields=["name", "full_name"],

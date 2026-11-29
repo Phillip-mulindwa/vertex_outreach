@@ -680,7 +680,7 @@ class TestDashboardGoals(GoalsTestCase):
 		self.goal(concern_value=4, target_value=5)
 		data = self.as_user(self.tess, dashboard.get_dashboard, date=TODAY, period="Week")
 		self.assertEqual([c["team"] for c in data["team_cards"]], ["Team 1"])
-		self.assertEqual({g["who"] for g in data["attention"]["goals_below_concern"]}, {"Team 1"})
+		self.assertEqual({g["who"] for g in data["attention"]["goals_below_concern"]}, {"Tess's team"})
 
 
 class TestGoalsPage(GoalsTestCase):
@@ -689,7 +689,7 @@ class TestGoalsPage(GoalsTestCase):
 		self.goal(scope="Person", user=self.chloe, metric="new", period="Month", target_value=8)
 		data = self.as_user(self.dina, goals.get_goals, TODAY)
 		groups = {g["team"]: g["goals"] for g in data["groups"]}
-		self.assertEqual([g["who"] for g in groups["Team 1"]], ["Team 1"])
+		self.assertEqual([g["who"] for g in groups["Team 1"]], ["Tess's team"])  # named after its lead
 		self.assertEqual([g["who"] for g in groups["Team 2"]], ["Chloe Nakato"])
 		monthly = self.as_user(self.dina, goals.get_goals, TODAY, "Month")
 		self.assertEqual(sum(len(g["goals"]) for g in monthly["groups"]), 1)

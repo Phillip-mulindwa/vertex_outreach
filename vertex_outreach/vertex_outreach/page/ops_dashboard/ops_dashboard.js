@@ -69,7 +69,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	function render_head(data) {
 		const updated = moment().format("HH:mm");
 		$when.text(`${ui.range_in_words(data.from_date, data.to_date)}, ${__("updated {0}", [updated])}`);
-		const options = [["", __("All teams")], ...data.teams.map((t) => [t, t]), [data.no_team_filter, __("No team")]];
+		const label = (t) => data.team_labels[t] || t;
+		const options = [["", __("All teams")], ...data.teams.map((t) => [t, label(t)]), [data.no_team_filter, __("No team")]];
 		$team.html(options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")).val(state.team);
 	}
 
@@ -146,7 +147,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				"r",
 				I.file,
 				a.no_report.length === 1 ? __("Team report missing") : __("{0} team reports missing", [a.no_report.length]),
-				`${names(a.no_report)}, ${esc(moment(a.report_day).format("ddd D MMM"))}`,
+				`${names(a.no_report)}, ${esc(ui.uk_date(a.report_day))}`,
 				`<a class="vx-go" href="/app/vertex-reports">${__("Open reports")}</a>`
 			);
 		}
@@ -335,7 +336,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		const head = columns.map((c) => `<th class="r">${esc(c.label)}</th>`).join("");
 		const rows = data.rows
 			.map((r) => {
-				const team = r.team ? esc(r.team) : `<span class="vx-warn">${__("No team")}</span>`;
+				const team = r.team ? esc(r.team_label || r.team) : `<span class="vx-warn">${__("No team")}</span>`;
 				const goal = r.goal_status ? ` · <a class="vx-link" href="/app/vertex-goals">${esc(__(r.goal_status))}</a>` : "";
 				return `<tr>
 					<td><div class="vx-tm"><div class="vx-av ${r.missing ? "bad" : ""}" aria-hidden="true">${esc(ui.initials(r.name))}</div>
@@ -401,7 +402,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 						return `<tr>
 							<td>${esc(rec.company || "")}</td>
 							<td>${esc(rec.staff || "")}</td>
-							<td class="tn">${rec.day ? frappe.datetime.str_to_user(rec.day) : ""} ${esc(rec.time || "")}</td>
+							<td class="tn">${esc(ui.uk_date(rec.day))} ${esc(rec.time || "")}</td>
 							<td>${esc([rec.meeting_type, rec.status].filter(Boolean).join(" · "))}</td>
 							<td>${esc(rec.notes || rec.outcome || "")}</td>
 							<td>${source}</td>
@@ -412,7 +413,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				const who = user
 					? (state.data.rows.find((x) => x.user === user) || {}).name || user
 					: team_name || __("Everyone");
-				const when = day ? ` · ${moment(day).format("ddd D MMM")}` : "";
+				const when = day ? ` · ${ui.uk_date(day)}` : "";
 				const d = ui.dialog(
 					new frappe.ui.Dialog({
 						title: `${data.label} · ${who}${when} (${data.records.length})`,
@@ -436,13 +437,12 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	// in-place panels (public/js/manage.js, standings.js)
 	$main.on("click", ".vo-review", () => vertex_outreach.review_panel(load));
 	$main.on("click", ".vo-warnings", () =>
-		vertex_outreach.report_rows_panel({ day: state.data.attention.report_day }, __("Rows worth a look, {0}", [moment(state.data.attention.report_day).format("D MMM")]))
+		vertex_outreach.report_rows_panel({ day: state.data.attention.report_day }, __("Rows worth a look, {0}", [ui.uk_date(state.data.attention.report_day)]))
 	);
 	$main.on("click", ".vo-assign", () => vertex_outreach.assign_panel(load));
 	$main.on("click", ".vo-team", (e) => {
 		const team = e.currentTarget.dataset.team;
-		const ranks = race.data && race.data.people ? race.data.people[team] : null;
-		vertex_outreach.team_panel(team, { period: state.period, date: state.date, ranks });
+		vertex_outreach.team_panel(team, { period: state.period, date: state.date });
 	});
 
 	$main.on("click", ".vo-cell", (e) => {

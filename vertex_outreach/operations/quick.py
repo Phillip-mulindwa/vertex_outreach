@@ -77,12 +77,9 @@ def team_of(users) -> dict[str, str]:
 
 
 def london_time(value) -> str:
-	from zoneinfo import ZoneInfo
+	from vertex_outreach.operations.dashboard import london_clock
 
-	from frappe.utils import get_datetime, get_system_timezone
-
-	value = get_datetime(value).replace(tzinfo=ZoneInfo(get_system_timezone()))
-	return value.astimezone(wins.LONDON).strftime("%H:%M")
+	return london_clock(value)
 
 
 # The home screen
@@ -104,8 +101,8 @@ def get_home() -> dict:
 		"first_name": full_name.split()[0],
 		"report_at": first_report_times(report_day, [user]).get(user),
 		"report_day": str(report_day),
-		"report_note": None if report_day == day else _("It's the weekend, so this is {0}'s report").format(
-			_(report_day.strftime("%A"))),
+		# on a weekend the line reads "Friday's report: ..." (None on a working day: "Today's report")
+		"report_weekday": None if report_day == day else _(report_day.strftime("%A")),
 		"team": my_team(user),
 		"goal": main_goal(user, day),
 		"recent": recently_added(user, day),
@@ -142,7 +139,9 @@ def main_goal(user: str, day) -> dict | None:
 	actuals = goals.Actuals(day)
 	team_goals = goals.resolve(day).team_goals(team)
 	if not team_goals:
-		return {"team": team, "main": None, "others": [], "place": None}
+		from vertex_outreach.operations.setup import display_team
+
+		return {"team": team, "label": display_team(team), "main": None, "others": [], "place": None}
 
 	def rank(g):
 		return (g.metric != "slas_signed", g.period != "Week", g.metric)
@@ -153,8 +152,11 @@ def main_goal(user: str, day) -> dict | None:
 
 	row = next((r for r in standings.build(day, "Week", user)["rows"] if r["team"] == team), None)
 	place = _("{0} place").format(row["position_label"]) if row and row["position"] else None
+	from vertex_outreach.operations.setup import display_team
+
 	return {
 		"team": team,
+		"label": display_team(team),
 		"main": _goal_line(progress[0]),
 		"others": [_goal_line(p) for p in progress[1:]],
 		"place": place,
@@ -403,7 +405,9 @@ def credit_state(win, me: str, team: str | None, teams: dict) -> dict | None:
 	theirs = teams.get(win.credited_to)
 	if win.credited_to == me or (team and theirs == team):
 		return {"state": "done", "text": _("Counted")}
-	return {"state": "other", "team": theirs or "", "text": _("Counted for {0}").format(theirs) if theirs
+	from vertex_outreach.operations.setup import display_team
+
+	return {"state": "other", "team": theirs or "", "text": _("Counted for {0}").format(display_team(theirs)) if theirs
 		else _("Counted for another team")}
 
 
@@ -479,11 +483,13 @@ def plain_result(result: dict, win_type: str, company: str | None = None) -> dic
 		mine = already["mine"] or (theirs and theirs == my_team())
 		if mine:
 			return {"ok": False, "state": "done", "message": _("{0} is already counted for {1}").format(label, company)}
+		from vertex_outreach.operations.setup import display_team
+
 		return {
 			"ok": False,
 			"state": "other",
 			"team": theirs or "",
-			"message": _("{0} is already counted for {1}").format(company, theirs or _("another team")),
+			"message": _("{0} is already counted for {1}").format(company, display_team(theirs) or _("another team")),
 		}
 	if result.get("needs_sla"):
 		return {"ok": False, "state": "needs_sla", "can_override": result.get("can_override"),

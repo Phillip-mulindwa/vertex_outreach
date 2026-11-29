@@ -238,7 +238,8 @@ def resolve(day: date | None = None, start: date | None = None, end: date | None
 		for t in teams:
 			own = eff.teams[t].get(key)
 			if own is None:
-				eff.teams[t][key] = frappe._dict(g, team=t, inherited_from=g.name, title=f"{g.title} ({t})")
+				eff.teams[t][key] = frappe._dict(g, team=t, inherited_from=g.name,
+					title=f"{display_title(g)} ({team_label(t)})")
 				entry["applies_to"].append(t)
 			elif own.scope == TEAM:
 				entry["overridden_by"][t] = own.name
@@ -284,6 +285,7 @@ def progress(goal, day: date | None = None, actuals: Actuals | None = None, cont
 	out = {
 		**{f: goal.get(f) for f in GOAL_FIELDS},
 		"metric_label": _(metrics.GOAL_METRIC_LABELS.get(goal.metric, goal.metric)),
+		"title": display_title(goal),
 		"who": who(goal),
 		"inherited_from": goal.get("inherited_from"),
 		"from_date": str(start),
@@ -306,18 +308,33 @@ def full_name(user: str | None) -> str:
 	return frappe.db.get_value("User", user, "full_name") or user
 
 
-def who(goal) -> str:
+def team_label(team: str | None) -> str:
+	from vertex_outreach.operations.setup import display_team
+
+	return display_team(team)
+
+
+def who(goal, stored: bool = False) -> str:
+	"""Who the goal is for, as shown: a team by its lead ("Tess's team"). `stored`: the team's
+	stored name, for the saved title (which must not change when a team gets a new lead)."""
 	if goal.scope == TEAM or (goal.scope == EVERY_TEAM and goal.get("team")):
-		return goal.team
+		return goal.team if stored else team_label(goal.team)
 	if goal.scope in UNIVERSAL:
 		return _(goal.scope)
 	return full_name(goal.user)
 
 
-def auto_title(goal) -> str:
+def auto_title(goal, stored: bool = True) -> str:
 	label = metrics.GOAL_METRIC_LABELS.get(goal.metric, goal.metric or "")
-	return _("{0} · {1} · {2} per {3}").format(who(goal) or "?", _(label), cint(goal.target_value),
+	return _("{0} · {1} · {2} per {3}").format(who(goal, stored=stored) or "?", _(label), cint(goal.target_value),
 		_((goal.period or "").lower()))
+
+
+def display_title(goal) -> str:
+	"""The title as shown: an automatic title names the team by its lead; a typed one is kept."""
+	if goal.get("inherited_from") or not goal.title or goal.title == auto_title(goal):
+		return goal.title if goal.get("inherited_from") else auto_title(goal, stored=False)
+	return goal.title
 
 
 # Who may set goals
@@ -441,7 +458,7 @@ def notify(doc, changed: bool):
 
 def audience(doc) -> str:
 	if doc.scope == TEAM:
-		return doc.team
+		return team_label(doc.team)
 	if doc.scope == EVERY_TEAM:
 		return _("for each team")
 	if doc.scope == COMPANY:
@@ -563,6 +580,7 @@ def _goals_page(day: date, period: str | None) -> dict:
 		"groups": ordered,
 		"metrics": [{"value": k, "label": _(v)} for k, v in metrics.GOAL_METRIC_LABELS.items()],
 		"active_teams": len(active_teams()),
+		"team_labels": {t: x["label"] for t, x in leads.items()},
 		"can_set_universal": frappe.session.user == "Administrator"
 		or not set(UNIVERSAL_ROLES).isdisjoint(frappe.get_roles()),
 	}

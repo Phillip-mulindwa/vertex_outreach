@@ -13,6 +13,10 @@ class Team(Document):
 
 	def on_update(self):
 		clear_cache()
+		from vertex_outreach.vertex_outreach.doctype.staff_profile.staff_profile import grant_lead_roles
+
+		# the lead records the team's work on My Work: Team Lead and Daily Reporter
+		grant_lead_roles(self.team_lead)
 
 
 def members(team: str, include_left: bool = False) -> list[str]:

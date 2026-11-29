@@ -216,9 +216,13 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 	]
 	ranked = rank(overall, rules)
 	my_team = frappe.db.get_value("Staff Profile", viewer, "team")
+	from vertex_outreach.operations.setup import team_labels
+
+	labels = team_labels()
 	rows = [
 		{
 			"team": e.key,
+			"label": labels.get(e.key, e.key),
 			"position": e.position,
 			"position_label": ordinal(e.position),
 			"score": None if e.score is None else round(100 * e.score),
@@ -251,11 +255,11 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 	if my_team in team_members:
 		people = rank_people(day, period, my_team, team_members[my_team], cells[my_team], by_user, share, rules, eff)
 		mine = next((p for p in people if p.key == viewer), None)
-		if mine and mine.position:
+		if mine and mine.position and mine.score:
 			out["me"] = {
 				"position": mine.position,
 				"position_label": ordinal(mine.position),
-				"of": sum(1 for p in people if p.position),
+				"of": len(people),  # the team, placed or not
 				"team": my_team,
 				"basis": mine.extra["basis"],
 			}
@@ -312,7 +316,12 @@ def rank_people(day, period, team, users, team_cells, by_user, share, rules, eff
 			s = min(raw * size / team_total, rules.cap) if team_total else 0
 			basis = "share of team total"
 		entries.append(Entry(u, 0 if s is None else s, raw=raw, extra={"basis": basis}))
-	return rank(entries, rules)
+	ranked = rank(entries, rules)
+	for e in ranked:
+		# nothing done (a zero score, or a team with no activity at all): no position, shown as "—"
+		if not e.score:
+			e.position, e.zone = None, None
+	return ranked
 
 
 @frappe.whitelist()
@@ -328,9 +337,22 @@ def get_standings(period: str | None = None, date: str | None = None) -> dict:
 
 	def compute():
 		with metrics.shared_reads():
-			return build(day, period, viewer)
+			return for_viewer(build(day, period, viewer), viewer)
 
 	return metrics.cached(key, compute)
+
+
+def for_viewer(data: dict, viewer: str) -> dict:
+	"""Someone who doesn't see everyone gets every team's place but only their own team's figures
+	(and never anyone's people)."""
+	if sees_everyone(viewer):
+		return data
+	data.pop("people", None)
+	data["rows"] = [
+		r if r["mine"] else {k: r[k] for k in ("team", "label", "position", "position_label", "zone", "mine")}
+		for r in data["rows"]
+	]
+	return data
 
 
 # A team's side panel (selecting a team in the standings)
@@ -367,6 +389,10 @@ def _team_panel(team: str, period: str, day, team_leads) -> dict:
 	names = dict(frappe.get_all("Staff Profile", filters={"user": ["in", users or [""]]}, fields=["user", "full_name"],
 		as_list=True))
 	lead = team_leads().get(team, {})
+	# positions in the team, for managers only; "—" for someone with nothing done yet
+	ranks = {}
+	if sees_everyone():
+		ranks = {p["user"]: p["position_label"] for p in build(day, period, frappe.session.user)["people"].get(team, [])}
 	return {
 		"team": team,
 		"label": lead.get("label", team),
@@ -380,8 +406,8 @@ def _team_panel(team: str, period: str, day, team_leads) -> dict:
 		"goals": sorted(team_goals, key=lambda g: (g["period"] != period, g["metric"])),
 		"people": sorted(
 			(
-				{"user": u, "name": names.get(u) or u, **{m: by_user.get(u, metrics.empty())[m]
-					for m in ("meetings_held", "slas_signed", "portal_given")}}
+				{"user": u, "name": names.get(u) or u, "position_label": ranks.get(u) if ranks else None,
+					**{m: by_user.get(u, metrics.empty())[m] for m in ("meetings_held", "slas_signed", "portal_given")}}
 				for u in users
 			),
 			key=lambda p: (-p["meetings_held"], p["name"].lower()),

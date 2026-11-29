@@ -41,6 +41,8 @@ MANAGER_ROLES = ("Operations Director", "Outreach Manager")
 VERTEX_ROLES = (*MANAGER_ROLES, "Team Lead", "Daily Reporter")
 # this app's workspace the Vertex pages replace (its lists are the raw Frappe ones)
 REPLACED_WORKSPACES = ("Operations",)
+# the managers' Vertex pages: team leads and daily reporters use My Work instead and are sent there
+MANAGER_PAGES = ("ops-dashboard", "vertex-goals", "vertex-reports", "vertex-wins", "vertex-teams")
 # A checker who also sends daily reports may open, besides Check Leads: My Work, their own Report
 # Imports and Meeting Logs, and their own goals (read only). Every other operations list, form,
 # page and workspace stays closed to them.
@@ -188,6 +190,10 @@ def trim_checker_boot(bootinfo):
 		bootinfo["outreach_home"] = MY_WORK_PAGE  # read by checker_routes.js
 		# staff upload on My Work and never open the Report Import form (checker_routes.js)
 		bootinfo["uploads_on_my_work"] = True
+		# nor the managers' pages: their team's place and goal are on My Work
+		bootinfo["my_work_only"] = list(MANAGER_PAGES)
+		if bootinfo.get("page_info"):
+			bootinfo["page_info"] = {k: v for k, v in bootinfo["page_info"].items() if k not in MANAGER_PAGES}
 	elif lands_on_dashboard():
 		bootinfo["outreach_home"] = DASHBOARD_PAGE
 	elif is_meeting_logger_only():

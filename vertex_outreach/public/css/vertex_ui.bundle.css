@@ -415,9 +415,16 @@
 .vertex-ui .vx-date {
 	width: 140px;
 }
-.vertex-ui .vx-date .form-group,
-.vertex-ui .vx-date .frappe-control {
-	margin: 0;
+.vertex-ui .vx-date input {
+	width: 100%;
+}
+/* dd/mm/yyyy text boxes (ui.uk_date_input), whatever the browser's locale */
+.vertex-ui .vx-uk-date {
+	font-variant-numeric: tabular-nums;
+}
+.vertex-ui .vx-uk-date[aria-invalid="true"] {
+	border-color: var(--vx-red, #c0392b);
+	outline-color: var(--vx-red, #c0392b);
 }
 
 /* Hero: the team race */

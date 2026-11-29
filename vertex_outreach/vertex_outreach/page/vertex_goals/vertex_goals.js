@@ -42,7 +42,8 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 
 	// An Every team goal: who it applies to, naming the teams that have their own goal instead
 	function every_team_row(g) {
-		const own = Object.keys(g.overridden_by || {});
+		// teams by their lead ("Tess's team"), as everywhere
+		const own = Object.keys(g.overridden_by || {}).map((t) => (state.data.team_labels || {})[t] || t);
 		const total = g.applies_to.length + own.length;
 		let applies = total === 1 ? __("Applies to 1 team") : __("Applies to {0} teams", [total]);
 		if (own.length) {

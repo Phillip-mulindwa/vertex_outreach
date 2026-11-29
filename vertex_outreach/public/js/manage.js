@@ -11,7 +11,7 @@ frappe.provide("vertex_outreach");
 	const call = (method, args = {}) => frappe.call({ method, args }).then((r) => r && r.message);
 	const ui = () => vertex_outreach.ui;
 	const esc = (v) => vertex_outreach.ui.esc(v);
-	const day_text = (d) => (d ? moment(d).format("ddd D MMM") : "");
+	const day_text = (d) => vertex_outreach.uk_date.format(d);
 
 	// The duplicate review: each claim beside the win it would replace, Approve or Reject in place.
 	vertex_outreach.review_panel = function (after) {

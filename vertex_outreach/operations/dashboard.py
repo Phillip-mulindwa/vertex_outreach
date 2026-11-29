@@ -49,6 +49,14 @@ def _clean_period(period: str | None) -> str:
 	return period if period in PERIODS else "Day"
 
 
+def check_team(team: str | None):
+	"""A team lead may ask only for their own team: anything else is refused (403), never answered
+	with another team's figures or people."""
+	allowed = allowed_teams()
+	if team and allowed is not None and team not in allowed:
+		raise frappe.PermissionError(_("You can only see your own team's numbers."))
+
+
 @frappe.whitelist()
 def get_dashboard(date: str | None = None, team: str | None = None, period: str | None = "Day") -> dict:
 	"""Rows per staff member with every metric, a totals row, and the Needs attention panel."""
@@ -56,6 +64,7 @@ def get_dashboard(date: str | None = None, team: str | None = None, period: str 
 	day = getdate(date or today())
 	period = _clean_period(period)
 	team = team or None
+	check_team(team)
 	scope = allowed_users()
 	key = metrics.cache_key("dashboard", day, team, period, scope)
 	return metrics.cached(key, lambda: _build(day, team, period, scope))
@@ -115,6 +124,8 @@ def _build_payload(day, team, period, scope) -> dict:
 		r["report_at"] = report_times.get(r["user"])
 	panels = goal_panels(day, period, team, scope, rows)
 	leads = team_leads()
+	for r in rows:
+		r["team_label"] = leads.get(r["team"], {}).get("label", r["team"]) if r["team"] else ""
 	for card in panels["team_cards"]:
 		mine = reports["teams"].get(card["team"], {"in": 0, "expected": 0})
 		card["reports_in"] = mine["in"]
@@ -133,6 +144,8 @@ def _build_payload(day, team, period, scope) -> dict:
 		"to_date": str(to_date),
 		"team": team,
 		"teams": team_options(),
+		# each team as shown: "<lead first name>'s team", or its stored name without a lead
+		"team_labels": {t: x["label"] for t, x in leads.items()},
 		"no_team_filter": NO_TEAM_FILTER,
 		"columns": [{"metric": m, "label": _(metrics.METRIC_LABELS[m])} for m in metrics.METRICS],
 		"rows": rows,
@@ -206,7 +219,17 @@ def first_report_times(day, users: list[str] | None) -> dict[str, str]:
 		values,
 		as_dict=True,
 	)
-	return {r.staff: r.at.strftime("%H:%M") for r in rows if r.at}
+	return {r.staff: london_clock(r.at) for r in rows if r.at}
+
+
+def london_clock(value) -> str:
+	"""'HH:MM' in UK time for a stored (system time zone) datetime."""
+	from zoneinfo import ZoneInfo
+
+	from frappe.utils import get_datetime, get_system_timezone
+
+	value = get_datetime(value).replace(tzinfo=ZoneInfo(get_system_timezone()))
+	return value.astimezone(ZoneInfo("Europe/London")).strftime("%H:%M")
 
 
 def meetings_by_day(day, users: list[str] | None) -> list[dict]:
@@ -335,6 +358,7 @@ def get_records(metric: str, date: str | None = None, period: str | None = "Day"
 	only_for(DASHBOARD_ROLES)
 	if metric not in metrics.METRICS:
 		frappe.throw(_("Unknown metric {0}").format(metric))
+	check_team(team)
 	from_date, to_date = metrics.period_range(getdate(date or today()), _clean_period(period))
 	scope = allowed_users()
 	if user:
@@ -385,7 +409,7 @@ def export_xlsx(date: str | None = None, team: str | None = None, period: str | 
 	labels = [c["label"] for c in data["columns"]]
 	sheet = [[_("Name"), _("Team"), *labels]]
 	for r in data["rows"]:
-		sheet.append([r["name"], r["team"] or _("No team"), *[r[c["metric"]] for c in data["columns"]]])
+		sheet.append([r["name"], r["team_label"] or _("No team"), *[r[c["metric"]] for c in data["columns"]]])
 	sheet.append([_("Total"), "", *[data["totals"][c["metric"]] for c in data["columns"]]])
 	title = f"Operations {data['from_date']}"
 	if data["to_date"] != data["from_date"]:

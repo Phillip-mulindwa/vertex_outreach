@@ -474,7 +474,8 @@ class TestFixtureImport(OperationsTestCase):
 		self.assertIn(self.amina, users)
 		self.assertNotIn(self.chloe, users)
 		self.assertEqual(data["teams"], ["Team 1"])
-		self.assertEqual(dashboard.get_dashboard(date="2026-11-25", period="Week", team="Team 2")["rows"], [])
+		with self.assertRaises(frappe.PermissionError):  # another team: refused, never empty figures
+			dashboard.get_dashboard(date="2026-11-25", period="Week", team="Team 2")
 		with self.assertRaises(frappe.PermissionError):
 			dashboard.get_records("meetings_held", date="2026-11-25", period="Week", user=self.chloe)
 		everyone = dashboard.get_records("portal_given", date="2026-11-25", period="Week")["records"]

@@ -22,15 +22,26 @@ frappe.pages["vertex-wins"].on_page_load = function (wrapper) {
 		<label class="vx-s-field"><span>${__("Team")}</span><select class="vx-f-team"><option value="">${__("All teams")}</option></select></label>
 		<label class="vx-s-field"><span>${__("Status")}</span><select class="vx-f-status"><option value="">${__("Any")}</option>
 			<option value="counted">${__("Counted")}</option><option value="review">${__("Waiting for review")}</option><option value="not_counted">${__("Not counted")}</option></select></label>
-		<label class="vx-s-field"><span>${__("From")}</span><input type="date" class="vx-f-from"></label>
-		<label class="vx-s-field"><span>${__("To")}</span><input type="date" class="vx-f-to"></label>
+		<label class="vx-s-field vx-f-from-slot"><span>${__("From")}</span></label>
+		<label class="vx-s-field vx-f-to-slot"><span>${__("To")}</span></label>
 	</div></section>`).appendTo($main);
 	const $panel = $(`<section class="vx-row"><div class="vx-panel">${ui.skeleton(8)}</div></section>`).appendTo($main).find(".vx-panel");
+	// dd/mm/yyyy, whatever the browser's locale
+	for (const [slot, key, label] of [["vx-f-from-slot", "from_date", __("From")], ["vx-f-to-slot", "to_date", __("To")]]) {
+		ui.uk_date_input({
+			label,
+			on_change: (iso) => {
+				state[key] = iso;
+				reload();
+			},
+		}).$el.appendTo($filters.find(`.${slot}`));
+	}
 
 	let timer = null;
 	$filters.on("input change", "input, select", function () {
-		const map = { "vx-f-search": "search", "vx-f-type": "win_type", "vx-f-team": "team", "vx-f-status": "status", "vx-f-from": "from_date", "vx-f-to": "to_date" };
+		const map = { "vx-f-search": "search", "vx-f-type": "win_type", "vx-f-team": "team", "vx-f-status": "status" };
 		const key = Object.keys(map).find((c) => this.classList.contains(c));
+		if (!key) return; // the date boxes report through on_change
 		state[map[key]] = this.value.trim();
 		clearTimeout(timer);
 		timer = setTimeout(reload, key === "vx-f-search" ? 300 : 0);
@@ -47,7 +58,7 @@ frappe.pages["vertex-wins"].on_page_load = function (wrapper) {
 				(w) => `<tr>
 					<td><div class="n">${esc(w.company)}</div><div class="s vx-muted">${esc(w.how)}</div></td>
 					<td>${esc(w.what)}</td>
-					<td class="tn">${esc(w.date ? moment(w.date).format("D MMM YYYY") : "")}</td>
+					<td class="tn">${esc(ui.uk_date(w.date))}</td>
 					<td><div>${esc(w.by)}</div><div class="s vx-muted">${esc(w.team)}</div></td>
 					<td>${w.review ? `<button type="button" class="vx-link vx-decide">${esc(w.status)}</button>` : `<span class="vx-pill ${w.status === __("Counted") ? "in" : "off"}">${esc(w.status)}</span>`}</td>
 				</tr>`

@@ -21,7 +21,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const toast = (message, ok = true) => frappe.show_alert({ message: esc(message), indicator: ok ? "green" : "orange" }, 5);
 
 	$(wrapper).addClass("vertex-ui vx-frame vx-simple");
-	const dashboard = (frappe.boot.page_info || {})["ops-dashboard"] && !frappe.boot.checker_routes;
+	// team leads and daily reporters don't use the dashboard (uploads_on_my_work); managers do
+	const dashboard = (frappe.boot.page_info || {})["ops-dashboard"] && !frappe.boot.checker_routes && !frappe.boot.uploads_on_my_work;
 	const $root = $(`<div class="vx-s">
 		<header class="vx-s-bar">
 			<img class="vx-s-logo" src="/assets/vertex_outreach/images/vertex-logo-horizontal.png" alt="${__("Vertex International Recruitment")}">
@@ -43,8 +44,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			<section class="vx-s-hello">
 				<h1>${ui.greeting_html()}</h1>
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
-					${sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet")}
-					${d.report_note ? `<small class="vx-s-note">${esc(d.report_note)}</small>` : ""}</p>
+					${report_line(d, sent)}</p>
 			</section>
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
 				${d.can.upload ? `<button type="button" class="vx-s-big" data-act="upload">${ui.ICONS.upload}<span>${__("Upload today's report")}</span></button>` : ""}
@@ -52,12 +52,23 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
 			</section>
 			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
-			${goal ? goal_html(d.goal) : ""}
+			${goal ? goal_html(d.goal) : d.goal ? `<section class="vx-s-goal"><p class="vx-s-empty vx-muted">${__("No goals set yet")}</p></section>` : ""}
 			<section class="vx-s-recent">
 				<h2>${__("Recently added")}</h2>
 				${recent_html(d.recent)}
 			</section>
 			<input type="file" class="vx-s-file" accept=".xlsx,.csv" hidden>`);
+	}
+
+	// "Today's report: ..." on a working day; on a weekend the last working day's ("Friday's
+	// report: ..."), since weekends never count as missing
+	function report_line(d, sent) {
+		if (d.report_weekday) {
+			return sent
+				? __("{0}'s report: Sent at {1}", [esc(d.report_weekday), esc(d.report_at)])
+				: __("{0}'s report: Not sent", [esc(d.report_weekday)]);
+		}
+		return sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet");
 	}
 
 	function bar(line) {
@@ -76,7 +87,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${g.place ? `<span class="vx-s-place">${esc(g.place)}</span>` : ""}
 				${bar(m)}
 			</button>
-			${others ? `<ul class="vx-s-goal-more" hidden><li class="vx-s-small">${__("{0}'s other goals", [esc(g.team)])}</li>${others}</ul>` : ""}
+			${others ? `<ul class="vx-s-goal-more" hidden><li class="vx-s-small">${__("Other goals for {0}", [esc(g.label || g.team)])}</li>${others}</ul>` : ""}
 		</section>`;
 	}
 
@@ -230,7 +241,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		$main.find(`[data-tab=${next}]`).trigger("focus");
 	});
 
-	const short_date = (value, today) => (value === today ? __("Today") : moment(value).format("D MMM"));
+	const short_date = (value, today) => (value === today ? __("Today") : ui.uk_date(value));
 
 	// (a) the companies we've met
 	function companies_tab($panel) {
@@ -281,7 +292,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			const others = [c.sla, c.portal].filter((x) => x && x.state === "other");
 			return `<li class="vx-s-co">
 				<div class="vx-s-what"><b>${esc(c.company)}</b>
-					<small>${c.last_meeting ? __("Last met {0}", [moment(c.last_meeting).format("D MMM")]) : ""} · ${esc(c.stage)}</small>
+					<small>${c.last_meeting ? __("Last met {0}", [ui.uk_date(c.last_meeting)]) : ""} · ${esc(c.stage)}</small>
 					${others
 						.map(
 							(o) => `<small class="vx-s-other">${esc(o.text)} ·
@@ -327,17 +338,25 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			if (open) return;
 			$(this).attr("aria-expanded", "true");
 			const d = list.data;
-			$(`<div class="vx-s-pop" role="dialog" aria-label="${__("Date")}">
-				<label class="vx-s-field"><span>${__("Date it happened")}</span>
-				<input type="date" value="${list.dates[c.lead] || d.today}" min="${d.earliest}" max="${d.today}"></label></div>`)
-				.appendTo($wrap)
-				.find("input")
-				.trigger("focus")
-				.on("change", function () {
-					if (this.value) list.dates[c.lead] = this.value;
+			const $pop = $(`<div class="vx-s-pop" role="dialog" aria-label="${__("Date")}">
+				<label class="vx-s-field"><span>${__("Date it happened")}</span></label></div>`).appendTo($wrap);
+			const input = ui.uk_date_input({
+				value: list.dates[c.lead] || d.today,
+				min: d.earliest,
+				max: d.today,
+				label: __("Date it happened"),
+				on_change: (iso) => {
+					list.dates[c.lead] = iso;
 					draw();
-				})
-				.on("keydown", (e) => e.key === "Escape" && draw());
+				},
+			});
+			input.$el
+				.appendTo($pop.find("label"))
+				.trigger("focus")
+				.on("keydown", (e) => {
+					if (e.key === "Escape") draw();
+					if (e.key === "Enter") input.$el.trigger("change");
+				});
 		});
 		$panel.on("click", "[data-mark]", function () {
 			const c = list.rows[Number(this.dataset.mark)];
@@ -396,8 +415,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<textarea class="vx-s-paste" rows="7"></textarea></label>
 			<div class="vx-s-filters">
 				<div class="vx-s-field"><span>${__("What happened")}</span><div class="vx-s-seg-slot"></div></div>
-				<label class="vx-s-field"><span>${__("Date")}</span><input type="date" class="vx-s-bulk-date" value="${today}"
-					min="${frappe.datetime.add_days(today, -7)}" max="${today}"></label>
+				<label class="vx-s-field vx-s-bulk-date-slot"><span>${__("Date")}</span></label>
 			</div>
 			<button type="button" class="vx-s-btn pri vx-s-check">${__("Check list")}</button>
 			<div class="vx-s-preview"></div>`);
@@ -477,9 +495,13 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			bulk.rows = [];
 			check(null);
 		});
-		$panel.on("change", ".vx-s-bulk-date", function () {
-			bulk.date = this.value || today;
-		});
+		ui.uk_date_input({
+			value: today,
+			min: frappe.datetime.add_days(today, -7),
+			max: today,
+			label: __("Date"),
+			on_change: (iso) => (bulk.date = iso),
+		}).$el.appendTo($panel.find(".vx-s-bulk-date-slot"));
 		$panel.on("input", "[data-add] input", function () {
 			const r = bulk.rows[Number($(this).closest("[data-add]").data("add"))];
 			r.add = r.add || {};
@@ -528,8 +550,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<label class="vx-s-field"><span>${__("Email")}</span><input type="email" class="vx-s-in" data-k="email"></label>
 				<label class="vx-s-field"><span>${__("WhatsApp (with the country code)")}</span><input type="tel" class="vx-s-in" data-k="whatsapp" placeholder="+256…"></label>
 				<div class="vx-s-field"><span>${__("What happened")}</span><div class="vx-s-seg-slot"></div></div>
-				<label class="vx-s-field"><span>${__("Date")}</span><input type="date" class="vx-s-in" data-k="win_date" value="${today}"
-					min="${frappe.datetime.add_days(today, -7)}" max="${today}"></label>
+				<label class="vx-s-field vx-s-date-slot"><span>${__("Date")}</span></label>
 			</div>
 			<div class="vx-s-similar"></div>
 			<button type="button" class="vx-s-btn pri vx-s-add">${__("Save")}</button>`);
@@ -544,8 +565,10 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				__("What happened")
 			)
 		);
+		const date = ui.uk_date_input({ value: today, min: frappe.datetime.add_days(today, -7), max: today, label: __("Date") });
+		date.$el.appendTo($panel.find(".vx-s-date-slot"));
 		const values = () => {
-			const v = {};
+			const v = { win_date: date.get() || today };
 			$panel.find(".vx-s-in").each(function () {
 				v[this.dataset.k] = this.value.trim();
 			});

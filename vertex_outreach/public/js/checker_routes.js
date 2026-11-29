@@ -38,8 +38,9 @@ frappe.router.route = function () {
 				.then((ok) => (ok ? route.apply(this, args) : to_home()));
 		}
 	}
-	// staff upload on My Work: the Report Import list and form send them there
-	if (boot.uploads_on_my_work && first === "report-import") {
+	// staff (team leads, daily reporters) use My Work: the Report Import list and form and the
+	// managers' pages (dashboard, goals, reports, partner wins, teams) send them there
+	if (boot.uploads_on_my_work && (first === "report-import" || (boot.my_work_only || []).includes(first))) {
 		frappe.route_flags.replace_route = true;
 		return frappe.set_route(boot.outreach_home);
 	}

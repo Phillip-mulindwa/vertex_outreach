@@ -25,16 +25,17 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 
 	function lane(r, data) {
 		const ranked = !!r.position;
+		const name = r.label || r.team; // "<lead first name>'s team"
 		const zone = r.zone || "green";
 		const progress = ranked ? Math.max(0, Math.min(100, r.progress)) : 0;
 		const pin_left = progress >= 100 ? "calc(100% - 17px)" : progress <= 0 ? "17px" : `max(17px, ${progress}%)`;
 		const figures = data.metrics
-			.filter((m) => r.metrics[m.metric].target != null)
+			.filter((m) => r.metrics && r.metrics[m.metric].target != null)
 			.map((m) => `${SHORT[m.metric]} ${r.metrics[m.metric].actual} ${__("of")} ${Math.round(r.metrics[m.metric].target)}`)
 			.join(" · ");
 		const label = ranked
-			? __("{0}: {1}, {2}% of the goal, {3}", [r.team, r.position_label, r.progress, figures])
-			: __("{0}: no goals this period", [r.team]);
+			? __("{0}: {1}, {2}% of the goal, {3}", [name, r.position_label, r.progress, figures])
+			: __("{0}: no goals this period", [name]);
 		const track = ranked
 			? `<div class="pace" style="left:${data.pace}%"></div>
 				<div class="fill ${zone === "green" ? "" : zone}" style="width:${progress}%"></div>
@@ -43,7 +44,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 			: "";
 		return `<div class="vx-lane expand ${r.mine ? "mine" : ""}" role="listitem" data-team="${esc(r.team)}"
 				tabindex="0" aria-haspopup="dialog" aria-label="${esc(label)}">
-				<div class="nm">${esc(r.team)}${r.mine ? ` <span class="sr-only">(${__("your team")})</span>` : ""}<small>${esc(figures || __("No goals this period"))}</small></div>
+				<div class="nm">${esc(name)}${r.mine ? ` <span class="sr-only">(${__("your team")})</span>` : ""}<small>${esc(figures || __("No goals this period"))}</small></div>
 				<div class="vx-track" aria-hidden="true">${track}</div>
 				<div class="sc tn">${ranked ? `${r.progress}<small>%</small>` : "—"}</div>
 			</div>`;
@@ -77,8 +78,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		if (e.type === "keydown" && !["Enter", " "].includes(e.key)) return;
 		e.preventDefault();
 		const team = e.currentTarget.dataset.team;
-		const ranks = state.data && state.data.people ? state.data.people[team] : null;
-		vertex_outreach.team_panel(team, { period: state.period, date: state.date, ranks });
+		vertex_outreach.team_panel(team, { period: state.period, date: state.date });
 	});
 
 	function load() {
@@ -103,8 +103,8 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 };
 
 // One team's side panel: its figures for the period, its goals, its people and its latest
-// entries (vertex_outreach.operations.standings.team_panel). `ranks` are the people's positions
-// from the standings, for managers.
+// entries (vertex_outreach.operations.standings.team_panel). Managers also see each person's place
+// in the team, "—" for someone with nothing done yet.
 vertex_outreach.team_panel = function (team, opts = {}) {
 	const ui = vertex_outreach.ui;
 	const esc = ui.esc;
@@ -123,10 +123,9 @@ vertex_outreach.team_panel = function (team, opts = {}) {
 				? __("{0} of {1}", [d.reports.in, d.reports.expected])
 				: "—";
 			const missing = d.reports && d.reports.missing_dates.length
-				? `<p class="vx-small vx-warn">${esc(__("Missing: {0}", [d.reports.missing_dates.map((x) => moment(x).format("ddd D MMM")).join(", ")]))}</p>`
+				? `<p class="vx-small vx-warn">${esc(__("Missing: {0}", [d.reports.missing_dates.map((x) => ui.uk_date(x)).join(", ")]))}</p>`
 				: "";
 			const figure = (label, value) => `<div class="vx-cell"><div class="k">${esc(label)}</div><div class="v tn">${esc(value)}</div></div>`;
-			const ranks = Object.fromEntries((opts.ranks || []).map((p) => [p.user, p]));
 			const goals = d.goals.length
 				? `<ul class="vx-side-list">${d.goals
 						.map(
@@ -135,17 +134,18 @@ vertex_outreach.team_panel = function (team, opts = {}) {
 						)
 						.join("")}</ul>`
 				: `<p class="vx-muted">${__("No goals for this team yet.")}</p>`;
+			const places = d.people.some((p) => p.position_label != null);
 			const people = d.people.length
-				? `<table class="vx-table"><thead><tr><th>${__("Name")}</th><th class="r">${__("Held")}</th><th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th></tr></thead><tbody>${d.people
+				? `<table class="vx-table"><thead><tr>${places ? `<th>${__("Place")}</th>` : ""}<th>${__("Name")}</th><th class="r">${__("Held")}</th><th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th></tr></thead><tbody>${d.people
 						.map(
-							(p) => `<tr><td>${ranks[p.user] && ranks[p.user].position ? `<b>${esc(ranks[p.user].position_label)}</b> ` : ""}${esc(p.name)}</td>
+							(p) => `<tr>${places ? `<td class="tn">${esc(p.position_label || "—")}</td>` : ""}<td>${esc(p.name)}</td>
 								<td class="r tn">${p.meetings_held}</td><td class="r tn">${p.slas_signed}</td><td class="r tn">${p.portal_given}</td></tr>`
 						)
 						.join("")}</tbody></table>`
 				: `<p class="vx-muted">${__("No members yet.")}</p>`;
 			const recent = d.recent.length
 				? `<ul class="vx-side-list">${d.recent
-						.map((e) => `<li><div>${esc(e.text)}<small>${esc(e.who)} · ${esc(moment(e.date).format("D MMM"))}</small></div></li>`)
+						.map((e) => `<li><div>${esc(e.text)}<small>${esc(e.who)} · ${esc(ui.uk_date(e.date))}</small></div></li>`)
 						.join("")}</ul>`
 				: `<p class="vx-muted">${__("Nothing entered yet.")}</p>`;
 			panel.$body.html(`

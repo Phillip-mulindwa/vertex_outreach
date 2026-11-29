@@ -15,6 +15,7 @@ from frappe.utils import cint, getdate
 
 from vertex_outreach.meetings import only_for
 from vertex_outreach.operations import goals, metrics, wins
+from vertex_outreach.operations.dashboard import london_clock
 from vertex_outreach.operations.distribute import PENDING_REVIEW
 from vertex_outreach.operations.scope import REVIEW_ROLES, SEE_ALL_ROLES
 from vertex_outreach.operations.setup import full_names_of, team_leads
@@ -82,6 +83,7 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 				"by": names.get(r.uploaded_by) or r.uploaded_by,
 				"team": _team_label(teams.get(r.uploaded_by), leads),
 				"at": str(r.creation),
+				"at_time": london_clock(r.creation),  # UK time
 				"status": _(REPORT_STATUS.get(r.status, r.status or "")),
 				"ok": r.status == "Done",
 				"rows": cint(r.rows_total),

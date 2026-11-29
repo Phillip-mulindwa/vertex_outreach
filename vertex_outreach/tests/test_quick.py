@@ -151,7 +151,7 @@ class TestUpload(QuickTestCase):
 			self.assertEqual(bool(bootinfo.get("uploads_on_my_work")), staff, user)
 		frappe.set_user("Administrator")
 		guard = (APP / "public" / "js" / "checker_routes.js").read_text()
-		self.assertIn('boot.uploads_on_my_work && first === "report-import"', guard)
+		self.assertIn('boot.uploads_on_my_work && (first === "report-import"', guard)
 		rail = (APP / "public" / "js" / "vertex_ui.js").read_text()
 		self.assertNotIn("report-import", rail)  # the rail's Reports is the Vertex page
 		js = PAGE_JS.read_text()
