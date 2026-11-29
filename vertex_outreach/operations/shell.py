@@ -34,17 +34,9 @@ def role_label(user: str) -> str:
 
 def challenge(day, user: str) -> dict | None:
 	"""The running goal with an end date that ends soonest, among the goals `user` may read."""
-	rows = frappe.get_list(
-		goals.GOAL,
-		filters=[["active", "=", 1], ["end_date", "is", "set"], ["start_date", "<=", day], ["end_date", ">=", day]],
-		fields=["name", "title", "start_date", "end_date"],
-		order_by="end_date asc, start_date desc",
-		limit=1,
-		user=user,
-	)
-	if not rows:
+	g = goals.running_challenge(day, user)
+	if not g:
 		return None
-	g = rows[0]
 	start, end = getdate(g.start_date), getdate(g.end_date)
 	days = (end - start).days + 1
 	return {

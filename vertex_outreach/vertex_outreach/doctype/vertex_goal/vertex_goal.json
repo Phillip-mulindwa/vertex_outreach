@@ -34,10 +34,11 @@
    "default": "Team",
    "fieldname": "scope",
    "fieldtype": "Select",
-   "label": "For",
-   "options": "Team\nPerson",
+   "label": "Who is it for?",
+   "options": "Team\nPerson\nEvery team\nWhole company",
    "reqd": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "description": "Team: one team. Person: one person. Every team: the same goal for each active team separately (a team's own goal for the same metric and period replaces it for that team). Whole company: one target for all teams combined."
   },
   {
    "depends_on": "eval:doc.scope=='Team'",
@@ -138,7 +139,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 14:00:00.000000",
+ "modified": "2026-11-28 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Vertex Goal",

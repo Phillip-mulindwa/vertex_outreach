@@ -21,19 +21,11 @@ def get_my_work() -> dict:
 	user = frappe.session.user
 	day = goals.london_today()
 	actuals = goals.Actuals(day)
-	mine = [
-		goals.progress(g, day, actuals)
-		for g in goals.current_goals(day, {"scope": goals.PERSON, "user": user})
-	]
+	eff = goals.resolve(day)
+	mine = [goals.progress(g, day, actuals) for g in eff.person_goals(user)]
 	team = frappe.db.get_value("Staff Profile", user, "team")
-	team_goals = (
-		[
-			goals.progress(g, day, actuals, contributor=user)
-			for g in goals.current_goals(day, {"scope": goals.TEAM, "team": team})
-		]
-		if team
-		else []
-	)
+	# the team's effective goals: its own, or inherited from an Every team goal
+	team_goals = [goals.progress(g, day, actuals, contributor=user) for g in eff.team_goals(team)] if team else []
 	roles = set(frappe.get_roles(user))
 	return {
 		"date": str(day),

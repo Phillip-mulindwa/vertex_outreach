@@ -155,28 +155,20 @@ def pick_goal(candidates: list, period: str):
 	return (same or candidates)[0]
 
 
-def goals_by(scope_field: str, day: date, period: str, filters: dict) -> dict[tuple[str, str], dict]:
-	"""{(team or user, metric): goal} for the standing metrics, active in `period` around `day`."""
-	start, end = metrics.period_range(day, period)
-	rows = frappe.get_all(
-		goals.GOAL,
-		filters={"active": 1, "metric": ["in", STANDING_METRICS], **filters},
-		fields=list(goals.GOAL_FIELDS),
-		order_by="start_date desc, creation desc",
-	)
-	grouped: dict[tuple[str, str], list] = {}
-	for g in rows:
-		if goals.applies(g, start, end) and cint(g.target_value) > 0:
-			grouped.setdefault((g.get(scope_field), g.metric), []).append(g)
-	return {k: pick_goal(v, period) for k, v in grouped.items()}
+def effective(eff, owner: str, kind: str, period: str) -> dict[str, dict]:
+	"""{metric: goal} for one team or person, one goal per standing metric (the one set for this
+	period, else one scaled from another period)."""
+	by_key = (eff.teams if kind == "team" else eff.people).get(owner, {})
+	out = {}
+	for metric in STANDING_METRICS:
+		goal = pick_goal([g for (m, _p), g in by_key.items() if m == metric], period)
+		if goal and cint(goal.target_value) > 0:
+			out[metric] = goal
+	return out
 
 
 # Building the standings
 # ----------------------
-
-
-def active_teams() -> list[str]:
-	return frappe.get_all("Team", filters={"active": 1}, pluck="name", order_by="name")
 
 
 def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> dict:
@@ -184,9 +176,10 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 	from_date, to_date = metrics.period_range(day, period)
 	share = goals.expected_share(day, period)
 	by_user = metrics.per_user(from_date, to_date)
-	teams = active_teams()
+	teams = goals.active_teams()
 	team_members = {t: goals.members(t) for t in teams}
-	team_goals = goals_by("team", day, period, {"scope": goals.TEAM, "team": ["in", teams or [""]]})
+	eff = goals.resolve(day, from_date, to_date)
+	team_goals = {(t, m): g for t in teams for m, g in effective(eff, t, "team", period).items()}
 
 	def total(users, metric):
 		return sum(by_user.get(u, {}).get(metrics.GOAL_METRICS[metric], 0) for u in users)
@@ -256,7 +249,7 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 		"me": None,
 	}
 	if my_team in team_members:
-		people = rank_people(day, period, my_team, team_members[my_team], cells[my_team], by_user, share, rules)
+		people = rank_people(day, period, my_team, team_members[my_team], cells[my_team], by_user, share, rules, eff)
 		mine = next((p for p in people if p.key == viewer), None)
 		if mine and mine.position:
 			out["me"] = {
@@ -277,20 +270,20 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 					"score": None if p.score is None else round(100 * p.score),
 					"basis": p.extra["basis"],
 				}
-				for p in rank_people(day, period, t, team_members[t], cells[t], by_user, share, rules)
+				for p in rank_people(day, period, t, team_members[t], cells[t], by_user, share, rules, eff)
 			]
 			for t in teams
 		}
 	return out
 
 
-def rank_people(day, period, team, users, team_cells, by_user, share, rules) -> list[Entry]:
+def rank_people(day, period, team, users, team_cells, by_user, share, rules, eff) -> list[Entry]:
 	"""Members of one team ranked by their average score against their own goals; someone with no
 	personal goals is scored on their share of the team: what they did against an equal share of
 	the team's pro-rated goal (or, with no team goals either, an equal share of the team total)."""
 	if not users:
 		return []
-	personal = goals_by("user", day, period, {"scope": goals.PERSON, "user": ["in", users]})
+	personal = {(u, m): g for u in users for m, g in effective(eff, u, "person", period).items()}
 	size = len(users)
 
 	def did(user, metric):

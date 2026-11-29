@@ -72,7 +72,9 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 
 	function render_race_head(data) {
 		const sla = data.sla_card;
-		race.$race.find(".vx-race-title").html(`<h2>${__("SLAs signed {0}", [ui.THIS[data.period]])}</h2>
+		// the target is the Whole company goal, else the sum of the teams' goals
+		const source = sla.target && sla.label ? ` · ${esc(sla.label)}` : "";
+		race.$race.find(".vx-race-title").html(`<h2>${__("SLAs signed {0}", [ui.THIS[data.period]])}${source}</h2>
 			<div class="vx-big tn">${num("slas_signed", sla.actual, { cls: "" })}${sla.target ? `<span> ${__("of {0}", [sla.target])}</span>` : ""}</div>`);
 		const n = data.signed_no_portal;
 		race.$race.find(".vx-race-meta").html(`

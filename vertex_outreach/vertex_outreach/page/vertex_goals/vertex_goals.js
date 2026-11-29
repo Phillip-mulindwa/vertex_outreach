@@ -41,15 +41,20 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 
 	const $list = $(`<div></div>`).appendTo($main);
 
-	function goal_row(g) {
-		const range = ui.range_in_words(g.from_date, g.to_date);
+	// An Every team goal: who it applies to, naming the teams that have their own goal instead
+	function every_team_row(g) {
+		const own = Object.keys(g.overridden_by || {});
+		const total = g.applies_to.length + own.length;
+		let applies = total === 1 ? __("Applies to 1 team") : __("Applies to {0} teams", [total]);
+		if (own.length) {
+			applies += " " + (own.length === 1
+				? __("({0} has its own goal: {1})", [1, esc(own[0])])
+				: __("({0} have their own goal: {1})", [own.length, esc(own.join(", "))]));
+		}
 		return `<tr>
-			<td><div class="vx-tm"><div class="vx-av" aria-hidden="true">${esc(ui.initials(g.scope === "Team" ? g.team : g.who))}</div>
-				<div><div class="n">${esc(g.scope === "Team" ? __("Whole team") : g.who)}</div><div class="s">${esc(g.metric_label)} · ${esc(__(g.period))}</div></div></div></td>
-			<td class="vx-muted">${esc(range)}</td>
-			<td>${ui.goal_bar(g.actual, g.target_value, ui.status_bar_class(g.status))}</td>
-			<td class="r tn">${g.expected}${g.concern_value ? `<div class="vx-small vx-muted">${__("concern {0}", [g.concern_value])}</div>` : ""}</td>
-			<td>${ui.status_pill(g.status)}</td>
+			<td><div class="vx-tm"><div class="vx-av" aria-hidden="true">${ui.ICONS.teams}</div>
+				<div><div class="n">${esc(g.metric_label)}</div><div class="s">${esc(__(g.period))} · ${__("target {0} for each team", [g.target_value])}</div></div></div></td>
+			<td colspan="4" class="vx-muted">${applies}</td>
 			<td class="r"><span class="vx-links">
 				<button type="button" class="vx-link vo-edit" data-name="${esc(g.name)}">${__("Edit")}</button>
 				<a class="vx-link" href="/app/vertex-goal/${encodeURIComponent(g.name)}">${__("Open")}</a>
@@ -57,15 +62,42 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 		</tr>`;
 	}
 
+	function goal_row(g) {
+		if (g.scope === "Every team" && !g.team) return every_team_row(g);
+		const range = ui.range_in_words(g.from_date, g.to_date);
+		const for_label =
+			g.scope === "Team" ? __("Whole team") : g.scope === "Whole company" ? __("All teams combined") : g.inherited_from ? __("From the Every team goal") : g.who;
+		const edit_name = g.inherited_from || g.name;
+		return `<tr>
+			<td><div class="vx-tm"><div class="vx-av" aria-hidden="true">${esc(ui.initials(g.scope === "Person" ? g.who : g.who || g.scope))}</div>
+				<div><div class="n">${esc(for_label)}</div><div class="s">${esc(g.metric_label)} · ${esc(__(g.period))}</div></div></div></td>
+			<td class="vx-muted">${esc(range)}</td>
+			<td>${ui.goal_bar(g.actual, g.target_value, ui.status_bar_class(g.status))}</td>
+			<td class="r tn">${g.expected}${g.concern_value ? `<div class="vx-small vx-muted">${__("concern {0}", [g.concern_value])}</div>` : ""}</td>
+			<td>${ui.status_pill(g.status)}</td>
+			<td class="r"><span class="vx-links">
+				<button type="button" class="vx-link vo-edit" data-name="${esc(edit_name)}">${__("Edit")}</button>
+				<a class="vx-link" href="/app/vertex-goal/${encodeURIComponent(edit_name)}">${__("Open")}</a>
+			</span></td>
+		</tr>`;
+	}
+
+	const GROUP_TITLE = { "Whole company": __("Whole company"), "Every team": __("Every team") };
+	const GROUP_NOTE = {
+		"Whole company": __("One target for all teams combined"),
+		"Every team": __("The same goal for each team, unless a team has its own"),
+	};
+
 	function render(data) {
 		state.data = data;
-		const count = data.groups.reduce((n, g) => n + g.goals.length, 0);
+		state.can_set_universal = data.can_set_universal;
+		const count = data.groups.reduce((n, g) => n + g.goals.filter((x) => !x.inherited_from).length, 0);
 		$when.text(`${ui.date_in_words(data.date)} · ${count === 1 ? __("1 current goal") : __("{0} current goals", [count])}`);
 		const groups = data.groups
 			.map(
 				(group) => `<section class="vx-row"><div class="vx-panel">
-					<div class="vx-ph"><div><h3>${esc(group.team || __("Not in a team"))}</h3>
-						<p>${group.goals.length === 1 ? __("1 goal") : __("{0} goals", [group.goals.length])}</p></div>
+					<div class="vx-ph"><div><h3>${esc(GROUP_TITLE[group.kind] || group.team || __("Not in a team"))}</h3>
+						<p>${GROUP_NOTE[group.kind] || (group.goals.length === 1 ? __("1 goal") : __("{0} goals", [group.goals.length]))}</p></div>
 						${group.team ? `<button type="button" class="vx-btn sm vo-add" data-team="${esc(group.team)}">${ui.ICONS.plus}${__("Add goal")}</button>` : ""}
 					</div>
 					${
@@ -82,7 +114,7 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 
 	function find(name) {
 		for (const group of state.data.groups) {
-			const g = group.goals.find((x) => x.name === name);
+			const g = group.goals.find((x) => x.name === name && !x.inherited_from);
 			if (g) return g;
 		}
 		return {};
@@ -93,7 +125,16 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 		const d = vertex_outreach.ui.dialog(new frappe.ui.Dialog({
 			title: goal.name ? __("Edit goal") : __("Add goal"),
 			fields: [
-				{ fieldname: "scope", fieldtype: "Select", label: __("For"), options: ["Team", "Person"], default: goal.scope || "Team", reqd: 1 },
+				{ fieldname: "scope", fieldtype: "Select", label: __("Who is it for?"), reqd: 1, default: goal.scope || "Team",
+					options: [
+						// only the Operations Director and Outreach Managers set goals for every team or the whole company
+						...(state.can_set_universal || ["Every team", "Whole company"].includes(goal.scope)
+							? [{ value: "Whole company", label: __("Whole company") }, { value: "Every team", label: __("Every team") }]
+							: []),
+						{ value: "Team", label: __("One team") },
+						{ value: "Person", label: __("One person") },
+					],
+					description: __("Whole company: one target for all teams combined. Every team: the same target for each team separately.") },
 				{ fieldname: "team", fieldtype: "Link", options: "Team", label: __("Team"), default: goal.team,
 					depends_on: "eval:doc.scope=='Team'", mandatory_depends_on: "eval:doc.scope=='Team'",
 					get_query: () => ({ filters: { active: 1 } }) },

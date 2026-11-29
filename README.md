@@ -163,6 +163,16 @@ Try it with `vertex_outreach/tests/fixtures/daily_report_fixture.xlsx` after cre
 bench --site <site> execute vertex_outreach.operations.demo.load
 ```
 
+#### Every team and Whole company goals
+
+Besides one team or one person, a goal can be for **Every team** (the same metric, period and
+target for each active team separately, including teams created later; a team's own goal for the
+same metric and period replaces it for that team only) or the **Whole company** (one target
+counted from all teams combined). Only the Operations Director and Outreach Managers can set
+these, and every team lead is notified. `goals.resolve()` is the one place that decides which goal
+applies; progress, My Work, the standings and the dashboard all use it. The dashboard's hero shows
+the Whole company SLA goal, or the sum of the teams' goals when there is none.
+
 #### Team standings
 
 The Operations Dashboard and My Work show a Team standings card (Day / Week / Month, the week by

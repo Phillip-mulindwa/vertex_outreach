@@ -3,8 +3,14 @@
 
 """Goals: who may set them, how far along they are, and the Goals page's API.
 
-A Vertex Goal is a target for a team or one person, on one metric from metrics.GOAL_METRICS, per
-Day, Week (Monday to Sunday) or Month (calendar month). Every actual comes from metrics.py, so a
+A Vertex Goal is a target for one team, one person, every team (one goal that applies to each
+active team separately) or the whole company (one target for all teams combined), on one metric
+from metrics.GOAL_METRICS, per Day, Week (Monday to Sunday) or Month (calendar month).
+
+resolve() is the one place that decides which goals apply: each team's effective goal per metric
+and period (its own Team goal first, then the Every team goal, so a team created later inherits it),
+the company goal, and each person's goals. Progress, My Work, the team standings, the dashboard and
+its needs-attention panel all read goals through it. Every actual comes from metrics.py, so a
 goal always agrees with the dashboard. "Today" is UK time (Europe/London).
 
 Progress for a period:
@@ -14,6 +20,7 @@ Progress for a period:
 """
 
 import math
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -32,7 +39,11 @@ from vertex_outreach.operations.scope import (
 )
 
 GOAL = "Vertex Goal"
-TEAM, PERSON = "Team", "Person"
+TEAM, PERSON, EVERY_TEAM, COMPANY = "Team", "Person", "Every team", "Whole company"
+SCOPES = (TEAM, PERSON, EVERY_TEAM, COMPANY)
+UNIVERSAL = (EVERY_TEAM, COMPANY)
+# only these set goals for every team or the whole company
+UNIVERSAL_ROLES = (OPERATIONS_DIRECTOR, "Outreach Manager")
 PERIODS = ("Day", "Week", "Month")
 LONDON = ZoneInfo("Europe/London")
 # set team goals and anyone's goals
@@ -136,16 +147,24 @@ def applies(goal, start: date, end: date) -> bool:
 	)
 
 
-def current_goals(day: date | None = None, filters: dict | None = None) -> list[dict]:
-	"""Active goals running in their own period around `day`."""
+def current_goals(day: date | None = None, filters: dict | None = None, start: date | None = None,
+	end: date | None = None) -> list[dict]:
+	"""The goals as set (not resolved per team), newest first: running in their own period around
+	`day`, or at some point between `start` and `end` when given."""
 	day = getdate(day or london_today())
 	rows = frappe.get_all(
 		GOAL,
-		filters={"active": 1, "start_date": ["<=", day + timedelta(days=31)], **(filters or {})},
+		filters={"active": 1, "start_date": ["<=", end or day + timedelta(days=31)], **(filters or {})},
 		fields=list(GOAL_FIELDS),
-		order_by="scope desc, team, user, metric",
+		order_by="start_date desc, creation desc",
 	)
+	if start:
+		return [g for g in rows if applies(g, start, end)]
 	return [g for g in rows if applies(g, *metrics.period_range(day, g.period))]
+
+
+def active_teams() -> list[str]:
+	return frappe.get_all("Team", filters={"active": 1}, pluck="name", order_by="name")
 
 
 def members(team: str) -> list[str]:
@@ -154,8 +173,75 @@ def members(team: str) -> list[str]:
 	return team_members(team)
 
 
+def company_members() -> list[str]:
+	"""Everyone in an active team: the company total is the sum of the team totals."""
+	return sorted({u for t in active_teams() for u in members(t)})
+
+
 def goal_users(goal) -> list[str]:
-	return members(goal.team) if goal.scope == TEAM else [goal.user]
+	if goal.scope in (TEAM, EVERY_TEAM):
+		return members(goal.team) if goal.get("team") else []
+	if goal.scope == COMPANY:
+		return company_members()
+	return [goal.user]
+
+
+# Effective goals
+# ---------------
+
+
+@dataclass
+class Effective:
+	"""Which goals apply. Keys are (metric, period); each value is one goal row. A team's goal
+	inherited from an Every team goal is a copy with `team` set and `inherited_from` its name."""
+
+	teams: dict = field(default_factory=dict)  # {team: {(metric, period): goal}}
+	company: dict = field(default_factory=dict)  # {(metric, period): goal}
+	people: dict = field(default_factory=dict)  # {user: {(metric, period): goal}}
+	# {Every team goal: {"applies_to": [teams], "overridden_by": {team: its own goal}}}
+	every_team: dict = field(default_factory=dict)
+
+	def team_goals(self, team: str) -> list[dict]:
+		return list(self.teams.get(team, {}).values())
+
+	def person_goals(self, user: str) -> list[dict]:
+		return list(self.people.get(user, {}).values())
+
+
+def resolve(day: date | None = None, start: date | None = None, end: date | None = None) -> Effective:
+	"""The effective goals: running in their own period around `day`, or between `start` and `end`.
+
+	- each active team, per (metric, period): its own Team goal, else the Every team goal. A Team
+	  goal for the same metric and period overrides the Every team goal for that team only, and a
+	  team created later inherits it.
+	- the Whole company goal per (metric, period), counted from all teams combined
+	- each person's own goals
+	When two goals of the same kind cover the same key, the newest (latest start) applies."""
+	rows = current_goals(day, start=start, end=end)
+	teams = active_teams()
+	eff = Effective(teams={t: {} for t in teams})
+	every = []
+	for g in rows:  # newest first: the first per key wins
+		key = (g.metric, g.period)
+		if g.scope == TEAM and g.team in eff.teams:
+			eff.teams[g.team].setdefault(key, g)
+		elif g.scope == PERSON:
+			eff.people.setdefault(g.user, {}).setdefault(key, g)
+		elif g.scope == COMPANY:
+			eff.company.setdefault(key, g)
+		elif g.scope == EVERY_TEAM:
+			every.append(g)
+	for g in every:
+		key = (g.metric, g.period)
+		entry = eff.every_team.setdefault(g.name, {"applies_to": [], "overridden_by": {}})
+		for t in teams:
+			own = eff.teams[t].get(key)
+			if own is None:
+				eff.teams[t][key] = frappe._dict(g, team=t, inherited_from=g.name, title=f"{g.title} ({t})")
+				entry["applies_to"].append(t)
+			elif own.scope == TEAM:
+				entry["overridden_by"][t] = own.name
+	return eff
 
 
 # Progress
@@ -197,7 +283,8 @@ def progress(goal, day: date | None = None, actuals: Actuals | None = None, cont
 	out = {
 		**{f: goal.get(f) for f in GOAL_FIELDS},
 		"metric_label": _(metrics.GOAL_METRIC_LABELS.get(goal.metric, goal.metric)),
-		"who": goal.team if goal.scope == TEAM else full_name(goal.user),
+		"who": who(goal),
+		"inherited_from": goal.get("inherited_from"),
 		"from_date": str(start),
 		"to_date": str(end),
 		"actual": actual,
@@ -218,10 +305,17 @@ def full_name(user: str | None) -> str:
 	return frappe.db.get_value("User", user, "full_name") or user
 
 
+def who(goal) -> str:
+	if goal.scope == TEAM or (goal.scope == EVERY_TEAM and goal.get("team")):
+		return goal.team
+	if goal.scope in UNIVERSAL:
+		return _(goal.scope)
+	return full_name(goal.user)
+
+
 def auto_title(goal) -> str:
-	who = goal.team if goal.scope == TEAM else full_name(goal.user)
 	label = metrics.GOAL_METRIC_LABELS.get(goal.metric, goal.metric or "")
-	return _("{0} · {1} · {2} per {3}").format(who or "?", _(label), cint(goal.target_value),
+	return _("{0} · {1} · {2} per {3}").format(who(goal) or "?", _(label), cint(goal.target_value),
 		_((goal.period or "").lower()))
 
 
@@ -245,6 +339,10 @@ def led_staff(user: str | None = None) -> list[str]:
 def edit_problem(goal, user: str | None = None) -> str | None:
 	"""Why `user` may not create, change or delete `goal` as it is, or None."""
 	user = user or frappe.session.user
+	if goal.scope in UNIVERSAL:
+		if user == "Administrator" or not set(UNIVERSAL_ROLES).isdisjoint(frappe.get_roles(user)):
+			return None
+		return _("Only the Operations Director or an Outreach Manager can set goals for every team or the whole company.")
 	if is_goal_admin(user):
 		return None
 	if TEAM_LEAD not in frappe.get_roles(user):
@@ -266,10 +364,12 @@ def check_can_edit(doc):
 
 
 def goal_query_conditions(user: str | None = None, doctype: str | None = None) -> str:
-	"""Managers see every goal; a Team Lead their team's; anyone else their own and their team's."""
+	"""Managers see every goal; a Team Lead their team's; anyone else their own and their team's.
+	Every team and Whole company goals apply to everyone, so everyone sees them."""
 	user = user or frappe.session.user
 	if sees_everyone(user):
 		return ""
+	universal = "`tabVertex Goal`.`scope` in ('Every team', 'Whole company')"
 	users = allowed_users(user) or [user]
 	teams = allowed_teams(user) or []
 	if not teams:
@@ -278,9 +378,9 @@ def goal_query_conditions(user: str | None = None, doctype: str | None = None) -
 	esc = frappe.db.escape
 	person = f"(`tabVertex Goal`.`scope` = 'Person' and `tabVertex Goal`.`user` in ({', '.join(esc(u) for u in users)}))"
 	if not teams:
-		return person
+		return f"({person} or {universal})"
 	team = f"(`tabVertex Goal`.`scope` = 'Team' and `tabVertex Goal`.`team` in ({', '.join(esc(t) for t in teams)}))"
-	return f"({person} or {team})"
+	return f"({person} or {team} or {universal})"
 
 
 def goal_permission(doc, ptype=None, user=None) -> bool | None:
@@ -288,6 +388,8 @@ def goal_permission(doc, ptype=None, user=None) -> bool | None:
 	if sees_everyone(user):
 		return None
 	# reading only: the controller (check_can_edit) explains what a Team Lead may change
+	if doc.scope in UNIVERSAL:
+		return True
 	users = allowed_users(user) or [user]
 	if doc.scope == PERSON:
 		return not doc.user or doc.user in users
@@ -302,8 +404,11 @@ def goal_permission(doc, ptype=None, user=None) -> bool | None:
 
 def notify(doc, changed: bool):
 	"""A desk notification to the people the goal is for (the team's members and its lead, or
-	the person), never to whoever saved it."""
-	if doc.scope == TEAM:
+	the person; every team lead for an Every team or Whole company goal), never to whoever saved
+	it."""
+	if doc.scope in UNIVERSAL:
+		users = frappe.get_all("Team", filters={"active": 1, "team_lead": ["is", "set"]}, pluck="team_lead")
+	elif doc.scope == TEAM:
 		users = members(doc.team)
 		lead = frappe.db.get_value("Team", doc.team, "team_lead")
 		users = [*users, lead] if lead else users
@@ -318,10 +423,9 @@ def notify(doc, changed: bool):
 	per = _((doc.period or "").lower())
 	if changed:
 		subject = _("Goal changed: {0} is now {1} per {2} ({3})").format(label, doc.target_value, per,
-			doc.team if doc.scope == TEAM else _("your goal"))
+			audience(doc))
 	else:
-		subject = _("New goal: {0} {1} per {2} ({3})").format(doc.target_value, label, per,
-			doc.team if doc.scope == TEAM else _("your goal"))
+		subject = _("New goal: {0} {1} per {2} ({3})").format(doc.target_value, label, per, audience(doc))
 	enqueue_create_notification(
 		users,
 		{
@@ -332,6 +436,16 @@ def notify(doc, changed: bool):
 			"from_user": frappe.session.user,
 		},
 	)
+
+
+def audience(doc) -> str:
+	if doc.scope == TEAM:
+		return doc.team
+	if doc.scope == EVERY_TEAM:
+		return _("for each team")
+	if doc.scope == COMPANY:
+		return _("for the whole company")
+	return _("your goal")
 
 
 # Copy last period's goals
@@ -398,24 +512,58 @@ def get_goals(date: str | None = None, period: str | None = None) -> dict:
 	only_for(GOALS_PAGE_ROLES)
 	day = getdate(date or london_today())
 	filters = {"period": period} if period in PERIODS else {}
-	goals = current_goals(day, filters)
+	goals = [g for g in current_goals(day) if not filters or g.period == filters["period"]]
+	eff = resolve(day)
 	actuals = Actuals(day)
 	teams = metrics.user_teams()
+	universal = {COMPANY: {"team": "", "kind": COMPANY, "goals": []}, EVERY_TEAM: {"team": "", "kind": EVERY_TEAM, "goals": []}}
 	groups: dict[str, dict] = {}
-	for team in frappe.get_all("Team", filters={"active": 1}, pluck="name", order_by="name"):
-		groups[team] = {"team": team, "goals": []}
+	for team in active_teams():
+		groups[team] = {"team": team, "kind": TEAM, "goals": []}
 	for g in goals:
+		if g.scope == EVERY_TEAM:
+			# no progress of its own: each team's progress is under the team
+			row = {**{f: g.get(f) for f in GOAL_FIELDS}, "metric_label": _(metrics.GOAL_METRIC_LABELS.get(g.metric, g.metric)),
+				"who": who(g), **eff.every_team.get(g.name, {"applies_to": [], "overridden_by": {}})}
+			universal[EVERY_TEAM]["goals"].append(row)
+			continue
+		if g.scope == COMPANY:
+			universal[COMPANY]["goals"].append(progress(g, day, actuals))
+			continue
 		team = g.team if g.scope == TEAM else teams.get(g.user, "")
-		groups.setdefault(team, {"team": team, "goals": []})["goals"].append(progress(g, day, actuals))
+		groups.setdefault(team, {"team": team, "kind": TEAM, "goals": []})["goals"].append(progress(g, day, actuals))
+	# what each team inherits from an Every team goal, under the team
+	for team, by_key in eff.teams.items():
+		for g in by_key.values():
+			if g.get("inherited_from") and (not filters or g.period == filters["period"]) and team in groups:
+				groups[team]["goals"].append(progress(g, day, actuals))
 	ordered = sorted(groups.values(), key=lambda x: (not x["team"], x["team"]))
 	for group in ordered:
-		group["goals"].sort(key=lambda x: (x["scope"] != TEAM, x["who"].lower(), x["metric"]))
+		group["goals"].sort(key=lambda x: (x["scope"] == PERSON, x["who"].lower(), x["metric"]))
+	ordered = [u for u in universal.values() if u["goals"]] + ordered
 	return {
 		"date": str(day),
 		"period": period or "",
 		"groups": ordered,
 		"metrics": [{"value": k, "label": _(v)} for k, v in metrics.GOAL_METRIC_LABELS.items()],
+		"active_teams": len(active_teams()),
+		"can_set_universal": frappe.session.user == "Administrator"
+		or not set(UNIVERSAL_ROLES).isdisjoint(frappe.get_roles()),
 	}
+
+
+def running_challenge(day: date, user: str) -> dict | None:
+	"""The running goal with an end date that ends soonest, among the goals `user` may read (the
+	rail's challenge card)."""
+	rows = frappe.get_list(
+		GOAL,
+		filters=[["active", "=", 1], ["end_date", "is", "set"], ["start_date", "<=", day], ["end_date", ">=", day]],
+		fields=["name", "title", "start_date", "end_date"],
+		order_by="end_date asc, start_date desc",
+		limit=1,
+		user=user,
+	)
+	return rows[0] if rows else None
 
 
 @frappe.whitelist(methods=["POST"])

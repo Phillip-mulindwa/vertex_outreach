@@ -214,35 +214,39 @@ def default_sla_target(period: str) -> int | None:
 
 
 def goal_panels(day, period: str, team: str | None, scope: list[str] | None, rows: list[dict]) -> dict:
-	"""Team cards (meetings and SLAs against the teams' real goals), the SLA card, one goal pill per
-	person in `rows` (set on the rows), and goals below their concern level. The settings default
-	SLA target is used only for a team without an active SLA goal for the period shown."""
+	"""Team cards (meetings and SLAs against each team's effective goals), the SLA figure for the
+	hero, one goal pill per person in `rows` (set on the rows), and goals below their concern level.
+	Goals come from goals.resolve(). The settings default SLA target is used only for a team with no
+	effective SLA goal for the period shown.
+
+	The hero's SLA target is the Whole company goal when someone who sees everyone looks at all
+	teams; otherwise the sum of the teams' goals ("Sum of team goals")."""
 	from vertex_outreach.operations import goals as G
 
 	actuals = G.Actuals(day)
-	current = G.current_goals(day)
+	eff = G.resolve(day)
 	visible_teams = [] if team == NO_TEAM_FILTER else [t for t in team_options() if not team or t == team]
 	visible_users = {r["user"] for r in rows}
 
-	def visible(g) -> bool:
-		if g.scope == G.TEAM:
-			return g.team in visible_teams
-		return g.user in visible_users and (scope is None or g.user in scope)
-
-	progress = {g.name: G.progress(g, day, actuals) for g in current if visible(g)}
-
 	by_person: dict[str, list[str]] = {}
-	for g in current:
-		if g.name in progress and g.scope == G.PERSON:
-			by_person.setdefault(g.user, []).append(progress[g.name]["status"])
+	person_progress = []
+	for user in visible_users:
+		if scope is not None and user not in scope:
+			continue
+		for g in eff.person_goals(user):
+			p = G.progress(g, day, actuals)
+			person_progress.append(p)
+			by_person.setdefault(user, []).append(p["status"])
 	for r in rows:
 		r["goal_status"] = G.worst(by_person.get(r["user"], []))
 
 	from_date, to_date = metrics.period_range(day, period)
 	per_team = metrics.per_team(from_date, to_date, _users_for(team, scope))
 	cards = []
+	team_progress = []
 	for t in visible_teams:
-		team_goals = [progress[g.name] for g in current if g.name in progress and g.scope == G.TEAM and g.team == t]
+		team_goals = [G.progress(g, day, actuals) for g in eff.team_goals(t)]
+		team_progress += team_goals
 		sla_goals = [x for x in team_goals if x["metric"] == "slas_signed" and x["period"] == period]
 		actual = per_team.get(t, metrics.empty())
 		if sla_goals:
@@ -265,13 +269,22 @@ def goal_panels(day, period: str, team: str | None, scope: list[str] | None, row
 	sla_card = {
 		"actual": sum(per_team.get(t, metrics.empty())["slas_signed"] for t in visible_teams),
 		"target": sum(targets) if targets else None,
+		"source": "teams" if targets else None,
+		"label": _("Sum of team goals") if targets else None,
 		"from_goals": sum(1 for c in cards if c["sla_target_source"] == "goal"),
 		"from_setting": sum(1 for c in cards if c["sla_target_source"] == "setting"),
 	}
+	company_progress = []
+	if scope is None and not team:
+		company_progress = [G.progress(g, day, actuals) for g in eff.company.values()]
+		company_sla = next((x for x in company_progress if x["metric"] == "slas_signed" and x["period"] == period), None)
+		if company_sla:
+			sla_card.update(actual=company_sla["actual"], target=company_sla["target_value"], source="company",
+				label=_("Company goal"), goal=company_sla["name"])
 	below = [
 		{"name": x["name"], "title": x["title"], "who": x["who"], "actual": x["actual"],
 			"target_value": x["target_value"], "concern_value": x["concern_value"]}
-		for x in progress.values()
+		for x in [*company_progress, *team_progress, *person_progress]
 		if x["status"] == G.BELOW_CONCERN
 	]
 	return {"team_cards": cards, "sla_card": sla_card, "below_concern": below}

@@ -11,7 +11,12 @@ from vertex_outreach.operations import goals, metrics
 
 class VertexGoal(Document):
 	def validate(self):
-		if self.scope == goals.TEAM:
+		if self.scope not in goals.SCOPES:
+			frappe.throw(_("Pick who this goal is for."))
+		if self.scope in goals.UNIVERSAL:
+			# every team, or all teams combined: no team or person
+			self.team = self.user = None
+		elif self.scope == goals.TEAM:
 			self.user = None
 			if not self.team:
 				frappe.throw(_("Pick the team this goal is for."), frappe.MandatoryError)
