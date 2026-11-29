@@ -173,6 +173,21 @@ these, and every team lead is notified. `goals.resolve()` is the one place that 
 applies; progress, My Work, the standings and the dashboard all use it. The dashboard's hero shows
 the Whole company SLA goal, or the sum of the teams' goals when there is none.
 
+#### Reports in, working days and the managers' pages
+
+Each team lead reports for the whole team, so "Reports in" counts teams (a team has reported on a
+day when any member has a counted row for it), and a missing report names the team after its lead
+("Patience's team"). Staff without a team are listed only under "staff without a team". Saturdays
+and Sundays (UK) never count as missing; on a weekend "Today" shows Friday's reports with a note.
+
+The rail's Reports, Partner wins (with the duplicate review) and Teams are Vertex pages, and every
+manager action opens in place, in a side panel, never a Frappe list or form. Selecting a team in
+the standings opens its figures, goals, people and recent entries. The Operations Director and
+Outreach Managers land on the Operations Dashboard; team leads and daily reporters on My Work.
+Frappe's own workspaces and the Operations workspace are hidden from these roles unless they are
+also System Manager. Pages show placeholders at once and fill in; the dashboard, standings and
+Goals payloads are cached for 60 seconds (`tests/test_speed.py` prints each API's server time).
+
 #### Team standings
 
 The Operations Dashboard and My Work show a Team standings card (Day / Week / Month, the week by

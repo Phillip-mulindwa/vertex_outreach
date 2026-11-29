@@ -12,6 +12,7 @@ source, duplicate or rejected Partner Wins, and Duplicate/Error import rows neve
 import hashlib
 import json
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 import frappe
@@ -104,9 +105,44 @@ def _where(source: str, from_date, to_date, users: list[str] | None) -> tuple[st
 	return " and ".join(f"({w})" for w in where), values
 
 
+@contextmanager
+def shared_reads():
+	"""Within one API call, each per_user_date range is read once and shared (the dashboard needs
+	the same week for its rows, goals, chart and sparklines). Nothing is kept after the call."""
+	outer = getattr(frappe.local, "vo_metrics_reads", None)
+	if outer is None:
+		frappe.local.vo_metrics_reads = {}
+	try:
+		yield
+	finally:
+		if outer is None:
+			frappe.local.vo_metrics_reads = None
+
+
+def shared(key, compute):
+	"""compute() once per key within shared_reads(); every time outside it."""
+	reads = getattr(frappe.local, "vo_metrics_reads", None)
+	if reads is None:
+		return compute()
+	if key not in reads:
+		reads[key] = compute()
+	return reads[key]
+
+
 def per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tuple[str, date], dict]:
 	"""{(user, date): metrics} for every user and day with any activity. Three grouped queries
 	(meetings, wins, report rows), whatever the number of users."""
+	reads = getattr(frappe.local, "vo_metrics_reads", None)
+	key = (getdate(from_date), getdate(to_date), None if users is None else tuple(sorted(users)))
+	if reads is not None and key in reads:
+		return reads[key]
+	out = _per_user_date(from_date, to_date, users)
+	if reads is not None:
+		reads[key] = out
+	return out
+
+
+def _per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tuple[str, date], dict]:
 	out: dict[tuple[str, date], dict] = defaultdict(empty)
 	for source in (MEETING, WIN, REPORT):
 		s = SOURCES[source]
@@ -177,6 +213,84 @@ def period_range(day, period: str = "Day") -> tuple[date, date]:
 	return day, day
 
 
+# Working days and team reports
+# -----------------------------
+# Saturdays and Sundays (UK) never count as missing reports. Each team lead reports for the whole
+# team, so a report is counted per team: a team has reported on a day when any of its members has
+# a counted report row for that day.
+
+
+def is_working_day(day) -> bool:
+	return getdate(day).weekday() < 5
+
+
+def last_working_day(day) -> date:
+	"""`day` itself on a weekday, else the Friday before."""
+	day = getdate(day)
+	while not is_working_day(day):
+		day -= timedelta(days=1)
+	return day
+
+
+def report_dates(day, period: str = "Day") -> list[date]:
+	"""The working days whose reports are due by `day` in its period. A Day on a weekend is the
+	last working day before it (the weekend shows Friday's reports)."""
+	day = getdate(day)
+	if period == "Day":
+		return [last_working_day(day)]
+	start, end = period_range(day, period)
+	end = min(end, day)
+	return [start + timedelta(days=i) for i in range((end - start).days + 1) if is_working_day(start + timedelta(days=i))]
+
+
+def reporting_teams(users: list[str] | None = None) -> dict[str, list[str]]:
+	"""{team: members} for the active teams with an Active member among `users` (None: everyone).
+	A team whose members are all on leave isn't expected to report; staff without a team never are."""
+	profiles = frappe.get_all(
+		"Staff Profile",
+		filters={"team": ["is", "set"], "status": ["!=", "Left"]},
+		fields=["user", "team", "status"],
+	)
+	active_teams = set(frappe.get_all("Team", filters={"active": 1}, pluck="name"))
+	wanted = None if users is None else set(users)
+	out: dict[str, list[str]] = {}
+	expected = set()
+	for p in profiles:
+		if p.team not in active_teams or (wanted is not None and p.user not in wanted):
+			continue
+		out.setdefault(p.team, []).append(p.user)
+		if p.status == "Active":
+			expected.add(p.team)
+	return {t: sorted(members) for t, members in sorted(out.items()) if t in expected}
+
+
+def team_reports(day, period: str = "Day", users: list[str] | None = None) -> dict:
+	"""Reports in, counted per team over the working days due (report_dates):
+	{"dates", "teams": {team: {"in", "expected", "missing_dates"}}, "in", "expected"}."""
+	dates = report_dates(day, period)
+	teams = reporting_teams(users)
+	members = sorted({u for m in teams.values() for u in m})
+	reported: set[tuple[str, date]] = set()
+	if dates and members:
+		where, values = _where(REPORT, dates[0], dates[-1], members)
+		team_of = {u: t for t, m in teams.items() for u in m}
+		for staff, row_date in frappe.db.sql(
+			f"select distinct `staff`, `row_date` from `tabReport Import Row` where {where}",  # noqa: S608
+			values,
+		):
+			reported.add((team_of[staff], getdate(row_date)))
+	per_team = {}
+	for t in teams:
+		missing = [d for d in dates if (t, d) not in reported]
+		per_team[t] = {"in": len(dates) - len(missing), "expected": len(dates), "missing_dates": missing}
+	return {
+		"dates": dates,
+		"teams": per_team,
+		"in": sum(x["in"] for x in per_team.values()),
+		"expected": sum(x["expected"] for x in per_team.values()),
+	}
+
+
 def records(metric: str, from_date, to_date, users: list[str] | None = None) -> list[dict]:
 	"""The records behind one number, built from the same definition as the number."""
 	source, condition = METRICS[metric]
@@ -227,7 +341,9 @@ def cache_key(*parts) -> str:
 
 
 def cached(key: str, compute):
-	value = frappe.cache.get_value(key)
+	# expires=True: read redis each time. Without it a miss is remembered as None in
+	# frappe.local for the rest of the request, so the stored value is never seen again.
+	value = frappe.cache.get_value(key, expires=True)
 	if value is None:
 		value = compute()
 		frappe.cache.set_value(key, value, expires_in_sec=CACHE_SECONDS)

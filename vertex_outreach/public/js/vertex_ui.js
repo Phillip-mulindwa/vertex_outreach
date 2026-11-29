@@ -32,22 +32,22 @@ frappe.provide("vertex_outreach.ui");
 		people: svg('<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5"/><path d="M19 8v6M16 11h6"/>', 18, 2),
 	};
 
-	// The rail's links; each shows only to people who may open it.
+	// The rail's links, all Vertex pages (never a Frappe list or form); each shows only to people
+	// who may open it.
 	const NAV = [
 		{ key: "ops-dashboard", label: __("Dashboard"), icon: "dashboard", page: true },
 		{ key: "my-work", label: __("My work"), icon: "work", page: true },
 		{ key: "vertex-goals", label: __("Goals"), icon: "goals", page: true },
 		{ key: "check-leads", label: __("Check leads"), icon: "leads", page: true, checkers_only: true },
-		{ key: "report-import", label: __("Reports"), icon: "reports", doctype: "Report Import" },
-		{ key: "partner-win", label: __("Partner wins"), icon: "wins", doctype: "Partner Win" },
-		{ key: "team", label: __("Teams"), icon: "teams", doctype: "Team" },
+		{ key: "vertex-reports", label: __("Reports"), icon: "reports", page: true },
+		{ key: "vertex-wins", label: __("Partner wins"), icon: "wins", page: true },
+		{ key: "vertex-teams", label: __("Teams"), icon: "teams", page: true },
 	];
 
 	function may_open(item) {
 		const checker_routes = frappe.boot.checker_routes; // a lead checker's route guard
 		if (checker_routes) return checker_routes.includes(item.key);
 		if (item.checkers_only) return false;
-		if (item.key === "report-import" && frappe.boot.uploads_on_my_work) return false; // staff upload on My Work
 		if (item.page) return !!(frappe.boot.page_info || {})[item.key];
 		return frappe.model.can_read(item.doctype);
 	}
@@ -230,5 +230,46 @@ frappe.provide("vertex_outreach.ui");
 	ui.dialog = function (dialog) {
 		dialog.$wrapper.addClass("vertex-ui");
 		return dialog;
+	};
+
+	// Grey placeholder lines shown while a section loads (the page never freezes).
+	ui.skeleton = function (lines = 3, cls = "") {
+		const widths = [92, 76, 84, 60, 70];
+		return `<div class="vx-skel-wrap ${cls}" aria-hidden="true">${Array.from(
+			{ length: lines },
+			(_x, i) => `<div class="vx-skel" style="width:${widths[i % widths.length]}%"></div>`
+		).join("")}</div>`;
+	};
+
+	// A panel that slides in from the right, over the page, and opens in place. Esc, the close
+	// button or a click outside closes it and focus returns where it was.
+	ui.side_panel = function (title, opts = {}) {
+		$(".vx-side-backdrop").remove();
+		const back_to = document.activeElement;
+		const $wrap = $(`<div class="vertex-ui vx-side-backdrop">
+			<aside class="vx-side" role="dialog" aria-modal="true" aria-labelledby="vx-side-title">
+				<header class="vx-side-head"><div><h2 id="vx-side-title"></h2><p class="vx-side-sub"></p></div>
+					<button type="button" class="vx-side-x" aria-label="${__("Close")}">&times;</button></header>
+				<div class="vx-side-body">${ui.skeleton(6)}</div>
+			</aside>
+		</div>`).appendTo(document.body);
+		const close = () => {
+			$wrap.remove();
+			$(document).off("keydown.vxside");
+			if (back_to && back_to.focus) back_to.focus();
+		};
+		const panel = {
+			$body: $wrap.find(".vx-side-body"),
+			set_title(text, sub = "") {
+				$wrap.find("#vx-side-title").text(text);
+				$wrap.find(".vx-side-sub").text(sub).toggle(!!sub);
+			},
+			close,
+		};
+		panel.set_title(title, opts.sub || "");
+		$wrap.on("click", (e) => e.target === $wrap[0] && close());
+		$wrap.find(".vx-side-x").on("click", close).trigger("focus");
+		$(document).on("keydown.vxside", (e) => e.key === "Escape" && close());
+		return panel;
 	};
 })(vertex_outreach.ui);

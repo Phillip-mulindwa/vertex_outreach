@@ -22,6 +22,37 @@ def teams() -> list[str]:
 	return frappe.get_all(TEAM, filters={"active": 1}, pluck="name", order_by="name")
 
 
+def team_leads() -> dict[str, dict]:
+	"""{team: {"lead", "lead_name", "label"}} for every team in one query. The label names the team
+	after its lead ("Patience's team"), since each lead reports for the whole team."""
+	rows = frappe.db.sql(
+		"""select t.`name`, t.`team_lead`, u.`full_name` from `tabTeam` t
+		left join `tabUser` u on u.`name` = t.`team_lead`""",
+		as_dict=True,
+	)
+	return {
+		r.name: {
+			"lead": r.team_lead,
+			"lead_name": (r.full_name or r.team_lead) if r.team_lead else None,
+			"label": team_label(r.name, r.full_name or r.team_lead),
+		}
+		for r in rows
+	}
+
+
+def full_names_of(users) -> dict[str, str]:
+	users = [u for u in users if u]
+	return dict(frappe.get_all("User", filters={"name": ["in", users or [""]]}, fields=["name", "full_name"],
+		as_list=True))
+
+
+def team_label(team: str, lead_name: str | None) -> str:
+	if not lead_name:
+		return team
+	first = lead_name.split("@")[0].split()[0]
+	return _("{0}'s team").format(first)
+
+
 @frappe.whitelist()
 def get_teams() -> list[str]:
 	return teams()

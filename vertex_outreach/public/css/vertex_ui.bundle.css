@@ -1862,3 +1862,176 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+/* Vertex pages: the rail is the only brand and navigation, so the desk navbar keeps only search,
+   notifications and the user menu (no breadcrumb, no second logo). */
+body[data-route^="ops-dashboard"] .navbar .navbar-brand,
+body[data-route^="my-work"] .navbar .navbar-brand,
+body[data-route^="vertex-goals"] .navbar .navbar-brand,
+body[data-route^="vertex-reports"] .navbar .navbar-brand,
+body[data-route^="vertex-wins"] .navbar .navbar-brand,
+body[data-route^="vertex-teams"] .navbar .navbar-brand,
+body[data-route^="ops-dashboard"] #navbar-breadcrumbs,
+body[data-route^="my-work"] #navbar-breadcrumbs,
+body[data-route^="vertex-goals"] #navbar-breadcrumbs,
+body[data-route^="vertex-reports"] #navbar-breadcrumbs,
+body[data-route^="vertex-wins"] #navbar-breadcrumbs,
+body[data-route^="vertex-teams"] #navbar-breadcrumbs {
+	display: none !important;
+}
+
+/* Loading placeholders: the page shell shows at once, grey lines until each section's data comes */
+.vertex-ui .vx-skel-wrap {
+	display: grid;
+	gap: 10px;
+	padding: 4px 0;
+}
+.vertex-ui .vx-skel {
+	height: 12px;
+	border-radius: 6px;
+	background: var(--vx-faint-line, #e6ebe8);
+}
+.vertex-ui .vx-skel-wrap.dark .vx-skel {
+	height: 26px;
+	background: rgba(255, 255, 255, 0.12);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.vertex-ui .vx-skel {
+		animation: vx-skel-pulse 1.2s ease-in-out infinite alternate;
+	}
+	@keyframes vx-skel-pulse {
+		from {
+			opacity: 0.55;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+}
+
+/* A side panel that opens in place (team figures, claims to decide, rows to check...) */
+.vertex-ui.vx-side-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 1040;
+	background: rgba(8, 23, 15, 0.35);
+	display: flex;
+	justify-content: flex-end;
+}
+.vertex-ui .vx-side {
+	width: min(520px, 100%);
+	height: 100%;
+	overflow-y: auto;
+	background: var(--vx-panel);
+	color: var(--vx-body);
+	font-family: var(--vx-font);
+	font-size: 14px;
+	box-shadow: -8px 0 32px rgba(0, 0, 0, 0.18);
+	padding: 22px 24px 32px;
+}
+.vertex-ui .vx-side-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 12px;
+	margin-bottom: 14px;
+}
+.vertex-ui .vx-side-head h2 {
+	margin: 0;
+	font-size: 20px;
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-side-sub {
+	margin: 2px 0 0;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-side-x {
+	min-width: 44px;
+	min-height: 44px;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+	background: transparent;
+	font-size: 22px;
+	line-height: 1;
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-side h3 {
+	margin: 22px 0 8px;
+	font-size: 15px;
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-side-figures {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	border: 1px solid var(--vx-line);
+	border-radius: 16px;
+	overflow: hidden;
+}
+.vertex-ui .vx-side-figures .vx-cell {
+	padding: 14px 16px;
+	border-left: 0;
+	border-top: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-side-figures .vx-cell:nth-child(-n + 2) {
+	border-top: 0;
+}
+.vertex-ui .vx-side-figures .vx-cell:nth-child(2n) {
+	border-left: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-side-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.vertex-ui .vx-side-list > li {
+	display: grid;
+	gap: 6px;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-side-list small {
+	display: block;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-row-btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.vertex-ui .vx-linkbtn {
+	border: 0;
+	background: none;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.vertex-ui .vx-linkbtn:hover {
+	text-decoration: underline;
+}
+.vertex-ui .vx-linkbtn:focus-visible,
+.vertex-ui .vx-side-x:focus-visible,
+.vertex-ui .vx-lane.expand:focus-visible {
+	outline: 2px solid var(--vx-brand);
+	outline-offset: 2px;
+}
+.vertex-ui .vx-lane.expand {
+	cursor: pointer;
+}
+
+/* Reports, Partner wins and Teams */
+.vertex-ui .vx-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: flex-end;
+}
+.vertex-ui .vx-team-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+	gap: 16px;
+}
+.vertex-ui .vx-more {
+	margin-top: 14px;
+}

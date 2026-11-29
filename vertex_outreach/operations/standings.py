@@ -323,4 +323,101 @@ def get_standings(period: str | None = None, date: str | None = None) -> dict:
 	only_for(MY_WORK_ROLES)
 	period = period if period in goals.PERIODS else DEFAULT_PERIOD
 	day = getdate(date) if date else goals.london_today()
-	return build(day, period, frappe.session.user)
+	viewer = frappe.session.user
+	key = metrics.cache_key("standings", day, period, viewer)
+
+	def compute():
+		with metrics.shared_reads():
+			return build(day, period, viewer)
+
+	return metrics.cached(key, compute)
+
+
+# A team's side panel (selecting a team in the standings)
+# --------------------------------------------------------
+
+RECENT_ENTRIES = 12
+
+
+@frappe.whitelist()
+def team_panel(team: str, period: str | None = None, date: str | None = None) -> dict:
+	"""One team's figures for the period, its effective goals and its latest entries. Managers
+	see any team, a team lead only their own."""
+	from vertex_outreach.meetings import only_for
+	from vertex_outreach.operations.scope import DASHBOARD_ROLES, allowed_teams
+	from vertex_outreach.operations.setup import team_leads
+
+	only_for(DASHBOARD_ROLES)
+	allowed = allowed_teams()
+	if not frappe.db.exists("Team", team) or (allowed is not None and team not in allowed):
+		raise frappe.PermissionError(_("You can only see your own team."))
+	period = period if period in goals.PERIODS else DEFAULT_PERIOD
+	day = getdate(date) if date else goals.london_today()
+	with metrics.shared_reads():
+		return _team_panel(team, period, day, team_leads)
+
+
+def _team_panel(team: str, period: str, day, team_leads) -> dict:
+	from_date, to_date = metrics.period_range(day, period)
+	users = goals.members(team)
+	by_user = metrics.per_user(from_date, to_date, users or [""])
+	actuals = goals.Actuals(day)
+	team_goals = [goals.progress(g, day, actuals) for g in goals.resolve(day).team_goals(team)]
+	reports = metrics.team_reports(day, period, users).get("teams", {}).get(team)
+	names = dict(frappe.get_all("Staff Profile", filters={"user": ["in", users or [""]]}, fields=["user", "full_name"],
+		as_list=True))
+	lead = team_leads().get(team, {})
+	return {
+		"team": team,
+		"label": lead.get("label", team),
+		"lead_name": lead.get("lead_name"),
+		"period": period,
+		"from_date": str(from_date),
+		"to_date": str(to_date),
+		"totals": metrics.total(by_user.values()),
+		"reports": reports and {"in": reports["in"], "expected": reports["expected"],
+			"missing_dates": [str(d) for d in reports["missing_dates"]]},
+		"goals": sorted(team_goals, key=lambda g: (g["period"] != period, g["metric"])),
+		"people": sorted(
+			(
+				{"user": u, "name": names.get(u) or u, **{m: by_user.get(u, metrics.empty())[m]
+					for m in ("meetings_held", "slas_signed", "portal_given")}}
+				for u in users
+			),
+			key=lambda p: (-p["meetings_held"], p["name"].lower()),
+		),
+		"recent": recent_entries(users),
+	}
+
+
+def recent_entries(users: list[str], limit: int = RECENT_ENTRIES) -> list[dict]:
+	"""The team's latest meetings, wins and uploaded reports, newest first, in plain words."""
+	if not users:
+		return []
+	from vertex_outreach.operations.setup import full_names_of
+
+	entries = []
+	for m in frappe.get_all("Meeting Log", filters={"staff": ["in", users], "removed_from_source": 0},
+		fields=["company", "meeting_type", "status", "meeting_date", "staff", "creation"],
+		order_by="creation desc", limit=limit):
+		what = _("{0} meeting").format(_(m.meeting_type)) if m.meeting_type else _("Meeting")
+		entries.append({"at": m.creation, "date": str(m.meeting_date or ""), "who": m.staff,
+			"text": ", ".join(filter(None, [m.company, what, _(m.status) if m.status else None]))})
+	for w in frappe.get_all("Partner Win", filters={"credited_to": ["in", users], "removed_from_source": 0},
+		fields=["company", "win_type", "win_date", "credited_to", "creation", "review_status"],
+		order_by="creation desc", limit=limit):
+		label = _("SLA signed") if w.win_type == "SLA signed" else _("Portal given")
+		note = _("waiting for review") if w.review_status == "Pending review" else None
+		entries.append({"at": w.creation, "date": str(w.win_date or ""), "who": w.credited_to,
+			"text": ", ".join(filter(None, [w.company, label, note]))})
+	for r in frappe.get_all("Report Import", filters={"uploaded_by": ["in", users]},
+		fields=["status", "creation", "uploaded_by"], order_by="creation desc", limit=limit):
+		entries.append({"at": r.creation, "date": str(r.creation.date()), "who": r.uploaded_by,
+			"text": _("Daily report uploaded ({0})").format(_(r.status or "").lower())})
+	entries.sort(key=lambda e: e["at"], reverse=True)
+	entries = entries[:limit]
+	names = full_names_of({e["who"] for e in entries})
+	for e in entries:
+		e["who"] = names.get(e["who"]) or e["who"]
+		e["at"] = str(e["at"])
+	return entries

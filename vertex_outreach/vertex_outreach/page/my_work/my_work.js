@@ -43,7 +43,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			<section class="vx-s-hello">
 				<h1>${ui.greeting_html()}</h1>
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
-					${sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet")}</p>
+					${sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet")}
+					${d.report_note ? `<small class="vx-s-note">${esc(d.report_note)}</small>` : ""}</p>
 			</section>
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
 				${d.can.upload ? `<button type="button" class="vx-s-big" data-act="upload">${ui.ICONS.upload}<span>${__("Upload today's report")}</span></button>` : ""}

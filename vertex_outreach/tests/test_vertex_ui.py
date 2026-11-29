@@ -127,7 +127,10 @@ class TestPalette(unittest.TestCase):
 		for selector in re.findall(r"([^{}@]+){", css):
 			for part in selector.split(","):
 				part = part.strip()
-				if part and not part.startswith(("media", "from", "to")):
+				# the one exception: on Vertex pages the desk navbar hides its breadcrumb and logo
+				navbar = part.startswith('body[data-route^="') and part.endswith(
+					(".navbar .navbar-brand", "#navbar-breadcrumbs"))
+				if part and not navbar and not part.startswith(("media", "from", "to")):
 					self.assertIn(".vertex-ui", part, part)
 
 
@@ -185,6 +188,7 @@ class TestDashboardFigures(unittest.TestCase):
 			# Tuesday: 10 still to sign over the 4 working days left, today included
 			self.assertEqual(dashboard.get_dashboard(date="2026-11-24", period="Week")["sla_needed_per_day"], 3)
 			panels["sla_card"]["actual"] = 13
+			dashboard.metrics.clear_cache()  # the dashboard is cached for 60 seconds
 			self.assertEqual(dashboard.get_dashboard(date="2026-11-24", period="Week")["sla_needed_per_day"], 0)
 
 

@@ -164,13 +164,14 @@ def current_goals(day: date | None = None, filters: dict | None = None, start: d
 
 
 def active_teams() -> list[str]:
-	return frappe.get_all("Team", filters={"active": 1}, pluck="name", order_by="name")
+	return metrics.shared(("active_teams",), lambda: frappe.get_all("Team", filters={"active": 1}, pluck="name",
+		order_by="name"))
 
 
 def members(team: str) -> list[str]:
 	from vertex_outreach.vertex_outreach.doctype.team.team import members as team_members
 
-	return team_members(team)
+	return list(metrics.shared(("members", team), lambda: team_members(team)))
 
 
 def company_members() -> list[str]:
@@ -511,6 +512,16 @@ def get_goals(date: str | None = None, period: str | None = None) -> dict:
 	"""Current goals grouped by team (person goals under their team) with progress."""
 	only_for(GOALS_PAGE_ROLES)
 	day = getdate(date or london_today())
+	key = metrics.cache_key("goals", day, period, frappe.session.user)
+
+	def compute():
+		with metrics.shared_reads():
+			return _goals_page(day, period)
+
+	return metrics.cached(key, compute)
+
+
+def _goals_page(day: date, period: str | None) -> dict:
 	filters = {"period": period} if period in PERIODS else {}
 	goals = [g for g in current_goals(day) if not filters or g.period == filters["period"]]
 	eff = resolve(day)
@@ -537,9 +548,14 @@ def get_goals(date: str | None = None, period: str | None = None) -> dict:
 		for g in by_key.values():
 			if g.get("inherited_from") and (not filters or g.period == filters["period"]) and team in groups:
 				groups[team]["goals"].append(progress(g, day, actuals))
+	from vertex_outreach.operations.setup import team_leads
+
+	leads = team_leads()
 	ordered = sorted(groups.values(), key=lambda x: (not x["team"], x["team"]))
 	for group in ordered:
+		group["label"] = leads.get(group["team"], {}).get("label", group["team"])
 		group["goals"].sort(key=lambda x: (x["scope"] == PERSON, x["who"].lower(), x["metric"]))
+	# Whole company and Every team goals first, then each team
 	ordered = [u for u in universal.values() if u["goals"]] + ordered
 	return {
 		"date": str(day),

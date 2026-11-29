@@ -97,10 +97,15 @@ def get_home() -> dict:
 	from vertex_outreach.operations.dashboard import first_report_times
 
 	full_name = frappe.db.get_value("User", user, "full_name") or user
+	# on a weekend, the last working day's report (weekends never count as missing)
+	report_day = metrics.last_working_day(day)
 	return {
 		"date": str(day),
 		"first_name": full_name.split()[0],
-		"report_at": first_report_times(day, [user]).get(user),
+		"report_at": first_report_times(report_day, [user]).get(user),
+		"report_day": str(report_day),
+		"report_note": None if report_day == day else _("It's the weekend, so this is {0}'s report").format(
+			_(report_day.strftime("%A"))),
 		"team": my_team(user),
 		"goal": main_goal(user, day),
 		"recent": recently_added(user, day),

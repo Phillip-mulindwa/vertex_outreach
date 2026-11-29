@@ -618,7 +618,7 @@ class TestMyWork(GoalsTestCase):
 	def test_landing_pages(self):
 		self.assertEqual(access.home_route(self.amina), "/app/my-work")
 		self.assertEqual(access.home_route(self.tess), "/app/my-work")
-		self.assertIsNone(access.home_route(self.dina))
+		self.assertEqual(access.home_route(self.dina), "/app/ops-dashboard")
 		checker = frappe.get_doc(
 			{"doctype": "User", "email": "checker@vertex-vo.example", "first_name": "Check",
 				"roles": [{"role": "Outreach User"}, {"role": "Daily Reporter"}], "send_welcome_email": 0}

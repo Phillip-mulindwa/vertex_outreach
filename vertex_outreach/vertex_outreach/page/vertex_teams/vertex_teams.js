@@ -1,0 +1,89 @@
+// Copyright (c) 2026, Vertex International Recruitment and contributors
+// For license information, please see license.txt
+
+// Teams: each team with its lead (changed in place), members, goals and today's report, and the
+// staff without a team (put in a team with one pick). "Figures" opens the team's side panel
+// (vertex_outreach.operations.manage and .standings).
+
+frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Teams"), single_column: true });
+	const ui = vertex_outreach.ui;
+	const esc = ui.esc;
+	const API = "vertex_outreach.operations.manage.";
+	const state = { data: null };
+
+	const $main = ui.shell(wrapper, page, "vertex-teams");
+	const { $when, $ctrl } = ui.top($main, __("Teams"));
+	ui.button(__("Goals"), { click: () => frappe.set_route("vertex-goals") }).appendTo($ctrl);
+	const $body = $(`<div><section class="vx-row"><div class="vx-panel">${ui.skeleton(6)}</div></section></div>`).appendTo($main);
+
+	const toast = (message) => frappe.show_alert({ message: esc(message), indicator: "green" });
+
+	function team_card(t) {
+		const options = [`<option value="">${__("No lead")}</option>`]
+			.concat(t.members.map((m) => `<option value="${esc(m.user)}" ${m.user === t.lead ? "selected" : ""}>${esc(m.name)}</option>`))
+			.join("");
+		const report = t.report
+			? `<span class="vx-pill ${t.report.in ? "in" : "miss"}">${t.report.in ? __("Report in") : __("Report missing")}</span>`
+			: `<span class="vx-pill off">${__("Not expected")}</span>`;
+		const goals = t.goals.length
+			? t.goals
+					.map(
+						(g) => `<li><div><b>${esc(g.metric_label)}</b> <small>${esc(__(g.period))}${g.inherited_from ? " · " + __("every team") : ""}</small></div>
+							${ui.goal_bar(g.actual, g.target_value, ui.status_bar_class(g.status))}</li>`
+					)
+					.join("")
+			: `<li class="vx-muted">${__("No goals yet")}</li>`;
+		return `<div class="vx-panel vx-team-card">
+			<div class="vx-ph"><div><h3>${esc(t.label)}</h3><p>${t.members.length === 1 ? __("1 person") : __("{0} people", [t.members.length])} · ${report}</p></div>
+				<button type="button" class="vx-btn sm" data-figures="${esc(t.team)}">${__("Figures")}</button></div>
+			<label class="vx-s-field"><span>${__("Lead")}</span><select data-lead="${esc(t.team)}">${options}</select></label>
+			<p class="vx-small vx-muted">${esc(t.members.map((m) => m.name).join(", ") || __("No members yet"))}</p>
+			<ul class="vx-side-list">${goals}</ul>
+		</div>`;
+	}
+
+	function render() {
+		const d = state.data;
+		$when.text(d.weekend_note || __("Reports for {0}", [ui.date_in_words(d.report_day)]));
+		const team_options = `<option value="">${__("Pick a team")}</option>${d.teams.map((t) => `<option value="${esc(t.team)}">${esc(t.label)}</option>`).join("")}`;
+		const no_team = d.no_team.length
+			? `<section class="vx-row"><div class="vx-panel"><div class="vx-ph"><div><h3>${__("Staff without a team")}</h3><p>${__("Pick a team and it is saved")}</p></div></div>
+				<ul class="vx-side-list">${d.no_team
+					.map((p) => `<li><div><b>${esc(p.name)}</b></div><label class="vx-s-field"><span class="sr-only">${__("Team for {0}", [esc(p.name)])}</span><select data-assign="${esc(p.user)}">${team_options}</select></label></li>`)
+					.join("")}</ul></div></section>`
+			: "";
+		$body.html(`<section class="vx-row vx-team-grid">${d.teams.map(team_card).join("") || `<div class="vx-empty">${__("No active teams.")}</div>`}</section>${no_team}`);
+	}
+
+	function load() {
+		frappe.call({ method: API + "get_teams" }).then((r) => {
+			if (!r || !r.message) return;
+			state.data = r.message;
+			render();
+		});
+	}
+
+	$body.on("change", "[data-lead]", function () {
+		frappe.call({ method: API + "set_team_lead", args: { team: this.dataset.lead, user: this.value } }).then((r) => {
+			if (r && r.message) toast(r.message.message);
+			load();
+		});
+	});
+	$body.on("change", "[data-assign]", function () {
+		if (!this.value) return;
+		frappe.call({ method: API + "assign_team", args: { user: this.dataset.assign, team: this.value } }).then((r) => {
+			if (r && r.message) toast(r.message.message);
+			load();
+		});
+	});
+	$body.on("click", "[data-figures]", function () {
+		vertex_outreach.team_panel(this.dataset.figures, { period: "Week" });
+	});
+	wrapper.vo_reload = () => state.data && load();
+	load();
+};
+
+frappe.pages["vertex-teams"].on_page_show = function (wrapper) {
+	if (wrapper.vo_reload) wrapper.vo_reload();
+};

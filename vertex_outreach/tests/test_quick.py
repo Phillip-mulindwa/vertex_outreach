@@ -153,7 +153,7 @@ class TestUpload(QuickTestCase):
 		guard = (APP / "public" / "js" / "checker_routes.js").read_text()
 		self.assertIn('boot.uploads_on_my_work && first === "report-import"', guard)
 		rail = (APP / "public" / "js" / "vertex_ui.js").read_text()
-		self.assertIn('item.key === "report-import" && frappe.boot.uploads_on_my_work', rail)
+		self.assertNotIn("report-import", rail)  # the rail's Reports is the Vertex page
 		js = PAGE_JS.read_text()
 		for forbidden in ("new_doc", "set_route", "/app/report-import", "/app/partner-win", "/app/meeting-log",
 			"/app/outreach-contact", "frappe.open_in_new_tab"):

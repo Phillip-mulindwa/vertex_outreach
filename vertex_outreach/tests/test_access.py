@@ -129,7 +129,7 @@ class TestCheckerDesk(CheckerTestCase):
 		self.assertTrue({"Users", "Build", "Outreach", "Outreach Admin", "Meetings"} <= set(names))
 
 	def test_checker_lands_on_check_leads_after_login(self):
-		for user, home_page in ((CHECKER, access.CHECK_LEADS_ROUTE), (MANAGER, "/app")):
+		for user, home_page in ((CHECKER, access.CHECK_LEADS_ROUTE), (MANAGER, access.DASHBOARD_ROUTE)):
 			frappe.set_user(user)
 			with (
 				patch.object(frappe, "request", SimpleNamespace(path="/api/method/login")),
@@ -157,10 +157,10 @@ class TestCheckerDesk(CheckerTestCase):
 		self.assertEqual(bootinfo["user"]["can_read"], [CONTACT, "Country"])
 		self.assertEqual(sorted(bootinfo["page_info"]), ["check-leads", "print"])
 
-		frappe.set_user(MANAGER)
+		frappe.set_user(MANAGER)  # not trimmed; lands on the Operations Dashboard
 		bootinfo = boot()
 		access.trim_checker_boot(bootinfo)
-		self.assertEqual(bootinfo, boot())
+		self.assertEqual(bootinfo, {**boot(), "outreach_home": access.DASHBOARD_PAGE})
 
 
 def desk_opens(bootinfo, path):

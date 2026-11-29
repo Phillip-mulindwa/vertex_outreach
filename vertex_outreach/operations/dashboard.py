@@ -62,6 +62,11 @@ def get_dashboard(date: str | None = None, team: str | None = None, period: str 
 
 
 def _build(day, team, period, scope) -> dict:
+	with metrics.shared_reads():
+		return _build_payload(day, team, period, scope)
+
+
+def _build_payload(day, team, period, scope) -> dict:
 	from_date, to_date = metrics.period_range(day, period)
 	users = _users_for(team, scope)
 	by_user = metrics.per_user(from_date, to_date, users)
@@ -97,22 +102,27 @@ def _build(day, team, period, scope) -> dict:
 				**by_user[user],
 			}
 		)
+	# Reports are counted per team (the lead reports for everyone), over working days only
+	reports = metrics.team_reports(day, period, users)
+	short = {t for t, x in reports["teams"].items() if x["in"] < x["expected"]}
 	for r in rows:
-		# Missing: Active and no report in the period. On leave is shown but never missing.
-		r["missing"] = r["status"] == ACTIVE and not r["report_in"]
+		# Missing: Active, in a team, and the team's report is missing. On leave is never missing;
+		# staff without a team show under "staff without a team" instead.
+		r["missing"] = r["status"] == ACTIVE and r["team"] in short
 	rows.sort(key=lambda r: (not r["missing"], -r["meetings_held"], r["name"].lower()))
-	expected = [r for r in rows if r["status"] == ACTIVE]
-	report_times = first_report_times(day, users) if period == "Day" else {}
+	report_times = first_report_times(reports["dates"][0], users) if period == "Day" else {}
 	for r in rows:
 		r["report_at"] = report_times.get(r["user"])
 	panels = goal_panels(day, period, team, scope, rows)
+	leads = team_leads()
 	for card in panels["team_cards"]:
-		members = [r for r in expected if r["team"] == card["team"]]
-		card["reports_in"] = sum(1 for r in members if r["report_in"])
-		card["reports_expected"] = len(members)
-		card["missing"] = sum(1 for r in members if r["missing"])
-		lead = frappe.db.get_value("Team", card["team"], "team_lead")
-		card["lead_name"] = (frappe.db.get_value("User", lead, "full_name") or lead) if lead else None
+		mine = reports["teams"].get(card["team"], {"in": 0, "expected": 0})
+		card["reports_in"] = mine["in"]
+		card["reports_expected"] = mine["expected"]
+		card["missing"] = mine["expected"] - mine["in"]
+		card["lead_name"] = leads.get(card["team"], {}).get("lead_name")
+		card["label"] = leads.get(card["team"], {}).get("label", card["team"])
+	day_reports = reports if period == "Day" else metrics.team_reports(day, "Day", users)
 	sla = panels["sla_card"]
 	sla_left = max((sla["target"] or 0) - sla["actual"], 0)
 	prev_from, prev_to = metrics.period_range(from_date - timedelta(days=1), period)
@@ -127,8 +137,15 @@ def _build(day, team, period, scope) -> dict:
 		"columns": [{"metric": m, "label": _(metrics.METRIC_LABELS[m])} for m in metrics.METRICS],
 		"rows": rows,
 		"totals": metrics.total(rows),
-		"reports": {"in": sum(1 for r in expected if r["report_in"]), "expected": len(expected)},
-		"attention": {**needs_attention(day, team, scope), "goals_below_concern": panels["below_concern"]},
+		"reports": {
+			"in": reports["in"],
+			"expected": reports["expected"],
+			"unit": "teams" if period == "Day" else "team days",
+			"day": str(reports["dates"][0]) if period == "Day" else None,
+			"note": weekend_note(day) if period == "Day" else None,
+		},
+		"attention": {**needs_attention(day, team, scope, day_reports, leads),
+			"goals_below_concern": panels["below_concern"]},
 		"team_cards": panels["team_cards"],
 		"sla_card": panels["sla_card"],
 		# for the comparisons under the headline figures
@@ -142,6 +159,20 @@ def _build(day, team, period, scope) -> dict:
 		"sla_needed_per_day": math.ceil(sla_left / remaining_working_days(day, period)) if sla_left else 0,
 		"signed_no_portal": signed_without_portal(users),
 	}
+
+
+def weekend_note(day) -> str | None:
+	"""On a Saturday or Sunday the day's report status is the last working day's."""
+	if metrics.is_working_day(day):
+		return None
+	return _("It's the weekend, so these are {0}'s reports").format(
+		_(metrics.last_working_day(day).strftime("%A")))
+
+
+def team_leads() -> dict[str, dict]:
+	from vertex_outreach.operations.setup import team_leads as leads
+
+	return leads()
 
 
 def remaining_working_days(day, period: str) -> int:
@@ -321,28 +352,25 @@ def get_records(metric: str, date: str | None = None, period: str | None = "Day"
 	return {"metric": metric, "label": _(metrics.METRIC_LABELS[metric]), "records": rows}
 
 
-def needs_attention(day, team, scope) -> dict:
-	"""Active staff with no report for the day, rows with warnings that day, open duplicate claims."""
+def needs_attention(day, team, scope, reports: dict | None = None, leads: dict | None = None) -> dict:
+	"""Teams with no report for the day (the last working day on a weekend), rows with warnings
+	that day, open duplicate claims, and staff without a team."""
 	users = _users_for(team, scope)
-	active = [s for s in _staff(team, scope) if s.status == "Active"]
-	reported = set(
-		frappe.get_all(
-			"Report Import Row",
-			filters={"row_date": day, "status": ["in", ["Imported", "Updated", "Warning", "Duplicate"]],
-				"staff": ["in", [s.user for s in active] or [""]]},
-			pluck="staff",
-			distinct=True,
-		)
-	)
-	row_filters = {"row_date": day, "status": "Warning"}
+	reports = reports or metrics.team_reports(day, "Day", users)
+	leads = leads or team_leads()
+	report_day = reports["dates"][0]
+	row_filters = {"row_date": report_day, "status": "Warning"}
 	win_filters = {"review_status": "Pending review", "removed_from_source": 0}
 	if users is not None:
 		row_filters["staff"] = ["in", users or [""]]
 		win_filters["credited_to"] = ["in", users or [""]]
 	return {
 		"no_report": [
-			{"user": s.user, "name": s.full_name or s.user} for s in active if s.user not in reported
+			{"team": t, "name": leads.get(t, {}).get("label", t)}
+			for t, x in reports["teams"].items()
+			if x["in"] < x["expected"]
 		],
+		"report_day": str(report_day),
 		# Staff Profiles still waiting for a team
 		"no_team": [{"user": s.user, "name": s.full_name or s.user} for s in _staff(team, scope) if not s.team],
 		"warning_rows": frappe.db.count("Report Import Row", row_filters),
@@ -388,16 +416,15 @@ def _card(metric: str) -> dict:
 
 @frappe.whitelist()
 def card_reports_in_today(filters=None) -> str:
-	"""'X of Y': Active staff in scope with a report for today, of all Active staff in scope."""
-	day = getdate(today())
+	"""'X of Y': teams in scope with a report for today (the last working day on a weekend), of
+	the teams expected to report. Someone who sees only some people sees their whole teams."""
 	users = _card_users()
-	filters = {"status": ACTIVE}
 	if users is not None:
-		filters["user"] = ["in", users or [""]]
-	active = frappe.get_all("Staff Profile", filters=filters, pluck="user")
-	reported = metrics.per_user(day, day, active or [""])
-	count = sum(1 for u in active if reported.get(u, {}).get("report_in"))
-	return _("{0} of {1}").format(count, len(active))
+		teams = metrics.user_teams()
+		mine = {teams.get(u) for u in users} - {"", None}
+		users = [u for u, t in teams.items() if t in mine]
+	reports = metrics.team_reports(getdate(today()), "Day", users)
+	return _("{0} of {1}").format(reports["in"], reports["expected"])
 
 
 @frappe.whitelist()

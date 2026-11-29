@@ -32,6 +32,15 @@ TEAM_LEAD = "Team Lead"
 SEE_ALL_ROLES = ("Operations Director", "Outreach Manager", "System Manager")
 MY_WORK_PAGE = "my-work"
 MY_WORK_ROUTE = f"/app/{MY_WORK_PAGE}"
+DASHBOARD_PAGE = "ops-dashboard"
+DASHBOARD_ROUTE = f"/app/{DASHBOARD_PAGE}"
+# land on the Operations Dashboard
+MANAGER_ROLES = ("Operations Director", "Outreach Manager")
+# use the Vertex pages, so the desk's workspaces (Frappe's own and Operations) are hidden from them,
+# unless they are also System Manager
+VERTEX_ROLES = (*MANAGER_ROLES, "Team Lead", "Daily Reporter")
+# this app's workspace the Vertex pages replace (its lists are the raw Frappe ones)
+REPLACED_WORKSPACES = ("Operations",)
 # A checker who also sends daily reports may open, besides Check Leads: My Work, their own Report
 # Imports and Meeting Logs, and their own goals (read only). Every other operations list, form,
 # page and workspace stays closed to them.
@@ -87,12 +96,40 @@ def lands_on_my_work(user: str | None = None) -> bool:
 	return (DAILY_REPORTER in roles or TEAM_LEAD in roles) and not any(r in roles for r in SEE_ALL_ROLES)
 
 
+def lands_on_dashboard(user: str | None = None) -> bool:
+	"""The Operations Director and Outreach Managers (checkers never are: they have neither)."""
+	user = user or frappe.session.user
+	if user == "Administrator" or is_checker(user):
+		return False
+	return not set(MANAGER_ROLES).isdisjoint(frappe.get_roles(user))
+
+
+def hidden_workspaces(user: str | None = None) -> set[str] | None:
+	"""Workspaces kept out of the sidebar of someone who uses the Vertex pages: every workspace from
+	another app (Frappe's own) and Operations. None: hide nothing (System Manager sees everything,
+	and so does anyone without a Vertex role)."""
+	user = user or frappe.session.user
+	roles = frappe.get_roles(user)
+	if user == "Administrator" or WORKSPACE_ROLE in roles or set(VERTEX_ROLES).isdisjoint(roles):
+		return None
+	others = frappe.get_all("Workspace", filters={"module": ["!=", OWN_MODULE]}, pluck="name")
+	return {*others, FALLBACK_WORKSPACE, *REPLACED_WORKSPACES}
+
+
+def without_hidden(pages, hidden: set[str] | None):
+	if pages is None or not hidden:
+		return pages
+	return [p for p in pages if (p.get("name") if isinstance(p, dict) else p.name) not in hidden]
+
+
 def home_route(user: str | None = None) -> str | None:
 	"""Where this user lands after logging in, when it isn't the desk's default."""
 	if is_checker(user):
 		return CHECK_LEADS_ROUTE
 	if lands_on_my_work(user):
 		return MY_WORK_ROUTE
+	if lands_on_dashboard(user):
+		return DASHBOARD_ROUTE
 	if is_meeting_logger_only(user):
 		return MEETING_LOG_ROUTE
 	return None
@@ -151,8 +188,13 @@ def trim_checker_boot(bootinfo):
 		bootinfo["outreach_home"] = MY_WORK_PAGE  # read by checker_routes.js
 		# staff upload on My Work and never open the Report Import form (checker_routes.js)
 		bootinfo["uploads_on_my_work"] = True
+	elif lands_on_dashboard():
+		bootinfo["outreach_home"] = DASHBOARD_PAGE
 	elif is_meeting_logger_only():
 		bootinfo["outreach_home"] = MEETING_LOG_PATH
+	hidden = hidden_workspaces()
+	if hidden and bootinfo.get("allowed_workspaces") is not None:
+		bootinfo["allowed_workspaces"] = without_hidden(bootinfo["allowed_workspaces"], hidden)
 	if not is_checker():
 		return
 	reporting = is_reporting_checker()
@@ -190,6 +232,7 @@ def workspace_sidebar_items():
 	items = get_workspace_sidebar_items()
 	if is_checker():
 		items["pages"] = checker_workspaces(items.get("pages"))
+	items["pages"] = without_hidden(items.get("pages"), hidden_workspaces())
 	return items
 
 

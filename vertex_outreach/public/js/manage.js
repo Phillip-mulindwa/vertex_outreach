@@ -1,0 +1,176 @@
+// Copyright (c) 2026, Vertex International Recruitment and contributors
+// For license information, please see license.txt
+
+// In-place panels for managers, opened from the Operations Dashboard, Reports, Partner wins and
+// Teams (vertex_outreach.operations.manage): the duplicate review, the report rows that need a
+// look, staff without a team, and uploading a report. None of them opens a Frappe list or form.
+frappe.provide("vertex_outreach");
+
+(function () {
+	const API = "vertex_outreach.operations.manage.";
+	const call = (method, args = {}) => frappe.call({ method, args }).then((r) => r && r.message);
+	const ui = () => vertex_outreach.ui;
+	const esc = (v) => vertex_outreach.ui.esc(v);
+	const day_text = (d) => (d ? moment(d).format("ddd D MMM") : "");
+
+	// The duplicate review: each claim beside the win it would replace, Approve or Reject in place.
+	vertex_outreach.review_panel = function (after) {
+		const panel = ui().side_panel(__("Claims to decide"), { sub: __("The same company and win claimed twice") });
+		function load() {
+			call(API + "pending_claims").then((d) => {
+				if (!d) return;
+				panel.$body.html(
+					d.claims.length
+						? `<ul class="vx-side-list">${d.claims
+								.map(
+									(c, i) => `<li class="vx-claim" data-i="${i}">
+										<div><b>${esc(c.company)}</b> · ${esc(c.what)} <small>${esc(day_text(c.date))}</small></div>
+										<p class="vx-small">${__("Claimed by {0} ({1})", [esc(c.claimed_by.name), esc(c.claimed_by.team)])}${
+											c.counted_for ? ` · ${__("counted for {0} ({1}) on {2}", [esc(c.counted_for.name), esc(c.counted_for.team), esc(day_text(c.counted_on))])}` : ""
+										}</p>
+										${c.reason ? `<p class="vx-small vx-muted">“${esc(c.reason)}”</p>` : ""}
+										<label class="vx-s-field"><span>${__("Why (optional)")}</span><input type="text" class="vx-claim-why"></label>
+										<div class="vx-row-btns">
+											<button type="button" class="vx-btn sm pri" data-decide="Approved">${__("Count it for {0}", [esc(c.claimed_by.name)])}</button>
+											<button type="button" class="vx-btn sm" data-decide="Rejected">${__("Keep it as it is")}</button>
+										</div>
+									</li>`
+								)
+								.join("")}</ul>`
+						: `<p class="vx-muted">${__("Nothing waiting. Every claim has been decided.")}</p>`
+				);
+				panel.$body.off("click").on("click", "[data-decide]", function () {
+					const $li = $(this).closest(".vx-claim");
+					const c = d.claims[Number($li.data("i"))];
+					$li.find("button").prop("disabled", true);
+					frappe
+						.call({
+							method: "vertex_outreach.vertex_outreach.doctype.partner_win.partner_win.review_claim",
+							args: { name: c.id, decision: this.dataset.decide, reason: $li.find(".vx-claim-why").val() },
+						})
+						.then((r) => {
+							if (!r || !r.message) return;
+							frappe.show_alert({
+								message: esc(this.dataset.decide === "Approved"
+									? __("{0} now counts for {1}", [c.company, c.claimed_by.name])
+									: __("{0} stays counted as it was", [c.company])),
+								indicator: "green",
+							});
+							load();
+							if (after) after();
+						});
+				});
+			});
+		}
+		load();
+		return panel;
+	};
+
+	// The rows of one report (or of one day) that need a look, in plain words.
+	vertex_outreach.report_rows_panel = function (args, title) {
+		const panel = ui().side_panel(title || __("Rows to check"));
+		call(API + "report_rows", args).then((d) => {
+			if (!d) return;
+			panel.$body.html(
+				d.rows.length
+					? `<ul class="vx-side-list">${d.rows
+							.map(
+								(r) => `<li><div><b>${__("Row {0}", [r.row])}</b> ${esc(r.company)} <span class="vx-pill ${r.needs_fixing ? "miss" : "warn"}">${
+									r.needs_fixing ? __("Needs fixing") : __("Worth a look")
+								}</span></div><p class="vx-small">${esc(r.reason)}</p><small class="vx-muted">${esc(r.staff)} · ${esc(day_text(r.date))}</small></li>`
+							)
+							.join("")}</ul>`
+					: `<p class="vx-muted">${__("Every row was read without problems.")}</p>`
+			);
+		});
+		return panel;
+	};
+
+	// Staff without a team: pick a team and it is saved (two clicks).
+	vertex_outreach.assign_panel = function (after) {
+		const panel = ui().side_panel(__("Staff without a team"));
+		function load() {
+			call(API + "get_teams").then((d) => {
+				if (!d) return;
+				const options = `<option value="">${__("Pick a team")}</option>${d.teams.map((t) => `<option value="${esc(t.team)}">${esc(t.label)}</option>`).join("")}`;
+				panel.$body.html(
+					d.no_team.length
+						? `<ul class="vx-side-list">${d.no_team
+								.map(
+									(p) => `<li><div><b>${esc(p.name)}</b></div>
+										<label class="vx-s-field"><span class="sr-only">${__("Team for {0}", [esc(p.name)])}</span>
+										<select data-user="${esc(p.user)}">${options}</select></label></li>`
+								)
+								.join("")}</ul>`
+						: `<p class="vx-muted">${__("Everyone is in a team.")}</p>`
+				);
+				panel.$body.off("change").on("change", "select[data-user]", function () {
+					if (!this.value) return;
+					call(API + "assign_team", { user: this.dataset.user, team: this.value }).then((r) => {
+						if (!r) return;
+						frappe.show_alert({ message: esc(r.message), indicator: "green" });
+						load();
+						if (after) after();
+					});
+				});
+			});
+		}
+		load();
+		return panel;
+	};
+
+	// Upload a daily report in place: pick a file, see it read, then a plain summary.
+	vertex_outreach.upload_report_panel = function (after) {
+		const panel = ui().side_panel(__("Upload a report"));
+		const template = "/api/method/vertex_outreach.operations.setup.download_template";
+		panel.$body.html(`<p>${__("Pick the daily report file (.xlsx or .csv).")}</p>
+			<input type="file" class="vx-up-file" accept=".xlsx,.csv" aria-label="${__("Report file")}">
+			<div class="vx-s-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i style="width:0%"></i></div>
+			<p class="vx-up-text" role="status"></p><ul class="vx-s-fix"></ul>
+			<p class="vx-small"><a href="${template}">${__("Download the template")}</a></p>`);
+		const $text = panel.$body.find(".vx-up-text");
+		const progress = (pct, text) => {
+			panel.$body.find(".vx-s-progress").prop("hidden", false).attr("aria-valuenow", pct).find("i").css("width", `${pct}%`);
+			if (text) $text.text(text);
+		};
+		function poll(name, tries = 0) {
+			call("vertex_outreach.operations.quick.upload_result", { upload: name }).then((r) => {
+				if (!r) return;
+				if (!r.done) {
+					progress(Math.min(95, 70 + tries * 3), r.text);
+					return setTimeout(() => document.body.contains(panel.$body[0]) && poll(name, tries + 1), 1500);
+				}
+				progress(100, r.text);
+				panel.$body.find(".vx-s-fix").html(r.fix.map((f) => `<li>${esc(__("Row {0}: {1}", [f.row, f.reason]))}</li>`).join(""));
+				if (after) after();
+			});
+		}
+		panel.$body.on("change", ".vx-up-file", function () {
+			const file = this.files && this.files[0];
+			if (!file) return;
+			const form = new FormData();
+			form.append("file", file, file.name);
+			form.append("is_private", 1);
+			form.append("folder", "Home");
+			const xhr = new XMLHttpRequest();
+			xhr.open("POST", "/api/method/upload_file");
+			xhr.setRequestHeader("Accept", "application/json");
+			xhr.setRequestHeader("X-Frappe-CSRF-Token", frappe.csrf_token);
+			xhr.upload.onprogress = (e) => e.lengthComputable && progress(Math.round((60 * e.loaded) / e.total), __("Uploading…"));
+			xhr.onerror = () => progress(0, __("The file could not be uploaded. Check your connection and try again."));
+			xhr.onload = () => {
+				let url = null;
+				try {
+					url = JSON.parse(xhr.responseText).message.file_url;
+				} catch (e) {
+					url = null;
+				}
+				if (xhr.status !== 200 || !url) return progress(0, __("The file could not be uploaded. Try again."));
+				progress(65, __("Reading your file…"));
+				call("vertex_outreach.operations.quick.upload_report", { file_url: url }).then((r) => r && poll(r.upload));
+			};
+			xhr.send(form);
+		});
+		return panel;
+	};
+})();

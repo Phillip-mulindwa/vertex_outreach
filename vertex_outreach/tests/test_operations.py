@@ -448,9 +448,14 @@ class TestFixtureImport(OperationsTestCase):
 
 	def test_needs_attention(self):
 		data = dashboard.get_dashboard(date="2026-11-24")
-		missing = {s["user"] for s in data["attention"]["no_report"]}
-		self.assertIn(self.brian, missing)  # Brian's only 24 Nov row has the bad date
-		self.assertNotIn(self.chloe, missing)
+		# one report per team: Amina reported for Team 1 and Chloe for Team 2, so neither is
+		# missing although Brian's only 24 Nov row has the bad date
+		self.assertEqual(data["attention"]["no_report"], [])
+		frappe.db.sql("delete from `tabReport Import Row` where staff = %s", self.chloe)
+		metrics.clear_cache()
+		data = dashboard.get_dashboard(date="2026-11-24")
+		self.assertEqual(data["attention"]["no_report"], [{"team": "Team 2", "name": "Team 2"}])
+		self.assertEqual(data["attention"]["report_day"], "2026-11-24")
 		self.assertEqual(data["attention"]["duplicate_claims"], 1)
 		self.assertEqual(data["attention"]["warning_rows"], frappe.db.count(
 			"Report Import Row", {"row_date": "2026-11-24", "status": "Warning"}))
@@ -490,32 +495,35 @@ class TestFixtureImport(OperationsTestCase):
 		metrics.clear_cache()
 		data = dashboard.get_dashboard(date="2026-11-24")
 		rows = {r["user"]: r for r in data["rows"]}
-		tess = rows[self.users["tess.lead"]]  # Active, no records at all
+		tess = rows[self.users["tess.lead"]]  # Active, no records at all, but Amina reported for Team 1
 		self.assertEqual({m: tess[m] for m in metrics.METRICS}, metrics.empty())
-		self.assertTrue(tess["missing"])
+		self.assertFalse(tess["missing"])
 		brian = rows[self.brian]  # on leave and no report that day: shown, never missing
 		self.assertEqual((brian["status"], brian["report_in"], brian["missing"]), ("On leave", 0, False))
 		self.assertFalse(rows[self.amina]["missing"])
-		self.assertEqual(
-			[r["name"] for r in data["rows"]], ["Tess Lead", "Amina Okello", "Chloe Nakato", "Brian Mutua"]
-		)
-		self.assertEqual(data["reports"], {"in": 2, "expected": 3})  # Amina and Chloe, of all but Brian
-		self.assertNotIn(self.brian, {s["user"] for s in data["attention"]["no_report"]})
+		self.assertEqual(len(data["rows"]), 4)
+		# reports in counts teams, not staff profiles
+		self.assertEqual((data["reports"]["in"], data["reports"]["expected"], data["reports"]["unit"]), (2, 2, "teams"))
+		# Team 2's report missing: everyone Active in Team 2 is marked, and listed first
+		frappe.db.sql("delete from `tabReport Import Row` where staff = %s and row_date = '2026-11-24'", self.chloe)
+		metrics.clear_cache()
+		data = dashboard.get_dashboard(date="2026-11-24")
+		self.assertEqual((data["reports"]["in"], data["reports"]["expected"]), (1, 2))
+		self.assertEqual([(r["name"], r["missing"]) for r in data["rows"]][0], ("Chloe Nakato", True))
 
 	def test_missing_staff_sort_before_busier_ones(self):
 		data = dashboard.get_dashboard(date="2026-11-26")
 		held = [(r["missing"], r["meetings_held"]) for r in data["rows"]]
 		self.assertEqual(held, sorted(held, key=lambda x: (not x[0], -x[1])))
-		self.assertTrue(held[0][0])  # Tess sent nothing on 26 Nov
 
 	def test_workspace_number_cards(self):
 		with patch("vertex_outreach.operations.dashboard.today", return_value="2026-11-26"):
-			self.assertEqual(dashboard.card_reports_in_today(), "3 of 4")
+			self.assertEqual(dashboard.card_reports_in_today(), "2 of 2")  # Team 1 and Team 2
 			self.assertEqual(dashboard.card_slas_today()["value"], 1)  # Rift Valley
 			self.assertEqual(dashboard.card_portal_today()["value"], 1)
 			self.assertEqual(dashboard.card_open_duplicate_claims()["value"], 1)
-			frappe.set_user(self.users["tess.lead"])  # Amina, Brian and herself
-			self.assertEqual(dashboard.card_reports_in_today(), "2 of 3")
+			frappe.set_user(self.users["tess.lead"])  # her team
+			self.assertEqual(dashboard.card_reports_in_today(), "1 of 1")
 			self.assertEqual(dashboard.card_open_duplicate_claims()["value"], 1)  # Amina's claim
 			frappe.set_user(self.chloe)  # a reporter sees only her own
 			self.assertEqual(dashboard.card_reports_in_today(), "1 of 1")
