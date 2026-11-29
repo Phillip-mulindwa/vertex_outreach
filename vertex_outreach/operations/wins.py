@@ -44,6 +44,9 @@ from vertex_outreach.operations import goals
 from vertex_outreach.operations.scope import DAILY_REPORTER, REVIEW_ROLES, TEAM_LEAD
 
 MANUAL, IMPORT, QUICK, BULK = "Manual", "Import", "Quick", "Bulk"
+# sent with the day's report from My Work (operations.daily_report); like Import, it changes only
+# by sending the report again
+DAILY_REPORT = "Daily report"
 # entered by hand on My Work: the single form (Manual), the companies list (Quick) or a pasted
 # list (Bulk). They follow the same rules; Import wins come from daily reports.
 HAND = (MANUAL, QUICK, BULK)

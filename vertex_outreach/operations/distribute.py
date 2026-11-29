@@ -220,7 +220,7 @@ def credited_win(lead: str, win_type: str, exclude: str | None = None):
 	)
 
 
-def upsert_win(row, lead: str, company: str, win_type: str, claimed: bool) -> str | None:
+def upsert_win(row, lead: str, company: str, win_type: str, claimed: bool, source: str | None = None) -> str | None:
 	name = frappe.db.get_value(PARTNER_WIN, {"import_row_key": row.row_key, "win_type": win_type}, "name")
 	if not claimed:
 		if name:  # ticked on an earlier upload, not any more
@@ -245,6 +245,7 @@ def upsert_win(row, lead: str, company: str, win_type: str, claimed: bool) -> st
 			"win_date": row.date,
 			"credited_to": row.staff,
 			"import_row_key": row.row_key,
+			**({"source": source} if source else {}),
 		}
 	)
 	original = credited_win(lead, win_type)

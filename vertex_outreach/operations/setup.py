@@ -96,9 +96,31 @@ def seed_template():
 	doc.insert(ignore_permissions=True)
 
 
+def seed_report_template():
+	"""The template behind reports sent from My Work ("Send today's report"): its own, so an Excel
+	upload and a report sent from My Work never take each other's rows out."""
+	from vertex_outreach.operations.daily_report import TEMPLATE
+
+	if frappe.db.exists(IMPORT_TEMPLATE, TEMPLATE):
+		return
+	frappe.get_doc(
+		{
+			"doctype": IMPORT_TEMPLATE,
+			"template_name": TEMPLATE,
+			"source_kind": "Upload",
+			"header_row": 1,
+			"columns": [
+				{"target_field": target, "accepted_headers": "\n".join([header, *others])}
+				for target, (header, others) in TARGETS.items()
+			],
+		}
+	).insert(ignore_permissions=True)
+
+
 def after_migrate():
 	seed_teams()
 	seed_template()
+	seed_report_template()
 
 
 # The template XLSX

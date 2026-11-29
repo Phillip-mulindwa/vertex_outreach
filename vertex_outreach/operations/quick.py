@@ -96,18 +96,23 @@ def get_home() -> dict:
 	full_name = frappe.db.get_value("User", user, "full_name") or user
 	# on a weekend, the last working day's report (weekends never count as missing)
 	report_day = metrics.last_working_day(day)
+	team = my_team(user)
+	# the team's report (a lead reports for everyone): the first time any of it came in
+	times = first_report_times(report_day, goals.members(team) if team else [user])
 	return {
 		"date": str(day),
 		"first_name": full_name.split()[0],
-		"report_at": first_report_times(report_day, [user]).get(user),
+		"report_at": min(times.values()) if times else None,
 		"report_day": str(report_day),
 		# on a weekend the line reads "Friday's report: ..." (None on a working day: "Today's report")
 		"report_weekday": None if report_day == day else _(report_day.strftime("%A")),
-		"team": my_team(user),
+		"team": team,
 		"goal": main_goal(user, day),
 		"recent": recently_added(user, day),
 		"can": {
 			"upload": bool(frappe.has_permission("Report Import", "create")),
+			# Send today's report: the team's day on one screen (operations.daily_report)
+			"report": bool(team) and bool(frappe.has_permission("Report Import", "create")),
 			"mark": user == "Administrator" or not set(wins.WIN_ROLES).isdisjoint(frappe.get_roles(user)),
 			"log_meeting": user == "Administrator" or not set(_meeting_roles()).isdisjoint(frappe.get_roles(user)),
 		},

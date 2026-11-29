@@ -2,7 +2,8 @@
 // For license information, please see license.txt
 
 // My Work: the simplest screen, for staff and team leads. A greeting with today's report status,
-// three big buttons (upload today's report, mark SLAs and portal, log a meeting), one line for the
+// three big buttons (send today's report, mark SLAs and portal, log a meeting; uploading a file is
+// the smaller link beside the first, public/js/daily_report.js has the report), one line for the
 // team's main goal, and what they added today and yesterday (with Undo for today's own entries).
 // Everything comes from vertex_outreach.operations.quick; nothing here opens a desk form or list.
 
@@ -47,7 +48,14 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 					${report_line(d, sent)}</p>
 			</section>
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
-				${d.can.upload ? `<button type="button" class="vx-s-big" data-act="upload">${ui.ICONS.upload}<span>${__("Upload today's report")}</span></button>` : ""}
+				${
+					d.can.report
+						? `<div class="vx-s-first"><button type="button" class="vx-s-big vx-s-main-act" data-act="report">${ui.ICONS.work}<span>${__("Send today's report")}</span></button>
+							${d.can.upload ? `<button type="button" class="vx-s-link-btn" data-act="upload">${__("Upload a file instead")}</button>` : ""}</div>`
+						: d.can.upload
+						? `<button type="button" class="vx-s-big" data-act="upload">${ui.ICONS.upload}<span>${__("Upload today's report")}</span></button>`
+						: ""
+				}
 				${d.can.mark ? `<button type="button" class="vx-s-big" data-act="mark">${ui.ICONS.check}<span>${__("Mark SLAs and portal")}</span></button>` : ""}
 				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
 			</section>
@@ -116,6 +124,10 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		if (file) upload(file);
 	});
 	$main.on("click", "[data-act=mark]", () => render_mark());
+	$main.on("click", "[data-act=report]", () => {
+		state.view = "report";
+		vertex_outreach.daily_report($main, { on_back: () => load() });
+	});
 	$main.on("click", "[data-act=meeting]", () => vertex_outreach.log_meeting({}, load));
 	$main.on("click", "[data-undo]", function () {
 		const e = state.home.recent[Number(this.dataset.undo)];

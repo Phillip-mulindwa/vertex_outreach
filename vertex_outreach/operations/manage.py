@@ -199,7 +199,7 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 				"team": _team_label(teams.get(r.credited_to), leads),
 				"status": _(PLAIN_WIN_STATUS.get(wins.win_status(r), "")),
 				"review": r.review_status == PENDING_REVIEW and not r.removed_from_source,
-				"how": _("Daily report") if r.source == wins.IMPORT else _("Entered by hand"),
+				"how": _("Entered by hand") if r.source in wins.HAND else _("Daily report"),
 			}
 			for r in rows
 		],

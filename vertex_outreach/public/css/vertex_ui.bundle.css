@@ -1870,6 +1870,160 @@
 	}
 }
 
+/* Send today's report (public/js/daily_report.js): the first action on My Work, with the file
+   upload as a smaller link beside it; the report's rows are a table, stacked as cards on a phone */
+.vertex-ui .vx-s-first {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.vertex-ui .vx-s-first .vx-s-big {
+	flex: 1;
+}
+.vertex-ui .vx-s-link-btn {
+	align-self: flex-start;
+	border: 0;
+	background: none;
+	padding: 4px 2px;
+	color: var(--vx-brand-ink);
+	font: 600 13px/1.3 var(--vx-font);
+	text-decoration: underline;
+	cursor: pointer;
+}
+.vertex-ui .vx-dr-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	margin: 4px 0 12px;
+	color: var(--vx-body);
+}
+.vertex-ui .vx-dr-date {
+	margin: 0;
+}
+.vertex-ui .vx-dr-date .vx-uk-date {
+	width: 130px;
+}
+.vertex-ui .vx-dr-summary {
+	margin: 0 0 14px;
+	padding: 12px 14px;
+	border-radius: 12px;
+	background: var(--vx-mint-2);
+	color: var(--vx-on-mint);
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+.vertex-ui .vx-dr-note {
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--vx-amber-bg);
+	color: var(--vx-note-ink);
+}
+.vertex-ui .vx-dr-paste {
+	margin: 0 0 16px;
+}
+.vertex-ui .vx-dr-table {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+	background: var(--vx-panel);
+	border: 1px solid var(--vx-line);
+	border-radius: 14px;
+}
+.vertex-ui .vx-dr-table th {
+	padding: 10px 12px;
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--vx-muted);
+	text-align: left;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-dr-table td {
+	padding: 10px 12px;
+	vertical-align: top;
+	border-bottom: 1px solid var(--vx-line-2);
+}
+.vertex-ui .vx-dr-table td.r {
+	text-align: right;
+}
+.vertex-ui .vx-dr-co small,
+.vertex-ui .vx-dr-box small,
+.vertex-ui .vx-dr-table td > small {
+	display: block;
+	font-size: 12px;
+}
+.vertex-ui .vx-dr-box {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	margin: 0;
+	font-weight: 600;
+}
+.vertex-ui .vx-dr-box input {
+	width: 20px;
+	height: 20px;
+}
+.vertex-ui .vx-dr-box small {
+	flex-basis: 100%;
+}
+.vertex-ui .vx-dr-new-date {
+	margin-top: 8px;
+}
+.vertex-ui .vx-dr-foot {
+	position: sticky;
+	bottom: 0;
+	padding: 14px 0;
+	background: linear-gradient(to top, var(--vx-porcelain) 70%, transparent);
+}
+.vertex-ui .vx-dr-foot .vx-s-btn {
+	min-height: 48px;
+	padding: 0 28px;
+	font-size: 16px;
+}
+@media (max-width: 640px) {
+	.vertex-ui .vx-dr-table,
+	.vertex-ui .vx-dr-table tbody,
+	.vertex-ui .vx-dr-table tr,
+	.vertex-ui .vx-dr-table td {
+		display: block;
+		width: 100%;
+	}
+	.vertex-ui .vx-dr-table {
+		border: 0;
+		background: none;
+	}
+	.vertex-ui .vx-dr-table thead {
+		display: none;
+	}
+	.vertex-ui .vx-dr-table tr.vx-dr-row {
+		margin: 0 0 12px;
+		padding: 6px 4px;
+		border: 1px solid var(--vx-line);
+		border-radius: 14px;
+		background: var(--vx-panel);
+	}
+	.vertex-ui .vx-dr-table td {
+		border: 0;
+		padding: 6px 10px;
+	}
+	.vertex-ui .vx-dr-table td[data-label]:not(.vx-dr-co)::before {
+		content: attr(data-label);
+		display: block;
+		margin-bottom: 4px;
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--vx-muted);
+	}
+	.vertex-ui .vx-dr-table td.r {
+		text-align: left;
+	}
+	.vertex-ui .vx-dr-foot .vx-s-btn {
+		width: 100%;
+	}
+}
+
 /* Vertex pages: the rail is the only brand and navigation, so the desk navbar keeps only search,
    notifications and the user menu (no breadcrumb, no second logo). */
 body[data-route^="ops-dashboard"] .navbar .navbar-brand,

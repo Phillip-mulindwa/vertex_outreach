@@ -1,0 +1,310 @@
+// Copyright (c) 2026, Vertex International Recruitment and contributors
+// For license information, please see license.txt
+
+// Send today's report (My Work): the team's day on one screen, sent in one go
+// (vertex_outreach.operations.daily_report). Rows start with the meetings already booked for the
+// date and what was recorded during the day; a pasted list adds more companies. One row per
+// company: what happened, the meeting type (set from the company's history), SLA signed and
+// Portal given. A live line at the top sums it up. On a phone the rows stack as cards.
+frappe.provide("vertex_outreach");
+
+(function () {
+	const API = "vertex_outreach.operations.daily_report.";
+	const HELD = "Held";
+	const NO_SHOW = "No-show";
+	const RESCHEDULED = "Rescheduled";
+	const TYPES = ["New", "Second", "Follow-up"];
+	const PILL = { ready: "in", not_found: "miss", many: "warn", unreadable: "miss" };
+
+	const call = (method, args = {}, opts = {}) => frappe.call({ method: API + method, args, ...opts }).then((r) => r && r.message);
+
+	// "16 meetings: 9 new, 4 second, 3 follow-up · 2 no-shows · 1 rescheduled · 3 SLAs signed ·
+	// 1 portal given" (the server words the confirmation the same way)
+	function counts(rows) {
+		const held = rows.filter((r) => r.outcome === HELD);
+		return {
+			held: held.length,
+			new: held.filter((r) => r.type === "New").length,
+			second: held.filter((r) => r.type === "Second").length,
+			follow_up: held.filter((r) => r.type === "Follow-up").length,
+			no_shows: rows.filter((r) => r.outcome === NO_SHOW).length,
+			rescheduled: rows.filter((r) => r.outcome === RESCHEDULED).length,
+			slas: rows.filter((r) => r.sla).length,
+			portal: rows.filter((r) => r.portal).length,
+		};
+	}
+
+	function summary_text(c) {
+		const held = c.held === 1 ? __("1 meeting") : __("{0} meetings", [c.held]);
+		const parts = [__("{0}: {1} new, {2} second, {3} follow-up", [held, c.new, c.second, c.follow_up])];
+		if (c.no_shows) parts.push(c.no_shows === 1 ? __("1 no-show") : __("{0} no-shows", [c.no_shows]));
+		if (c.rescheduled) parts.push(__("{0} rescheduled", [c.rescheduled]));
+		parts.push(c.slas === 1 ? __("1 SLA signed") : __("{0} SLAs signed", [c.slas]));
+		parts.push(__("{0} portal given", [c.portal]));
+		return parts.join(" · ");
+	}
+
+	// Ticking Portal ticks SLA too, unless the company's SLA is already counted
+	function tick(row, box, on) {
+		row[box] = on;
+		if (box === "portal" && on && !row.sla && !(row.sla_state && row.sla_state.state === "done") && !row.sla_locked) row.sla = true;
+	}
+
+	vertex_outreach.daily_report = function ($main, opts = {}) {
+		const ui = vertex_outreach.ui;
+		const esc = ui.esc;
+		const state = { data: null, rows: [], lines: [], merged: 0, date: opts.date || null };
+
+		function title(d) {
+			return d.is_today ? __("Today's report") : __("{0}'s report", [esc(d.weekday)]);
+		}
+
+		function load(date) {
+			$main.html(`<div class="vx-dr">${ui.skeleton(6)}</div>`);
+			call("get_report", { date: date || state.date || "" }).then((d) => {
+				if (!d) return;
+				state.data = d;
+				state.date = d.date;
+				state.rows = d.rows;
+				state.lines = [];
+				state.merged = 0;
+				render();
+			});
+		}
+
+		function render() {
+			const d = state.data;
+			const locked = !d.editable;
+			$main.html(`<div class="vx-dr">
+				<div class="vx-s-head">
+					<button type="button" class="vx-s-btn ghost vx-dr-back">← ${__("Back")}</button>
+					<h1>${title(d)}</h1>
+				</div>
+				<div class="vx-dr-meta">
+					<span>${esc(d.team_label)}</span>
+					<label class="vx-s-field vx-dr-date"><span>${__("Report date")}</span></label>
+					${d.sent ? `<span class="vx-pill in">${__("Sent at {0}", [esc(d.sent.at)])}</span>` : `<span class="vx-pill miss">${__("Not sent yet")}</span>`}
+				</div>
+				${locked ? `<p class="vx-dr-note" role="note">${__("This report was sent on another day, so it can't be changed here. Ask Operations to change it.")}</p>` : ""}
+				<p class="vx-dr-summary" role="status" aria-live="polite"></p>
+				${locked ? "" : `<section class="vx-dr-paste" aria-label="${__("Add companies")}">
+					<label class="vx-s-field"><span>${__("Add companies: one per line, with their email, WhatsApp number or name")}</span>
+						<textarea class="vx-s-paste vx-dr-text" rows="3"></textarea></label>
+					<button type="button" class="vx-s-btn vx-dr-add">${__("Add to report")}</button>
+					<div class="vx-dr-lines"></div>
+				</section>`}
+				<div class="vx-dr-rows"></div>
+				${locked ? "" : `<div class="vx-dr-foot"><button type="button" class="vx-s-btn pri vx-dr-send">${d.sent ? __("Send the changes") : __("Send today's report")}</button></div>`}
+			</div>`);
+			const $date = $main.find(".vx-dr-date");
+			if (d.can_pick_date) {
+				ui.uk_date_input({ value: d.date, min: d.earliest, max: d.today, label: __("Report date"), on_change: (iso) => iso !== state.date && load(iso) }).$el.appendTo($date);
+			} else {
+				$date.append(`<b>${esc(ui.uk_date(d.date))}</b>`);
+			}
+			draw_rows();
+			draw_lines();
+		}
+
+		function draw_summary() {
+			$main.find(".vx-dr-summary").text(summary_text(counts(state.rows)));
+		}
+
+		function box_html(r, i, box, label) {
+			const st = r[`${box}_state`];
+			const disabled = !state.data.editable || r[`${box}_locked`] || (st && st.state === "done" && !r[box]);
+			const note = st ? st.text : "";
+			const review = r[box] && st && st.state === "other" ? __("Goes to Operations to check") : "";
+			return `<label class="vx-dr-box"><input type="checkbox" data-box="${box}" data-i="${i}" ${r[box] ? "checked" : ""} ${disabled ? "disabled" : ""}>
+				<span>${esc(label)}</span>${note ? `<small class="${st.state === "other" ? "vx-warn" : "vx-muted"}">${esc(note)}</small>` : ""}${review ? `<small class="vx-warn">${esc(review)}</small>` : ""}</label>`;
+		}
+
+		function draw_rows() {
+			draw_summary();
+			const $rows = $main.find(".vx-dr-rows");
+			if (!state.rows.length) {
+				$rows.html(`<p class="vx-s-empty">${__("No meetings booked for this day yet. Add companies above, or send the report as it is if there were none.")}</p>`);
+				return;
+			}
+			const editable = state.data.editable;
+			$rows.html(`<table class="vx-dr-table">
+				<thead><tr><th>${__("Company")}</th><th>${__("What happened")}</th><th>${__("Type")}</th><th>${__("SLA signed")}</th><th>${__("Portal given")}</th><th><span class="sr-only">${__("Remove")}</span></th></tr></thead>
+				<tbody>${state.rows
+					.map(
+						(r, i) => `<tr class="vx-dr-row" data-i="${i}">
+						<td class="vx-dr-co" data-label="${__("Company")}"><b>${esc(r.company)}</b>${r.contact ? `<small>${esc(r.contact)}</small>` : ""}</td>
+						<td data-label="${__("What happened")}"><div class="vx-dr-outcome"></div>${r.outcome === RESCHEDULED ? `<label class="vx-s-field vx-dr-new-date"><span>${__("New date")}</span></label>` : ""}</td>
+						<td data-label="${__("Type")}">${
+							r.outcome === NO_SHOW
+								? `<span class="vx-muted">—</span>`
+								: `<select class="vx-select vx-dr-type" data-i="${i}" aria-label="${__("Meeting type for {0}", [esc(r.company)])}" ${editable ? "" : "disabled"}>${TYPES.map(
+										(t) => `<option value="${t}" ${t === r.type ? "selected" : ""}>${esc(__(t))}</option>`
+									).join("")}</select>${r.type !== r.auto_type ? `<small class="vx-muted">${__("Changed from {0}", [esc(__(r.auto_type))])}</small>` : ""}`
+						}</td>
+						<td data-label="${__("SLA signed")}">${box_html(r, i, "sla", __("SLA signed"))}</td>
+						<td data-label="${__("Portal given")}">${box_html(r, i, "portal", __("Portal given"))}</td>
+						<td class="r">${editable ? `<button type="button" class="vx-s-btn ghost vx-dr-remove" data-i="${i}" aria-label="${__("Remove {0}", [esc(r.company)])}">${__("Remove")}</button>` : ""}</td>
+					</tr>`
+					)
+					.join("")}</tbody></table>`);
+			$rows.find(".vx-dr-row").each(function () {
+				const i = Number(this.dataset.i);
+				const r = state.rows[i];
+				const $seg = ui.segmented(
+					[
+						[HELD, __("Held")],
+						[NO_SHOW, __("No-show")],
+						[RESCHEDULED, __("Rescheduled")],
+					],
+					r.outcome,
+					(v) => {
+						r.outcome = v;
+						if (v !== RESCHEDULED) r.new_date = null;
+						draw_rows();
+					},
+					__("What happened with {0}", [r.company])
+				);
+				if (!editable) $seg.find("button").prop("disabled", true);
+				$(this).find(".vx-dr-outcome").append($seg);
+				if (r.outcome === RESCHEDULED) {
+					const min = frappe.datetime.add_days(state.data.date, 1);
+					const input = ui.uk_date_input({ value: r.new_date, min, label: __("New date"), on_change: (iso) => (r.new_date = iso) });
+					if (!editable) input.$el.prop("disabled", true);
+					input.$el.appendTo($(this).find(".vx-dr-new-date"));
+				}
+			});
+		}
+
+		function add_rows(rows) {
+			const have = new Set(state.rows.map((r) => r.lead || r.key));
+			let merged = 0;
+			for (const row of rows) {
+				if (have.has(row.lead || row.key)) {
+					merged += 1;
+					continue;
+				}
+				have.add(row.lead || row.key);
+				state.rows.push(row);
+			}
+			return merged;
+		}
+
+		function draw_lines() {
+			const $lines = $main.find(".vx-dr-lines");
+			if (!$lines.length) return;
+			const merged = state.merged ? `<p class="vx-s-small" role="status">${state.merged === 1 ? __("1 line was already in the report, so it was merged") : __("{0} lines were already in the report, so they were merged", [state.merged])}</p>` : "";
+			$lines.html(`${merged}<ul class="vx-s-list">${state.lines
+				.map((l, i) => {
+					let extra = "";
+					if (l.status === "not_found") {
+						const at = l.line.includes("@");
+						extra = `<div class="vx-s-inline" data-line="${i}">
+							<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(at ? "" : l.line)}"></label>
+							<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(at ? l.line : "")}"></label>
+							<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…"></label>
+							<button type="button" class="vx-s-btn vx-dr-inline-add" data-line="${i}">${__("Add")}</button>
+							<small class="vx-warn vx-dr-inline-msg"></small>
+						</div>`;
+					} else if (l.status === "many") {
+						extra = `<label class="vx-s-field"><span>${__("Which one?")}</span><select data-pick="${i}"><option value="">${__("Pick one")}</option>
+							${l.choices.map((c, j) => `<option value="${j}">${esc(c.company)}${c.contact ? ` (${esc(c.contact)})` : ""}</option>`).join("")}</select></label>`;
+					}
+					return `<li class="vx-s-prev"><span class="vx-s-what"><b>${esc(l.line)}</b>${extra}</span><span class="vx-pill ${PILL[l.status] || "off"}">${esc(l.text)}</span></li>`;
+				})
+				.join("")}</ul>`);
+		}
+
+		function matched(r) {
+			if (!r) return;
+			const ready = r.lines.filter((l) => l.status === "ready");
+			state.merged += r.merged + add_rows(ready.map((l) => l.row));
+			state.lines = state.lines.concat(r.lines.filter((l) => l.status !== "ready"));
+			draw_rows();
+			draw_lines();
+		}
+
+		$main.off(".vxdr");
+		$main.on("click.vxdr", ".vx-dr-back", () => opts.on_back && opts.on_back());
+		$main.on("click.vxdr", ".vx-dr-add", () => {
+			const text = $main.find(".vx-dr-text").val();
+			if (!text.trim()) return;
+			state.lines = [];
+			state.merged = 0;
+			call("match_lines", { text, date: state.date }, { freeze: true }).then((r) => {
+				$main.find(".vx-dr-text").val("");
+				matched(r);
+			});
+		});
+		$main.on("change.vxdr", "[data-pick]", function () {
+			const i = Number(this.dataset.pick);
+			const l = state.lines[i];
+			const c = l.choices[Number(this.value)];
+			if (!c) return;
+			call("match_lines", { lines: JSON.stringify([{ line: l.line, pick: { lead: c.lead, signed_partner: c.signed_partner } }]), date: state.date }).then((r) => {
+				if (!r) return;
+				state.lines.splice(i, 1);
+				matched(r);
+			});
+		});
+		$main.on("click.vxdr", ".vx-dr-inline-add", function () {
+			const i = Number(this.dataset.line);
+			const $box = $(this).closest(".vx-s-inline");
+			const v = {};
+			$box.find("input").each(function () {
+				v[this.dataset.k] = this.value.trim();
+			});
+			call("add_company", { ...v, date: state.date }).then((r) => {
+				if (!r) return;
+				if (!r.ok) return $box.find(".vx-dr-inline-msg").text(r.message);
+				state.lines.splice(i, 1);
+				state.merged += add_rows([r.row]);
+				draw_rows();
+				draw_lines();
+			});
+		});
+		$main.on("change.vxdr", ".vx-dr-type", function () {
+			state.rows[Number(this.dataset.i)].type = this.value;
+			draw_rows();
+		});
+		$main.on("change.vxdr", "[data-box]", function () {
+			tick(state.rows[Number(this.dataset.i)], this.dataset.box, this.checked);
+			draw_rows();
+		});
+		$main.on("click.vxdr", ".vx-dr-remove", function () {
+			state.rows.splice(Number(this.dataset.i), 1);
+			draw_rows();
+		});
+		$main.on("click.vxdr", ".vx-dr-send", function () {
+			const missing = state.rows.find((r) => r.outcome === RESCHEDULED && !r.new_date);
+			if (missing) return frappe.show_alert({ message: esc(__("{0}: pick the new date.", [missing.company])), indicator: "orange" }, 5);
+			$(this).prop("disabled", true);
+			call("send_report", { rows: JSON.stringify(state.rows), date: state.date }, { freeze: true, freeze_message: __("Sending your report…") }).then((r) => {
+				if (!r) return $(this).prop("disabled", false);
+				done(r);
+				if (opts.on_sent) opts.on_sent(r);
+			});
+		});
+		$main.on("click.vxdr", ".vx-dr-again", () => load(state.date));
+
+		function done(r) {
+			$main.html(`<div class="vx-dr vx-dr-done" role="status">
+				<h1>${esc(r.message)}</h1>
+				<p class="vx-dr-summary">${esc(r.summary)}</p>
+				${r.notes.map((n) => `<p class="vx-s-small">${esc(n)}</p>`).join("")}
+				${r.problems.length ? `<ul class="vx-s-fix">${r.problems.map((p) => `<li>${esc(p.company ? `${p.company}: ${p.reason}` : p.reason)}</li>`).join("")}</ul>` : ""}
+				<div class="vx-s-row">
+					<button type="button" class="vx-s-btn pri vx-dr-back">${__("Back to My Work")}</button>
+					<button type="button" class="vx-s-btn vx-dr-again">${__("Change the report")}</button>
+				</div>
+			</div>`);
+		}
+
+		load();
+		return { reload: () => load(state.date) };
+	};
+
+	// for the Node tests
+	vertex_outreach.daily_report.counts = counts;
+	vertex_outreach.daily_report.summary_text = summary_text;
+	vertex_outreach.daily_report.tick = tick;
+})();

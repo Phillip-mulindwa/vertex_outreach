@@ -24,4 +24,6 @@ class ReportImport(Document):
 			frappe.throw(_("Upload a new file as a new Report Import."), title=_("File can't change"))
 
 	def after_insert(self):
-		importer.enqueue(self.name)
+		# a report sent from My Work is saved in the same request (operations.daily_report)
+		if not self.flags.sent_from_my_work:
+			importer.enqueue(self.name)
