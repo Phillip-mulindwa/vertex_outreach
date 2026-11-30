@@ -60,6 +60,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
 			</section>
 			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
+			${d.can.standings ? `<section class="vx-s-standings" aria-label="${__("Team standings")}">${ui.skeleton(3)}</section>` : ""}
 			${goal ? goal_html(d.goal) : d.goal ? `<section class="vx-s-goal"><p class="vx-s-empty vx-muted">${__("No goals set yet")}</p></section>` : ""}
 			<section class="vx-s-recent">
 				<h2>${__("Recently added")}</h2>
@@ -78,6 +79,52 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		}
 		return sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet");
 	}
+
+	// Team standings (team leads): this week's place and name of every team; only our own team
+	// shows its progress. Tapping it shows the places for meetings, SLAs and portal.
+	const ZONE_TEXT = { green: __("On track"), amber: __("Last, but on pace"), red: __("Last place") };
+
+	function load_standings() {
+		const $box = $main.find(".vx-s-standings");
+		if (!$box.length) return;
+		frappe
+			.call({ method: "vertex_outreach.operations.standings.my_work_standings" })
+			.then((r) => {
+				const s = r && r.message;
+				if (!s) return $box.remove();
+				$box.html(standings_html(s));
+			});
+	}
+
+	function place_html(p) {
+		const zone = p.zone ? `<span class="vx-s-zone ${p.zone}" aria-hidden="true"></span>` : `<span class="vx-s-zone" aria-hidden="true"></span>`;
+		const progress = p.mine && p.progress && p.progress.length
+			? `<small>${p.progress.map((g) => esc(__("{0} {1} of {2}", [g.label, g.actual, g.target]))).join(" · ")}</small>`
+			: "";
+		return `<li class="${p.mine ? "mine" : ""}" ${p.mine ? 'aria-current="true"' : ""}>
+			<b class="vx-s-pos">${esc(p.position_label)}</b>${zone}
+			<span class="vx-s-team">${esc(p.label)}${p.mine ? ` <em>${__("Your team")}</em>` : ""}${progress}</span>
+			${p.zone ? `<span class="sr-only">${esc(ZONE_TEXT[p.zone] || "")}</span>` : ""}
+		</li>`;
+	}
+
+	function standings_html(s) {
+		if (!s.show) return `<p class="vx-s-empty vx-muted">${__("Standings start once goals are set")}</p>`;
+		const more = s.metrics
+			.map((m) => `<div class="vx-s-metric"><h3>${esc(m.label)}</h3><ol class="vx-s-places sm">${m.rows.map(place_html).join("")}</ol></div>`)
+			.join("");
+		return `<button type="button" class="vx-s-standings-head" aria-expanded="false">
+				<span><b>${__("Team standings")}</b> <small>${__("This week")}</small></span><span class="vx-s-chev" aria-hidden="true">▾</span>
+			</button>
+			<ol class="vx-s-places">${s.rows.map(place_html).join("")}</ol>
+			<div class="vx-s-standings-more" hidden>${more}</div>`;
+	}
+
+	$main.on("click", ".vx-s-standings-head", function () {
+		const open = $(this).attr("aria-expanded") === "true";
+		$(this).attr("aria-expanded", String(!open));
+		$main.find(".vx-s-standings-more").prop("hidden", open);
+	});
 
 	function bar(line) {
 		return `<div class="vx-s-bar-track" aria-hidden="true"><i class="${line.met ? "met" : ""}" style="width:${line.percent}%"></i></div>`;
@@ -621,6 +668,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			if (!d) return;
 			state.home = d;
 			render_home();
+			load_standings();
 		});
 	}
 	wrapper.vo_my_work_reload = () => state.home && state.view === "home" && load();

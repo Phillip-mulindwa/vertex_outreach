@@ -115,6 +115,8 @@ def get_home() -> dict:
 			"report": bool(team) and bool(frappe.has_permission("Report Import", "create")),
 			"mark": user == "Administrator" or not set(wins.WIN_ROLES).isdisjoint(frappe.get_roles(user)),
 			"log_meeting": user == "Administrator" or not set(_meeting_roles()).isdisjoint(frappe.get_roles(user)),
+			# the Team standings card (standings.my_work_standings): team leads
+			"standings": "Team Lead" in frappe.get_roles(user),
 		},
 	}
 

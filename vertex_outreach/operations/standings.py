@@ -355,6 +355,87 @@ def for_viewer(data: dict, viewer: str) -> dict:
 	return data
 
 
+# My Work's Team standings card (team leads)
+# ------------------------------------------
+
+CARD_LABELS = {"meetings_held": "Meetings", "slas_signed": "SLAs", "portal_given": "Portal"}
+
+
+def _number(value):
+	value = flt(value, 1)
+	return int(value) if value == int(value) else value
+
+
+def compact(data: dict) -> dict:
+	"""The week's standings for the card: every team's place and name only; the viewer's own team
+	also has its progress ("SLAs 9 of 12"). Never another team's figures, percentages or people,
+	whoever is asking."""
+
+	def place(team_row, cell=None):
+		source = cell if cell is not None else team_row
+		return {
+			"team": team_row["team"],
+			"label": team_row["label"],
+			"position": source.get("position"),
+			"position_label": source.get("position_label") or "—",
+			"zone": source.get("zone"),
+			"mine": team_row["mine"],
+		}
+
+	rows = data["rows"]
+	own = next((r for r in rows if r["mine"]), None)
+	progress = []
+	if own:
+		for m in STANDING_METRICS:
+			cell = own["metrics"][m]
+			if cell.get("target") is not None:
+				progress.append({"metric": m, "label": _(CARD_LABELS[m]), "actual": _number(cell["actual"]),
+					"target": _number(cell["target"])})
+	out_rows = []
+	for r in rows:
+		item = place(r)
+		if r["mine"]:
+			item["progress"] = progress
+		out_rows.append(item)
+	per_metric = []
+	for m in STANDING_METRICS:
+		ranked = sorted(rows, key=lambda r: (r["metrics"][m].get("position") is None, r["metrics"][m].get("position") or 0,
+			r["label"]))
+		per_metric.append({
+			"metric": m,
+			"label": _(CARD_LABELS[m]),
+			"rows": [place(r, r["metrics"][m]) for r in ranked],
+		})
+	return {
+		"show": any(r["position"] for r in rows),
+		"empty": _("Standings start once goals are set"),
+		"period": data["period"],
+		"from_date": data["from_date"],
+		"to_date": data["to_date"],
+		"rows": out_rows,
+		"metrics": per_metric,
+	}
+
+
+@frappe.whitelist()
+def my_work_standings(date: str | None = None) -> dict:
+	"""This week's team standings for My Work (team leads): positions and names, and only the
+	lead's own team's progress."""
+	from vertex_outreach.meetings import only_for
+	from vertex_outreach.operations.scope import TEAM_LEAD
+
+	only_for((TEAM_LEAD,))
+	day = getdate(date) if date else goals.london_today()
+	viewer = frappe.session.user
+	key = metrics.cache_key("standings-card", day, viewer)
+
+	def compute():
+		with metrics.shared_reads():
+			return compact(build(day, DEFAULT_PERIOD, viewer))
+
+	return metrics.cached(key, compute)
+
+
 # A team's side panel (selecting a team in the standings)
 # --------------------------------------------------------
 

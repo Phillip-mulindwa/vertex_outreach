@@ -1870,6 +1870,115 @@
 	}
 }
 
+/* Team standings on My Work (team leads): every team's place and name, our own team highlighted
+   with its progress; tapping shows the places per metric */
+.vertex-ui .vx-s-standings {
+	margin: 16px 0;
+	padding: 14px 16px;
+	border: 1px solid var(--vx-line);
+	border-radius: 14px;
+	background: var(--vx-panel);
+}
+.vertex-ui .vx-s-standings-head {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 0 0 8px;
+	border: 0;
+	background: none;
+	color: var(--vx-ink);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.vertex-ui .vx-s-standings-head small {
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-s-standings-head[aria-expanded="true"] .vx-s-chev {
+	transform: rotate(180deg);
+}
+.vertex-ui .vx-s-places {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.vertex-ui .vx-s-places > li {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 6px 10px;
+	border-radius: 10px;
+}
+.vertex-ui .vx-s-places > li.mine {
+	background: var(--vx-mint);
+	color: var(--vx-on-mint);
+	font-weight: 700;
+}
+.vertex-ui .vx-s-places.sm > li {
+	min-height: 32px;
+	padding: 4px 10px;
+}
+.vertex-ui .vx-s-pos {
+	min-width: 36px;
+	font-variant-numeric: tabular-nums;
+}
+.vertex-ui .vx-s-zone {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--vx-line);
+}
+.vertex-ui .vx-s-zone.green {
+	background: var(--vx-brand);
+}
+.vertex-ui .vx-s-zone.amber {
+	background: var(--vx-amber);
+}
+.vertex-ui .vx-s-zone.red {
+	background: var(--vx-red);
+}
+.vertex-ui .vx-s-team {
+	min-width: 0;
+}
+.vertex-ui .vx-s-team em {
+	font-style: normal;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--vx-brand-ink);
+}
+.vertex-ui .vx-s-team small {
+	display: block;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.vertex-ui .vx-s-standings-more {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 12px;
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid var(--vx-line-2);
+}
+.vertex-ui .vx-s-standings-more[hidden] {
+	display: none;
+}
+.vertex-ui .vx-s-metric h3 {
+	margin: 0 0 6px;
+	font-size: 13px;
+	color: var(--vx-muted);
+}
+@media (max-width: 640px) {
+	.vertex-ui .vx-s-standings-more {
+		grid-template-columns: 1fr;
+	}
+}
+
 /* Send today's report (public/js/daily_report.js): the first action on My Work, with the file
    upload as a smaller link beside it; the report's rows are a table, stacked as cards on a phone */
 .vertex-ui .vx-s-first {
