@@ -33,9 +33,10 @@ SEE_ALL_ROLES = ("Operations Director", "Outreach Manager", "System Manager")
 
 
 def leads_a_team(user: str) -> bool:
-	"""Set as the lead of an active team, or as the lead on someone's Staff Profile."""
+	"""In an active team's pair (lead or IT partner), or the lead on someone's Staff Profile."""
 	return bool(
 		frappe.db.exists("Team", {"team_lead": user, "active": 1})
+		or frappe.db.exists("Team", {"it_partner": user, "active": 1})
 		or frappe.db.exists("Staff Profile", {"team_lead": user})
 	)
 

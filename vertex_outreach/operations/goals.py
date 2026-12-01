@@ -25,6 +25,8 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import frappe
+
+from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
 from frappe import _
 from frappe.utils import cint, getdate
 
@@ -268,6 +270,18 @@ class Actuals:
 		by_user = self.per_user(period)
 		return sum(by_user.get(u, {}).get(key, 0) for u in users)
 
+	def per_team(self, period: str) -> dict[str, dict]:
+		key = ("team", period)
+		if key not in self._by_period:
+			self._by_period[key] = metrics.per_team(*metrics.period_range(self.day, period))
+		return self._by_period[key]
+
+	def team_total(self, period: str, metric: str, teams: list[str]) -> int:
+		"""Summed over the records recorded for `teams` (whoever is in them now)."""
+		key = metrics.GOAL_METRICS[metric]
+		by_team = self.per_team(period)
+		return sum(metrics.team_total(by_team, t, key) for t in teams)
+
 
 def progress(goal, day: date | None = None, actuals: Actuals | None = None, contributor: str | None = None) -> dict:
 	"""Everything shown for a goal in the period around `day`."""
@@ -276,7 +290,12 @@ def progress(goal, day: date | None = None, actuals: Actuals | None = None, cont
 	start, end = metrics.period_range(day, goal.period)
 	target = cint(goal.target_value)
 	users = goal_users(goal)
-	actual = actuals.total(goal.period, goal.metric, users)
+	if goal.scope in (TEAM, EVERY_TEAM) and goal.get("team"):
+		actual = actuals.team_total(goal.period, goal.metric, [goal.team])
+	elif goal.scope == COMPANY:
+		actual = actuals.team_total(goal.period, goal.metric, active_teams())
+	else:
+		actual = actuals.total(goal.period, goal.metric, users)
 	share = expected_share(day, goal.period)
 	expected = target * share
 	concern = cint(goal.concern_value) or None
@@ -391,7 +410,7 @@ def goal_query_conditions(user: str | None = None, doctype: str | None = None) -
 	users = allowed_users(user) or [user]
 	teams = allowed_teams(user) or []
 	if not teams:
-		own = frappe.db.get_value("Staff Profile", user, "team")
+		own = team_of_user(user)
 		teams = [own] if own else []
 	esc = frappe.db.escape
 	person = f"(`tabVertex Goal`.`scope` = 'Person' and `tabVertex Goal`.`user` in ({', '.join(esc(u) for u in users)}))"
@@ -412,7 +431,7 @@ def goal_permission(doc, ptype=None, user=None) -> bool | None:
 	if doc.scope == PERSON:
 		return not doc.user or doc.user in users
 	teams = allowed_teams(user) or []
-	own = frappe.db.get_value("Staff Profile", user, "team")
+	own = team_of_user(user)
 	return doc.team in {*teams, own} - {None}
 
 

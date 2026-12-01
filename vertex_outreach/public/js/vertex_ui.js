@@ -13,6 +13,27 @@ frappe.provide("vertex_outreach.ui");
 	// One save at a time: the button is disabled (and marked busy) until the call settles, so a
 	// double click, a second tap or Enter pressed twice never sends the same thing twice. `run`
 	// returns the call's promise; a second click while it is in flight does nothing.
+	// A pasted number without a country code is read in the partner's country, never guessed:
+	// when none can be found, the preview asks for it (paste.py: add.needs_country)
+	ui.has_country_code = (phone) => {
+		const p = String(phone || "").replace(/[^\d+]/g, "");
+		return /^(\+|00)/.test(p) || /^[1-9]\d{10,14}$/.test(p);
+	};
+	ui.needs_country = (add) => !!(add && add.needs_country && add.whatsapp && !ui.has_country_code(add.whatsapp) && !add.country);
+	ui.countries_list = function () {
+		if (!document.getElementById("vx-countries")) {
+			const list = document.createElement("datalist");
+			list.id = "vx-countries";
+			document.body.appendChild(list);
+			frappe.call({ method: "vertex_outreach.operations.paste.countries" }).then((r) => {
+				list.innerHTML = ((r && r.message) || []).map((c) => `<option value="${ui.esc(c)}"></option>`).join("");
+			});
+		}
+		return "vx-countries";
+	};
+	ui.country_input = (value) =>
+		`<label class="vx-s-field"><span>${__("Partner's country (the number has no country code)")}</span><input data-k="country" list="${ui.countries_list()}" autocomplete="off" value="${ui.esc(value || "")}"></label>`;
+
 	ui.busy = function (button, run) {
 		const $b = $(button);
 		if ($b.data("vx-busy")) return Promise.resolve(null);

@@ -34,6 +34,9 @@ from vertex_outreach.operations import normalize as N
 PARTNER_WIN = "Partner Win"
 SLA_SIGNED, PORTAL_GIVEN = "SLA signed", "Portal access given"
 PENDING_REVIEW, APPROVED, REJECTED, SUPERSEDED = "Pending review", "Approved", "Rejected", "Superseded"
+# cancelled by Operations on the Partner wins page: kept, never counted
+CANCELLED = "Cancelled"
+NOT_COUNTED = (REJECTED, SUPERSEDED, CANCELLED)
 LEAD_SOURCE = "Daily report"
 
 PROSPECT, MEETING_HELD, STAGE_SLA, PORTAL_ACTIVE = "Prospect", "Meeting held", "SLA signed", "Portal active"
@@ -209,14 +212,14 @@ def credited_win(lead: str, win_type: str, exclude: str | None = None, for_updat
 		"win_type": win_type,
 		"duplicate_of": ["is", "not set"],
 		"removed_from_source": 0,
-		"review_status": ["not in", [REJECTED, SUPERSEDED]],
+		"review_status": ["not in", list(NOT_COUNTED)],
 	}
 	if exclude:
 		filters["name"] = ["!=", exclude]
 	return frappe.db.get_value(
 		PARTNER_WIN,
 		filters,
-		["name", "credited_to", "win_date"],
+		["name", "credited_to", "win_date", "team"],
 		as_dict=True,
 		order_by="win_date asc, creation asc",
 		for_update=for_update,
@@ -237,7 +240,7 @@ def dedupe_key(win) -> str | None:
 	counted = (
 		not win.get("removed_from_source")
 		and not win.get("duplicate_of")
-		and win.get("review_status") not in (REJECTED, SUPERSEDED)
+		and win.get("review_status") not in NOT_COUNTED
 	)
 	if counted and win.get("partner") and win.get("win_type"):
 		return f"{win.get('partner')}|{win.get('win_type')}"

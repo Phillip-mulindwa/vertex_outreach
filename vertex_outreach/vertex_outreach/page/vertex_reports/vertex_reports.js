@@ -81,9 +81,9 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 			list.length === 1 ? __("1 request from a team lead") : __("{0} requests from team leads", [list.length])
 		}</p></div></div>${list
 			.map(
-				(q, i) => `<div class="i"><div><div class="a">${esc(q.label)}, ${esc(ui.uk_date(q.date))}</div>
+				(q, i) => `<div class="i"><div><div class="a">${esc(q.label)}, ${esc(ui.uk_date(q.date))}${q.win ? ` · ${esc(q.win_text)}` : ""}</div>
 					<div class="b">${esc(q.request)}</div><div class="b vx-muted">${__("Asked by {0}", [esc(q.by)])}</div></div>
-					<button type="button" class="vx-go vx-linkbtn" data-request="${i}">${__("Correct report")}</button></div>`
+					<button type="button" class="vx-go vx-linkbtn" data-request="${i}">${q.win ? __("Open the win") : __("Correct report")}</button></div>`
 			)
 			.join("")}`);
 	}
@@ -150,6 +150,10 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	});
 	$requests.on("click", "[data-request]", function () {
 		const q = state.data.requests[Number(this.dataset.request)];
+		if (q.win) {
+			frappe.route_options = { win: q.win };
+			return frappe.set_route("vertex-wins");
+		}
 		correct(q.team, q.date);
 	});
 	// from Needs attention: frappe.route_options = {team, date}

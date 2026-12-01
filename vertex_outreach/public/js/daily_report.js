@@ -151,7 +151,7 @@ frappe.provide("vertex_outreach");
 				<div class="vx-dr-meta">
 					<span>${esc(d.team_label)}</span>
 					<label class="vx-s-field vx-dr-date"><span>${__("Report date")}</span></label>
-					${d.sent ? `<span class="vx-pill in">${__("Sent at {0}", [esc(d.sent.at)])}</span>` : `<span class="vx-pill miss">${__("Not sent yet")}</span>`}
+					${d.sent ? `<span class="vx-pill in">${d.sent.by ? __("Sent by {0} at {1}", [esc(d.sent.by), esc(d.sent.at)]) : __("Sent at {0}", [esc(d.sent.at)])}</span>` : `<span class="vx-pill miss">${__("Not sent yet")}</span>`}
 					<span class="vx-muted vx-dr-draft" role="status" aria-live="polite">${d.draft ? esc(__("Draft restored, saved at {0} by {1}", [d.draft.saved_at, d.draft.by])) : ""}</span>
 				</div>
 				${notes_html(d)}
@@ -339,7 +339,8 @@ frappe.provide("vertex_outreach");
 			return parts.length ? `<small class="vx-muted">${__("Read as")}: ${parts.join(" · ")}</small>` : "";
 		}
 
-		const can_add = (l) => l.status === "not_found" && l.add && (l.add.email || l.add.whatsapp);
+		// a number without a country code needs the partner's country first (never guessed)
+		const can_add = (l) => l.status === "not_found" && l.add && (l.add.email || l.add.whatsapp) && !ui.needs_country(l.add);
 
 		function draw_lines() {
 			const $lines = $main.find(".vx-dr-lines");
@@ -348,10 +349,13 @@ frappe.provide("vertex_outreach");
 				? `<p class="vx-s-small" role="status">${state.merged === 1 ? __("1 duplicate line merged") : __("{0} duplicate lines merged", [state.merged])}</p>`
 				: "";
 			const addable = state.lines.filter(can_add).length;
-			const ask = state.lines.filter((l) => l.status === "not_found" && !can_add(l)).length;
+			const country = state.lines.filter((l) => l.status === "not_found" && ui.needs_country(l.add)).length;
+			const ask = state.lines.filter((l) => l.status === "not_found" && !can_add(l)).length - country;
 			const add_all = addable
 				? `<div class="vx-s-row"><button type="button" class="vx-s-btn pri vx-dr-add-all">${__("Add all not found ({0})", [addable])}</button>${
 						ask ? `<small class="vx-muted">${ask === 1 ? __("1 line needs an email or WhatsApp number first") : __("{0} lines need an email or WhatsApp number first", [ask])}</small>` : ""
+					}${
+						country ? `<small class="vx-muted">${country === 1 ? __("1 line needs the partner's country first") : __("{0} lines need the partner's country first", [country])}</small>` : ""
 					}</div>`
 				: "";
 			$lines.html(`${merged}${add_all}<ul class="vx-s-list">${state.lines
@@ -363,6 +367,7 @@ frappe.provide("vertex_outreach");
 							<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(a.company || "")}"></label>
 							<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(a.email || "")}"></label>
 							<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…" value="${esc(a.whatsapp || "")}"></label>
+							${a.needs_country ? ui.country_input(a.country) : ""}
 							<button type="button" class="vx-s-btn vx-dr-inline-add" data-line="${i}">${__("Add")}</button>
 							<small class="vx-warn vx-dr-inline-msg">${esc(l.message || (a.email || a.whatsapp ? "" : __("Add an email or WhatsApp number")))}</small>
 						</div>`;
@@ -435,6 +440,7 @@ frappe.provide("vertex_outreach");
 				if (!r) return;
 				if (!r.ok) {
 					l.message = r.message;
+					if (r.needs_country) l.add = { ...(l.add || {}), needs_country: true };
 					return draw_lines();
 				}
 				state.lines.splice(i, 1);
@@ -458,6 +464,7 @@ frappe.provide("vertex_outreach");
 						todo[k].done = true;
 					} else {
 						todo[k].message = res.message;
+						if (res.needs_country) todo[k].add = { ...(todo[k].add || {}), needs_country: true };
 					}
 				});
 				state.lines = state.lines.filter((l) => !l.done);

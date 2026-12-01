@@ -59,10 +59,10 @@ from vertex_outreach.operations.distribute import (
 	PORTAL_ACTIVE,
 	PORTAL_GIVEN,
 	PROSPECT,
-	REJECTED,
+	NOT_COUNTED,
+	CANCELLED,
 	SLA_SIGNED,
 	STAGE_SLA,
-	SUPERSEDED,
 	advance_stage,
 	credited_win,
 	remove_win,
@@ -206,7 +206,9 @@ def deadline_text(day) -> str:
 
 
 def open_requests(team: str, day) -> list[dict]:
-	return frappe.get_all(CORRECTION, filters={"team": team, "report_date": getdate(day), "status": REQUESTED},
+	"""Open requests about the team's report of that day (not those about one win)."""
+	return frappe.get_all(CORRECTION, filters={"team": team, "report_date": getdate(day), "status": REQUESTED,
+		"partner_win": ["is", "not set"]},
 		fields=["name", "request", "requested_by", "creation"], order_by="creation")
 
 
@@ -242,7 +244,7 @@ def credit_states(leads: list[str], team: str, today_wins: dict) -> dict:
 	for (lead, win_type), win in credits.items():
 		if (lead, win_type) in today_wins:
 			continue
-		theirs = teams.get(win.credited_to)
+		theirs = win.get("team") or teams.get(win.credited_to)  # the team it was counted for
 		if theirs == team:
 			out[(lead, win_type)] = {"state": "done", "text": _("Already counted")}
 		else:
@@ -282,12 +284,9 @@ def blank_row(company: str, contact: str, staff: str, earlier: int, **values) ->
 def team_rows(team: str, day) -> list[dict]:
 	"""The team's day: its meetings on `day` (booked, logged or sent before) and its wins that
 	day, one row per company."""
-	members = goals.members(team)
-	if not members:
-		return []
 	meetings = frappe.get_all(
 		MEETING_LOG,
-		filters={"staff": ["in", members], "meeting_date": getdate(day), "removed_from_source": 0,
+		filters={"team": team, "meeting_date": getdate(day), "removed_from_source": 0,
 			"status": ["!=", N.CANCELLED], "lead": ["is", "set"]},
 		fields=["name", "lead", "company", "email", "number", "staff", "status", "meeting_type", "import_row_key",
 			"whatsapp_group_created", "follow_up_email_sent"],
@@ -295,8 +294,8 @@ def team_rows(team: str, day) -> list[dict]:
 	)
 	day_wins = frappe.get_all(
 		PARTNER_WIN,
-		filters={"credited_to": ["in", members], "win_date": getdate(day), "removed_from_source": 0,
-			"review_status": ["not in", [REJECTED, SUPERSEDED]]},
+		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0,
+			"review_status": ["not in", list(NOT_COUNTED)]},
 		fields=["name", "partner", "company", "win_type", "source", "review_status", "credited_to", "import_row_key"],
 		order_by="creation",
 	)
@@ -337,9 +336,19 @@ def team_rows(team: str, day) -> list[dict]:
 			c = contacts.get(lead) or frappe._dict()
 			rows[lead] = blank_row(c.organization or w.company or "", c.email or c.whatsapp or "", w.credited_to,
 				earlier.get(lead, 0), key=row_key(team, day, lead), lead=lead)
+	# cancelled by Operations: shown, and sending the report again never brings it back
+	cancelled = {
+		(c.partner, c.win_type)
+		for c in frappe.get_all(PARTNER_WIN, filters={"team": team, "win_date": getdate(day), "review_status": CANCELLED,
+			"partner": ["in", list(rows) or [""]]}, fields=["partner", "win_type"])
+	}
 	for lead, row in rows.items():
 		for win_type, box in ((SLA_SIGNED, "sla"), (PORTAL_GIVEN, "portal")):
 			w = today_wins.get((lead, win_type))
+			if (lead, win_type) in cancelled and not w:
+				row[f"{box}_locked"] = True
+				row[f"{box}_state"] = {"state": "other", "text": _("Cancelled by Operations")}
+				continue
 			if w:
 				row[box] = True
 				# recorded during the day (Mark SLAs and portal): change it there, not here
@@ -386,6 +395,12 @@ def partner_row(partner, team: str, day, staff: str) -> dict:
 		or "", staff, 0, key=row_key(team, day, f"sp:{partner.name}"), signed_partner=partner.name)
 
 
+def first_name_of(user: str | None) -> str:
+	from vertex_outreach.operations.setup import first_name
+
+	return first_name(frappe.db.get_value("User", user, "full_name") or user) if user else ""
+
+
 def reporter(team: str) -> str:
 	"""Who new rows are credited to: the sender when in the team, else the team's lead."""
 	user = frappe.session.user
@@ -429,7 +444,8 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		"is_today": day == today,
 		"team": team,
 		"team_label": display_team(team),
-		"sent": {"at": quick.london_time(report.modified), "first_at": quick.london_time(report.creation)} if report
+		"sent": {"at": quick.london_time(report.modified), "first_at": quick.london_time(report.creation),
+			"by": first_name_of(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified_by"))} if report
 		else None,
 		"editable": can_change,
 		# a manager's change needs a reason (Correct report)
@@ -489,13 +505,14 @@ def match_lines(text: str | None = None, lines=None, date: str | None = None, te
 
 @frappe.whitelist(methods=["POST"])
 def add_company(company: str | None = None, email: str | None = None, whatsapp: str | None = None,
-	date: str | None = None, team: str | None = None) -> dict:
+	date: str | None = None, team: str | None = None, country: str | None = None) -> dict:
 	"""A company that wasn't found, added from its email or WhatsApp number (never twice: an
-	existing company with either is used)."""
+	existing company with either is used). `country`: the partner's, for a number without a
+	country code."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
-	return company_row(company, email, whatsapp, team, day)
+	return company_row(company, email, whatsapp, team, day, country)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -507,18 +524,23 @@ def add_companies(items, date: str | None = None, team: str | None = None) -> di
 	day = report_day(date)
 	items = (frappe.parse_json(items) if isinstance(items, str) else items or [])[: paste.MAX_LINES]
 	results = [{"line": item.get("line"), **company_row(item.get("company"), item.get("email"), item.get("whatsapp"),
-		team, day)} for item in items]
+		team, day, item.get("country"))} for item in items]
 	return {"results": results, "added": sum(1 for r in results if r["ok"])}
 
 
-def company_row(company, email, whatsapp, team: str, day) -> dict:
+def company_row(company, email, whatsapp, team: str, day, country: str | None = None) -> dict:
 	"""{"ok", "row"} for a company added by its email or WhatsApp number (an existing company with
 	either is used), or {"ok": False, "message"}. A number without a country code is read in the
-	team's country."""
+	partner's `country`, else the team's default country; with neither, the country is asked for
+	({"needs_country": True}) instead of guessing."""
 	company = (company or "").strip()
+	country = paste.country_of(country) or paste.team_country(team)
 	try:
 		email = clean_email(email)
-		stored, number = clean_number(whatsapp, paste.team_country(team))
+		if (whatsapp or "").strip() and not paste.has_country_code(str(whatsapp)) and not country:
+			return {"ok": False, "needs_country": True,
+				"message": _("Pick the partner's country: {0} has no country code.").format(str(whatsapp).strip())}
+		stored, number = clean_number(whatsapp, country)
 	except frappe.ValidationError as e:
 		frappe.clear_messages()
 		return {"ok": False, "message": error_text(e)}
@@ -553,8 +575,8 @@ def check_row(raw: dict, team: str, day, members: set[str], staff: str) -> frapp
 	row.sla, row.portal = bool(row.sla), bool(row.portal)
 	row.wa_group, row.email_sla = bool(row.wa_group), bool(row.email_sla)
 	if row.meeting:
-		m = frappe.db.get_value(MEETING_LOG, row.meeting, ["name", "staff", "meeting_date", "lead"], as_dict=True)
-		if not m or m.staff not in members or getdate(m.meeting_date) != getdate(day):
+		m = frappe.db.get_value(MEETING_LOG, row.meeting, ["name", "staff", "meeting_date", "lead", "team"], as_dict=True)
+		if not m or (m.team or (team if m.staff in members else None)) != team or getdate(m.meeting_date) != getdate(day):
 			raise frappe.PermissionError(_("That meeting isn't one of your team's on this day."))
 		row.lead, row.staff = m.lead, m.staff
 	elif row.staff not in members:
@@ -597,8 +619,8 @@ def report_win(p, lead: str, company: str, win_type: str, claimed: bool, team: s
 		w.import_row_key != p.row_key
 		for w in frappe.get_all(
 			PARTNER_WIN,
-			filters={"partner": lead, "win_type": win_type, "win_date": p.date, "credited_to": ["in", list(members)],
-				"removed_from_source": 0, "review_status": ["not in", [REJECTED, SUPERSEDED]]},
+			filters={"partner": lead, "win_type": win_type, "win_date": p.date, "team": team,
+				"removed_from_source": 0, "review_status": ["not in", list(NOT_COUNTED)]},
 			fields=["name", "import_row_key"],
 		)
 	)
@@ -608,14 +630,19 @@ def report_win(p, lead: str, company: str, win_type: str, claimed: bool, team: s
 		return {"name": None, "state": None}
 	if day_win and not ours:  # recorded during the day: it stays as it is
 		return {"name": None, "state": "kept"}
+	if not ours and frappe.db.exists(PARTNER_WIN, {"partner": lead, "win_type": win_type, "win_date": p.date,
+		"team": team, "review_status": CANCELLED}):
+		return {"name": None, "state": "cancelled"}  # Operations cancelled it that day: not again from here
 	if not ours:
 		original = credited_win(lead, win_type)
-		if original and quick.team_of([original.credited_to]).get(original.credited_to) == team:
+		if original and (original.team or quick.team_of([original.credited_to]).get(original.credited_to)) == team:
 			return {"name": None, "state": "already"}
 		if win_type == PORTAL_GIVEN and not credited_win(lead, SLA_SIGNED):
 			frappe.throw(_("{0}: portal access comes after the SLA. Tick SLA signed too.").format(company))
 	name = upsert_win(p, lead, company, win_type, True, source=wins.DAILY_REPORT)
 	doc = frappe.db.get_value(PARTNER_WIN, name, ["review_status", "claim_reason"], as_dict=True)
+	if doc.review_status == CANCELLED:  # Operations cancelled it: it stays cancelled
+		return {"name": name, "state": "cancelled"}
 	if doc.review_status == wins.PENDING_REVIEW:
 		if not doc.claim_reason:
 			frappe.db.set_value(PARTNER_WIN, name, "claim_reason", _(CLAIM_REASON), update_modified=False)
@@ -840,6 +867,17 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 		checked.append(row)
 
 	names = {u: frappe.db.get_value("User", u, "full_name") or u for u in {r.staff for r in checked} | {staff}}
+	# everything recorded from the report is for this team, whoever of the pair sends it
+	frappe.flags.vo_record_team = team
+	try:
+		return _send(team, day, report, checked, problems, raw_rows, staff, members, names, correction, reason,
+			answer, before, before_answer)
+	finally:
+		frappe.flags.vo_record_team = None
+
+
+def _send(team, day, report, checked, problems, raw_rows, staff, members, names, correction, reason, answer, before,
+	before_answer) -> dict:
 	report = ensure_report(team, day, report_file(team, day, checked, names))
 	_commit()
 	sent, failed, review, already = [], set(), 0, 0
@@ -1093,12 +1131,21 @@ def correction_requests(teams: list[str] | None = None) -> list[dict]:
 	if teams is not None:
 		filters["team"] = ["in", teams or [""]]
 	rows = frappe.get_all(CORRECTION, filters=filters, fields=["name", "team", "report_date", "request", "requested_by",
-		"creation"], order_by="creation", limit=50)
+		"creation", "partner_win"], order_by="creation", limit=50)
 	from vertex_outreach.operations.setup import display_team, full_names_of
 
 	names = full_names_of({r.requested_by for r in rows})
+	won = {
+		w.name: w
+		for w in frappe.get_all(PARTNER_WIN, filters={"name": ["in", [r.partner_win for r in rows if r.partner_win] or [""]]},
+			fields=["name", "company", "win_type"])
+	}
 	return [
 		{"id": r.name, "team": r.team, "label": display_team(r.team), "date": str(r.report_date),
-			"request": r.request or "", "by": names.get(r.requested_by) or r.requested_by or "", "at": str(r.creation)}
+			"request": r.request or "", "by": names.get(r.requested_by) or r.requested_by or "", "at": str(r.creation),
+			# about one win (asked from Recently added): opened on the Partner wins page
+			"win": r.partner_win or None,
+			"win_text": f"{won[r.partner_win].company or ''}, {_(won[r.partner_win].win_type)}" if r.partner_win in won
+			else ""}
 		for r in rows
 	]

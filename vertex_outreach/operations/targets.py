@@ -29,14 +29,13 @@ def _n(value):
 	return int(value) if value == int(value) else value
 
 
-def checklist(day, team: str, by_user: dict, eff) -> dict:
-	"""{"items": [...], "met", "of"} for one team on `day`."""
+def checklist(day, team: str, by_team: dict, eff) -> dict:
+	"""{"items": [...], "met", "of"} for one team on `day` (by_team: metrics.per_team for the day,
+	by the team each record was recorded for)."""
 	from vertex_outreach.operations import standings
 
-	members = goals.members(team)
-
 	def total(key):
-		return sum(by_user.get(u, {}).get(key, 0) for u in members)
+		return metrics.team_total(by_team, team, key)
 
 	team_goals = standings.effective(eff, team, "team", "Day", CHECK_METRICS)
 	items = []
@@ -80,14 +79,13 @@ def checklist(day, team: str, by_user: dict, eff) -> dict:
 	return {"items": items, "met": sum(1 for i in items if i["met"]), "of": len(items)}
 
 
-def for_teams(day, teams: list[str], users: list[str] | None = None, by_user: dict | None = None) -> dict[str, dict]:
-	"""{team: checklist} for `day` (by_user: the day's metrics.per_user, when already read)."""
+def for_teams(day, teams: list[str]) -> dict[str, dict]:
+	"""{team: checklist} for `day`."""
 	if not teams:
 		return {}
-	if by_user is None:
-		by_user = metrics.per_user(day, day, users)
+	by_team = metrics.per_team(day, day, teams=teams)
 	eff = goals.resolve(day)
-	return {t: checklist(day, t, by_user, eff) for t in teams}
+	return {t: checklist(day, t, by_team, eff) for t in teams}
 
 
 def my_team_targets(user: str, day) -> dict | None:
@@ -98,5 +96,5 @@ def my_team_targets(user: str, day) -> dict | None:
 	team = my_team(user)
 	if not team:
 		return None
-	data = for_teams(day, [team], goals.members(team))[team]
+	data = for_teams(day, [team])[team]
 	return {"team": team, "label": display_team(team), "date": str(day), **data}

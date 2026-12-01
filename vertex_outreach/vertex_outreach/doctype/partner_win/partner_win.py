@@ -13,6 +13,12 @@ from vertex_outreach.operations.scope import REVIEW_ROLES
 
 
 class PartnerWin(Document):
+	def before_save(self):
+		from vertex_outreach.vertex_outreach.doctype.team.team import stamp_team
+
+		# the team it is recorded for stays with it (Team: stamp_team)
+		stamp_team(self, "credited_to")
+
 	def validate(self):
 		from vertex_outreach.operations import wins
 

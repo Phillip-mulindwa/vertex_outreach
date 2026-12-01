@@ -170,7 +170,7 @@ vertex_outreach.team_panel = function (team, opts = {}) {
 		.then((r) => {
 			const d = r && r.message;
 			if (!d) return panel.close();
-			panel.set_title(d.label, d.lead_name ? __("Lead: {0}", [d.lead_name]) : __("No lead set"));
+			panel.set_title(d.label, d.lead_line || (d.it_partner_name ? "" : __("No lead set")));
 			const t = d.totals;
 			const reports = d.reports
 				? __("{0} of {1}", [d.reports.in, d.reports.expected])

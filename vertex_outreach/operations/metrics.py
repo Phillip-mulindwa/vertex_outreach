@@ -45,7 +45,7 @@ SOURCES = {
 BASE = {
 	MEETING: "`removed_from_source` = 0",
 	WIN: "`removed_from_source` = 0 and ifnull(`duplicate_of`, '') = '' "
-	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded')",
+	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded', 'Cancelled')",
 	REPORT: "`status` in ('Imported', 'Updated', 'Warning', 'Duplicate')",
 	DAY: f"`template` = '{MY_WORK_TEMPLATE}' and ifnull(`whatsapp_cleared`, '') != ''",
 }
@@ -116,7 +116,7 @@ def empty() -> dict:
 	return {m: 0 for m in METRICS}
 
 
-def _where(source: str, from_date, to_date, users: list[str] | None) -> tuple[str, dict]:
+def _where(source: str, from_date, to_date, users: list[str] | None, teams: list[str] | None = None) -> tuple[str, dict]:
 	s = SOURCES[source]
 	where = [
 		BASE[source],
@@ -127,6 +127,9 @@ def _where(source: str, from_date, to_date, users: list[str] | None) -> tuple[st
 	if users is not None:
 		where.append(f"`{s['user']}` in %(users)s")
 		values["users"] = tuple(users) or ("",)
+	if teams is not None:
+		where.append("`team` in %(teams)s")
+		values["teams"] = tuple(teams) or ("",)
 	return " and ".join(f"({w})" for w in where), values
 
 
@@ -167,10 +170,14 @@ def per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tu
 	return out
 
 
-def _per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tuple[str, date], dict]:
+def _per_user_date(from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None,
+	by_team: bool = False) -> dict[tuple[str, date], dict]:
+	"""by_team: keyed by the team each record was recorded for instead of its person ('' for a
+	record without one), so a team's report counts once a day whoever of the pair sent it."""
 	out: dict[tuple[str, date], dict] = defaultdict(empty)
 	for source in (MEETING, WIN, REPORT, DAY):
 		s = SOURCES[source]
+		key = "ifnull(`team`, '')" if by_team else f"`{s['user']}`"
 		metrics = [m for m, (src, _c) in METRICS.items() if src == source]
 		if source == REPORT:
 			selects = "1 as `report_in`"
@@ -178,11 +185,11 @@ def _per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[t
 			selects = ", ".join(
 				f"sum(case when {METRICS[m][1]} then {METRIC_VALUES.get(m, 1)} else 0 end) as `{m}`" for m in metrics
 			)
-		where, values = _where(source, from_date, to_date, users)
+		where, values = _where(source, from_date, to_date, users, teams)
 		rows = frappe.db.sql(
-			f"""select `{s['user']}` as user, `{s['date']}` as day, {selects}
+			f"""select {key} as user, `{s['date']}` as day, {selects}
 			from `{s['table']}` where {where}
-			group by `{s['user']}`, `{s['date']}`""",  # noqa: S608 - fixed column names only
+			group by {key}, `{s['date']}`""",  # noqa: S608 - fixed column names only
 			values,
 			as_dict=True,
 		)
@@ -202,14 +209,33 @@ def per_user(from_date, to_date, users: list[str] | None = None) -> dict[str, di
 	return dict(out)
 
 
-def per_team(from_date, to_date, users: list[str] | None = None) -> dict[str, dict]:
-	"""{team: metrics}; staff without a team are under ''."""
-	teams = user_teams()
+def per_team_date(from_date, to_date, teams: list[str] | None = None, users: list[str] | None = None) -> dict:
+	"""{(team, date): metrics} by the team each record was recorded for (records without a team
+	under ''). Moving a person to another team never moves what they recorded before."""
+	reads = getattr(frappe.local, "vo_metrics_reads", None)
+	key = ("team", getdate(from_date), getdate(to_date), None if teams is None else tuple(sorted(teams)),
+		None if users is None else tuple(sorted(users)))
+	if reads is not None and key in reads:
+		return reads[key]
+	out = _per_user_date(from_date, to_date, users, teams, by_team=True)
+	if reads is not None:
+		reads[key] = out
+	return out
+
+
+def per_team(from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None) -> dict[str, dict]:
+	"""{team: metrics} summed over the dates, by the team each record was recorded for; report_in
+	is the number of days the team reported (once a day, whoever sent it). Records without a team
+	are under ''."""
 	out: dict[str, dict] = defaultdict(empty)
-	for user, metrics in per_user(from_date, to_date, users).items():
+	for (team, _day), metrics in per_team_date(from_date, to_date, teams, users).items():
 		for m, v in metrics.items():
-			out[teams.get(user, "")][m] += v
+			out[team][m] += v
 	return dict(out)
+
+
+def team_total(by_team: dict, team: str, metric_key: str) -> int:
+	return by_team.get(team, {}).get(metric_key, 0)
 
 
 def total(rows) -> dict:
@@ -221,10 +247,13 @@ def total(rows) -> dict:
 
 
 def user_teams() -> dict[str, str]:
-	return {
-		p.user: p.team or ""
-		for p in frappe.get_all("Staff Profile", fields=["user", "team"])
-	}
+	"""{user: the team they work for now}: their Staff Profile's, the pair of an active team first."""
+	out = {p.user: p.team or "" for p in frappe.get_all("Staff Profile", fields=["user", "team"])}
+	for t in frappe.get_all("Team", filters={"active": 1}, fields=["name", "team_lead", "it_partner"]):
+		for user in (t.team_lead, t.it_partner):
+			if user:
+				out[user] = t.name
+	return out
 
 
 def period_range(day, period: str = "Day") -> tuple[date, date]:
@@ -292,24 +321,32 @@ def reporting_teams(users: list[str] | None = None) -> dict[str, list[str]]:
 
 
 def team_reports(day, period: str = "Day", users: list[str] | None = None) -> dict:
-	"""Reports in, counted per team over the working days due (report_dates):
-	{"dates", "teams": {team: {"in", "expected", "missing_dates"}}, "in", "expected"}."""
+	"""Reports in, counted once per team and day over the working days due (report_dates), by the
+	team each report row was recorded for, whoever of the pair sent it:
+	{"dates", "teams": {team: {"in", "expected", "missing_dates", "sent": {date: {"by", "at"}}}},
+	"in", "expected"}. "sent" is the first send of the day: who and when (UK time)."""
 	dates = report_dates(day, period)
 	teams = reporting_teams(users)
-	members = sorted({u for m in teams.values() for u in m})
-	reported: set[tuple[str, date]] = set()
-	if dates and members:
-		where, values = _where(REPORT, dates[0], dates[-1], members)
-		team_of = {u: t for t, m in teams.items() for u in m}
-		for staff, row_date in frappe.db.sql(
-			f"select distinct `staff`, `row_date` from `tabReport Import Row` where {where}",  # noqa: S608
+	sent: dict[tuple[str, date], dict] = {}
+	if dates and teams:
+		where, values = _where(REPORT, dates[0], dates[-1], None, list(teams))
+		for team, row_date, owner, at in frappe.db.sql(
+			f"""select r.`team`, r.`row_date`, r.`owner`, r.`creation` from `tabReport Import Row` r
+			where {where} and r.`creation` = (select min(x.`creation`) from `tabReport Import Row` x
+				where x.`team` = r.`team` and x.`row_date` = r.`row_date`
+				and x.`status` in ('Imported', 'Updated', 'Warning', 'Duplicate'))""",  # noqa: S608
 			values,
 		):
-			reported.add((team_of[staff], getdate(row_date)))
+			sent.setdefault((team, getdate(row_date)), {"by": owner, "at": at})
 	per_team = {}
 	for t in teams:
-		missing = [d for d in dates if (t, d) not in reported]
-		per_team[t] = {"in": len(dates) - len(missing), "expected": len(dates), "missing_dates": missing}
+		missing = [d for d in dates if (t, d) not in sent]
+		per_team[t] = {
+			"in": len(dates) - len(missing),
+			"expected": len(dates),
+			"missing_dates": missing,
+			"sent": {str(d): sent[(t, d)] for d in dates if (t, d) in sent},
+		}
 	return {
 		"dates": dates,
 		"teams": per_team,
@@ -318,10 +355,11 @@ def team_reports(day, period: str = "Day", users: list[str] | None = None) -> di
 	}
 
 
-def records(metric: str, from_date, to_date, users: list[str] | None = None) -> list[dict]:
-	"""The records behind one number, built from the same definition as the number."""
+def records(metric: str, from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None) -> list[dict]:
+	"""The records behind one number, built from the same definition as the number (`teams`: the
+	records recorded for those teams)."""
 	source, condition = METRICS[metric]
-	where, values = _where(source, from_date, to_date, users)
+	where, values = _where(source, from_date, to_date, users, teams)
 	where = f"{where} and ({condition})"
 	if source == MEETING:
 		sql = f"""select m.name, 'Meeting Log' as doctype, m.company, m.meeting_date as day,

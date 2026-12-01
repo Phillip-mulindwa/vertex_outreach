@@ -10,6 +10,7 @@
   "win_type",
   "win_date",
   "credited_to",
+  "team",
   "column_break_1",
   "duplicate_of",
   "review_status",
@@ -19,6 +20,9 @@
   "decided_on",
   "column_break_decision",
   "decision_reason",
+  "cancelled_by",
+  "cancelled_on",
+  "cancel_reason",
   "source_section",
   "source",
   "source_import_row",
@@ -76,6 +80,15 @@
    "search_index": 1
   },
   {
+   "fieldname": "team",
+   "fieldtype": "Link",
+   "options": "Team",
+   "label": "Team",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The team this was recorded for. It stays with this team when people change teams."
+  },
+  {
    "fieldname": "column_break_1",
    "fieldtype": "Column Break"
   },
@@ -94,7 +107,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Review",
-   "options": "\nPending review\nApproved\nRejected\nSuperseded",
+   "options": "\nPending review\nApproved\nRejected\nSuperseded\nCancelled",
    "read_only": 1
   },
   {
@@ -131,6 +144,25 @@
    "fieldname": "decision_reason",
    "fieldtype": "Small Text",
    "label": "Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Cancelled by",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_on",
+   "fieldtype": "Datetime",
+   "label": "Cancelled on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancel_reason",
+   "fieldtype": "Small Text",
+   "label": "Why it was cancelled",
    "read_only": 1
   },
   {
@@ -219,7 +251,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-29 10:00:00.000000",
+ "modified": "2026-12-01 18:10:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Partner Win",

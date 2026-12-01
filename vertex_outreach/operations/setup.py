@@ -23,21 +23,30 @@ def teams() -> list[str]:
 
 
 def team_leads() -> dict[str, dict]:
-	"""{team: {"lead", "lead_name", "label"}} for every team in one query. The label names the team
-	after its lead ("Patience's team"), since each lead reports for the whole team."""
+	"""{team: {"lead", "lead_name", "it_partner", "it_partner_name", "label", "lead_line"}} for every
+	team in one query. The label is the team's Team name when set, else it is named after its IT
+	partner ("Gilbert's team"), else after its lead; lead_line is "Lead: Dorothy" (shown underneath)."""
 	rows = frappe.db.sql(
-		"""select t.`name`, t.`team_lead`, u.`full_name` from `tabTeam` t
-		left join `tabUser` u on u.`name` = t.`team_lead`""",
+		"""select t.`name`, t.`team_lead`, t.`it_partner`, t.`display_name`,
+			l.`full_name` as lead_full, p.`full_name` as partner_full
+		from `tabTeam` t
+		left join `tabUser` l on l.`name` = t.`team_lead`
+		left join `tabUser` p on p.`name` = t.`it_partner`""",
 		as_dict=True,
 	)
-	return {
-		r.name: {
+	out = {}
+	for r in rows:
+		lead_name = (r.lead_full or r.team_lead) if r.team_lead else None
+		partner_name = (r.partner_full or r.it_partner) if r.it_partner else None
+		out[r.name] = {
 			"lead": r.team_lead,
-			"lead_name": (r.full_name or r.team_lead) if r.team_lead else None,
-			"label": team_label(r.name, r.full_name or r.team_lead),
+			"lead_name": lead_name,
+			"it_partner": r.it_partner,
+			"it_partner_name": partner_name,
+			"label": team_label(r.name, lead_name, partner_name, r.display_name),
+			"lead_line": _("Lead: {0}").format(first_name(lead_name)) if lead_name else "",
 		}
-		for r in rows
-	}
+	return out
 
 
 def team_labels() -> dict[str, str]:
@@ -57,11 +66,19 @@ def full_names_of(users) -> dict[str, str]:
 		as_list=True))
 
 
-def team_label(team: str, lead_name: str | None) -> str:
-	if not lead_name:
+def first_name(name: str | None) -> str:
+	return (name or "").split("@")[0].split()[0] if (name or "").strip() else ""
+
+
+def team_label(team: str, lead_name: str | None, partner_name: str | None = None, display_name: str | None = None) -> str:
+	"""The Team name override; else "<IT partner first name>'s team"; else "<Lead first name>'s
+	team"; else the stored name."""
+	if (display_name or "").strip():
+		return display_name.strip()
+	person = partner_name or lead_name
+	if not person:
 		return team
-	first = lead_name.split("@")[0].split()[0]
-	return _("{0}'s team").format(first)
+	return _("{0}'s team").format(first_name(person))
 
 
 @frappe.whitelist()

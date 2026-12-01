@@ -157,14 +157,23 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			);
 		}
 		// team leads' "Ask Operations to correct it": Correct report opens it on the Reports page
+		// or a win (from Recently added): Open the win, where it can be cancelled
 		(a.correction_requests || []).forEach((q, i) =>
-			item(
-				"a",
-				I.file,
-				__("{0} asked to correct a report", [esc(q.label)]),
-				`${esc(ui.uk_date(q.date))}: ${esc(q.request)}`,
-				`<button type="button" class="vx-go vx-linkbtn vo-correct" data-i="${i}">${__("Correct report")}</button>`
-			)
+			q.win
+				? item(
+						"a",
+						I.file,
+						__("{0} asked to correct a win", [esc(q.label)]),
+						`${esc(q.win_text)}, ${esc(ui.uk_date(q.date))}: ${esc(q.request)}`,
+						`<button type="button" class="vx-go vx-linkbtn vo-correct" data-i="${i}">${__("Open the win")}</button>`
+				  )
+				: item(
+						"a",
+						I.file,
+						__("{0} asked to correct a report", [esc(q.label)]),
+						`${esc(ui.uk_date(q.date))}: ${esc(q.request)}`,
+						`<button type="button" class="vx-go vx-linkbtn vo-correct" data-i="${i}">${__("Correct report")}</button>`
+				  )
 		);
 		if (data.signed_no_portal) {
 			item(
@@ -311,21 +320,22 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		if (unassigned.length) groups.push({ card: null, team: data.no_team_filter, rows: unassigned });
 		const rows = groups
 			.map(({ card, team, rows: members }) => {
-				const s = sum(members);
+				// a team's numbers are the records recorded for it, whoever is in it now
+				const s = card && card.totals ? card.totals : sum(members);
 				const name = card ? card.label || card.team : __("No team");
 				const missing = card ? card.missing : 0;
 				// one report per team: the lead reports for everyone; staff without a team never count
 				let today = `<span class="vx-muted">—</span>`;
 				if (card && card.reports_expected && state.period === "Day") {
-					const times = members.map((r) => r.report_at).filter(Boolean).sort();
+					// once per team a day: "Sent by Gilbert at 17:05", whoever of the pair sent it
 					today = missing
 						? `<span class="vx-pill miss">${__("Missing")}</span>`
-						: `<span class="vx-pill in">${times.length ? __("In {0}", [times[0]]) : __("In")}</span>`;
+						: `<span class="vx-pill in">${card.sent_text ? esc(card.sent_text) : __("In")}</span>`;
 				} else if (card && card.reports_expected) {
 					today = `<span class="vx-pill ${missing ? "warn" : "in"}">${__("{0} of {1} days", [card.reports_in, card.reports_expected])}</span>`;
 				}
 				const goal = card && card.sla_target ? ui.goal_bar(card.slas_signed, card.sla_target, ui.status_bar_class(card.sla_status)) : `<span class="vx-muted">—</span>`;
-				const lead = card && card.lead_name ? __("Lead: {0}", [esc(card.lead_name)]) : card ? __("No lead set") : __("Staff without a team");
+				const lead = card && card.lead_line ? esc(card.lead_line) : card ? __("No lead set") : __("Staff without a team");
 				return `<tr>
 					<td><div class="vx-tm"><div class="vx-av ${missing ? "bad" : ""}" aria-hidden="true">${esc(ui.initials(name))}</div><div>${
 						card ? `<button type="button" class="n vx-linkbtn vo-team" data-team="${esc(card.team)}">${esc(name)}</button>` : `<div class="n">${esc(name)}</div>`
@@ -473,6 +483,10 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	$main.on("click", ".vo-assign", () => vertex_outreach.assign_panel(load));
 	$main.on("click", ".vo-correct", function () {
 		const q = state.data.attention.correction_requests[Number(this.dataset.i)];
+		if (q.win) {
+			frappe.route_options = { win: q.win };
+			return frappe.set_route("vertex-wins");
+		}
 		frappe.route_options = { team: q.team, date: q.date };
 		frappe.set_route("vertex-reports");
 	});

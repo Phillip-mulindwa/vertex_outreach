@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """Robust pasting (operations/paste.py) in Send today's report and My Work's paste list: reading
-lines in any layout, matching by email, phone (in the team's country) and name, the quick pick,
+lines in any layout, matching by email, phone (in the partner's country) and name, the quick pick,
 merged duplicates, Add all not found, the preview of what was understood, and the report's draft
 kept on the server."""
 
@@ -58,8 +58,13 @@ class TestReadingLines(unittest.TestCase):
 			("0712 345 678", "0712345678"), ("(0712) 345-678", "0712345678"), ("00254712345678", "00254712345678")):
 			self.assertEqual(self.read(raw)[2], [number], raw)
 		self.assertEqual(self.read("Room 12 School")[2], [])  # too few digits: part of the name
-		self.assertEqual(paste.whatsapp_numbers(["0712345678", "+254712345678", "254712345678"], "Kenya"),
+		self.assertEqual(paste.numbers_of({"phones": ["0712345678", "+254712345678", "254712345678"]}, "Kenya"),
 			["+254712345678"])
+		# without a country code and no country, a number is never guessed
+		self.assertEqual(paste.numbers_of({"phones": ["0712345678"]}), [])
+		self.assertEqual(paste.numbers_of({"phones": ["0712345678"], "country": "Uganda"}), ["+256712345678"])
+		self.assertEqual(paste.parse_line("Kite, 0712 345 678, Kenya")["country"], "Kenya")
+		self.assertIsNone(paste.parse_line("Kenya High School 0712 345 678")["country"])
 
 	def test_duplicate_lines_are_merged(self):
 		lines, merged = parse_text("Kite School, hello@kite.example\nhello@kite.example\t+254712345678\n"
@@ -111,9 +116,10 @@ class TestMatching(PasteTestCase):
 		self.assertEqual(r["twin school"]["status"], "many")
 		nobody = r["Nobody School, nobody@none-pt.example, 0700 111 222"]
 		self.assertEqual(nobody["status"], "not_found")
+		# a new company's number without a country code: the team's default country, the last resort
 		self.assertEqual(nobody["understood"], {"name": "Nobody School", "email": "nobody@none-pt.example",
-			"phone": "+254700111222", "add": {"company": "Nobody School", "email": "nobody@none-pt.example",
-			"whatsapp": "+254700111222"}})
+			"phone": "+254 700 111222", "country": "", "add": {"company": "Nobody School",
+			"email": "nobody@none-pt.example", "whatsapp": "+254700111222", "country": "", "needs_country": False}})
 
 	def test_a_name_with_several_companies_is_a_quick_pick_with_domain_and_country(self):
 		twin = self.by_line(self.match("Twin School"))["Twin School"]
@@ -236,3 +242,70 @@ class TestDraft(PasteTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			self.draft(rows, date=FRIDAY)
 		frappe.clear_messages()
+
+
+class TestPartnerCountry(PasteTestCase):
+	"""A number without a country code is read in the PARTNER's country, not the team's."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value("Team", "Team 1", "country", None)  # no default: never guessed
+		self.nairobi = self.lead(company="Nairobi Prep", email="info@nairobi-pc.example", whatsapp="+254712445566",
+			country="Kenya")
+		self.kampala = self.lead(company="Kampala High", email="info@kampala-pc.example", whatsapp="+256772445577",
+			country="Uganda")
+
+	def test_matched_by_the_last_9_digits_in_the_company_s_own_country(self):
+		frappe.db.set_value("Team", "Team 1", "country", "Uganda")  # the team's country plays no part
+		r = self.by_line(self.match("0712 445 566\n772445577\n"))
+		self.assertEqual(r["0712 445 566"]["row"]["lead"], self.nairobi)
+		self.assertEqual(r["772445577"]["row"]["lead"], self.kampala)
+
+	def test_a_company_whose_number_is_not_that_number_in_its_country_is_not_taken(self):
+		# stored in Tanzania, but its number is a Kenyan one ending the same: 0712 445 588 read in
+		# Tanzania is +255712445588, not the stored number
+		self.lead(company="Mixed Up School", email="info@mixed-pc.example", whatsapp="+254712445588", country="Tanzania")
+		line = self.by_line(self.match("0712 445 588"))["0712 445 588"]
+		self.assertEqual(line["status"], "not_found")
+
+	def test_the_same_last_9_digits_in_two_countries_is_a_choice(self):
+		self.lead(company="Dar Academy", email="info@dar-pc.example", whatsapp="+255712445566", country="Tanzania")
+		line = self.by_line(self.match("0712445566"))["0712445566"]
+		self.assertEqual(line["status"], "many")
+		self.assertEqual(sorted(c["country"] for c in line["choices"]), ["Kenya", "Tanzania"])
+
+	def test_a_new_company_without_a_country_asks_for_one(self):
+		line = self.by_line(self.match("Fresh School 0700 222 333"))["Fresh School 0700 222 333"]
+		self.assertEqual(line["status"], "not_found")
+		add = line["understood"]["add"]
+		self.assertTrue(add["needs_country"])
+		self.assertEqual(line["understood"]["phone"], "0700222333 (country needed)")
+		asked = self.as_user(self.tess, DR.add_company, "Fresh School", None, add["whatsapp"])
+		self.assertEqual((asked["ok"], asked.get("needs_country")), (False, True))
+		added = self.as_user(self.tess, DR.add_company, "Fresh School", None, add["whatsapp"], country="Uganda")
+		self.assertEqual(added["row"]["new"]["whatsapp"], "+256700222333")
+
+	def test_a_country_on_the_line_is_used_and_the_number_shown_as_read(self):
+		line = self.by_line(self.match("Fresh School, 0700 222 333, Kenya"))["Fresh School, 0700 222 333, Kenya"]
+		self.assertEqual(line["understood"]["name"], "Fresh School")
+		self.assertEqual(line["understood"]["phone"], "+254 700 222333")
+		self.assertFalse(line["understood"]["add"]["needs_country"])
+		self.assertEqual(line["understood"]["add"]["whatsapp"], "+254700222333")
+
+	def test_a_number_with_its_country_code_is_matched_as_it_is(self):
+		line = self.by_line(self.match("+256 772 445 577"))["+256 772 445 577"]
+		self.assertEqual(line["row"]["lead"], self.kampala)
+		self.assertEqual(line["understood"]["phone"], "+256 772 445577")
+
+	def test_my_work_asks_for_the_country_too(self):
+		data = self.as_user(self.amina, quick.bulk_check, text="Fresh School 0700 222 333", win_type=SLA)
+		row = data["rows"][0]
+		self.assertTrue(row["understood"]["add"]["needs_country"])
+		lines = [{"line": row["line"], "parsed": row["parsed"]}]
+		result = self.as_user(self.amina, quick.bulk_save, json.dumps(lines), SLA)
+		self.assertEqual((result["saved"], result["needs_details"]), (0, 1))
+		self.assertTrue(result["results"][0]["needs_country"])
+		lines[0]["add"] = {**row["understood"]["add"], "country": "Uganda"}
+		result = self.as_user(self.amina, quick.bulk_save, json.dumps(lines), SLA)
+		self.assertEqual(result["saved"], 1)
+		self.assertTrue(frappe.db.exists("Outreach Contact", {"whatsapp": "+256700222333"}))

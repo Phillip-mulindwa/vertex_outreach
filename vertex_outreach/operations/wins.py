@@ -36,13 +36,15 @@ from vertex_outreach.operations.distribute import (
 	SLA_SIGNED,
 	STAGE_SLA,
 	SUPERSEDED,
+	CANCELLED,
+	MEETING_HELD,
 	advance_stage,
 	credited_win,
 	dedupe_key,
 	lock_partner,
 	resolve_partner,
 )
-from vertex_outreach.operations import goals
+from vertex_outreach.operations import goals, metrics
 from vertex_outreach.operations.scope import DAILY_REPORTER, REVIEW_ROLES, TEAM_LEAD
 
 MANUAL, IMPORT, QUICK, BULK = "Manual", "Import", "Quick", "Bulk"
@@ -71,6 +73,7 @@ COUNTED, UNDER_REVIEW, REJECTED_LABEL, REPLACED, REMOVED = (
 	"Replaced by another claim",
 	"Removed from report",
 )
+CANCELLED_LABEL = "Cancelled"
 
 
 class AlreadyCreditedError(frappe.ValidationError):
@@ -101,6 +104,8 @@ def win_status(win) -> str:
 		return REJECTED_LABEL
 	if win.get("review_status") == SUPERSEDED:
 		return REPLACED
+	if win.get("review_status") == CANCELLED:
+		return CANCELLED_LABEL
 	return COUNTED
 
 
@@ -554,6 +559,8 @@ def delete_manual_win(name: str) -> dict:
 
 
 def can_change(win) -> bool:
+	if win.get("review_status") == CANCELLED:  # kept as cancelled: never undone or deleted here
+		return False
 	if is_win_admin():
 		return win.source in HAND
 	return (
@@ -613,3 +620,128 @@ def recent_entries(user: str, days: int = RECENT_DAYS) -> list[dict]:
 		)
 	entries.sort(key=lambda e: (e["date"], e["creation"]), reverse=True)
 	return entries
+
+
+# Cancelling a win (Partner wins page)
+# ------------------------------------
+# Operations Director, Outreach Manager and System Manager can cancel any counted SLA or portal
+# win, whatever its date or how it was entered, with a reason. It stops counting at once and stays
+# on the record as Cancelled, with who, when and why; it is never deleted, and sending the report
+# or the file again never brings it back.
+
+
+def counted_portal_after(win) -> list:
+	"""The counted portal win for the same partner, when `win` is its counted SLA."""
+	if win.win_type != SLA_SIGNED or not win.partner:
+		return []
+	portal = credited_win(win.partner, PORTAL_GIVEN)
+	return [portal] if portal else []
+
+
+def _check_cancellable(win):
+	if win_status(win) != COUNTED or win.duplicate_of:
+		frappe.throw(_("Only a counted win can be cancelled ({0} is {1}).").format(
+			win.company or win.name, _(win_status(win)).lower()), title=_("Not counted"))
+
+
+@frappe.whitelist()
+def cancel_info(name: str) -> dict:
+	"""What cancelling this win would do: a counted portal win after an SLA is offered too."""
+	only_for(REVIEW_ROLES)
+	win = frappe.get_doc(PARTNER_WIN, name)
+	_check_cancellable(win)
+	names = full_names([p.credited_to for p in counted_portal_after(win)])
+	return {
+		"name": win.name,
+		"company": win.company or "",
+		"what": _(win.win_type),
+		"portal": [
+			{"id": p.name, "date": str(p.win_date), "by": names.get(p.credited_to, p.credited_to)}
+			for p in counted_portal_after(win)
+		],
+	}
+
+
+def _cancel(win, reason: str) -> None:
+	win.update({
+		"review_status": CANCELLED,
+		"cancelled_by": frappe.session.user,
+		"cancelled_on": frappe.utils.now_datetime(),
+		"cancel_reason": reason,
+	})
+	win.flags.ignore_permissions = True
+	win.save(ignore_permissions=True, ignore_version=False)  # kept in the history (a Version)
+
+
+def _step_back_stage(partner: str | None):
+	"""The partner's stage follows what still counts: no SLA, back to Meeting held; no portal,
+	back to SLA signed."""
+	if not partner:
+		return
+	stage = frappe.db.get_value(CONTACT, partner, "partner_stage")
+	if stage == PORTAL_ACTIVE and not credited_win(partner, PORTAL_GIVEN):
+		stage = STAGE_SLA
+		frappe.db.set_value(CONTACT, partner, "partner_stage", stage, update_modified=False)
+	if stage == STAGE_SLA and not credited_win(partner, SLA_SIGNED):
+		frappe.db.set_value(CONTACT, partner, "partner_stage", MEETING_HELD, update_modified=False)
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_win(name: str, reason: str | None = None, also_portal: int | str = 0) -> dict:
+	"""Cancel a counted win (managers only) with a required reason. also_portal: cancel the
+	counted portal win that came after this SLA too (it is otherwise left counting)."""
+	only_for(REVIEW_ROLES)
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("Say why this win is cancelled."), title=_("Reason needed"))
+	win = frappe.get_doc(PARTNER_WIN, name)
+	_check_cancellable(win)
+	portal = counted_portal_after(win) if frappe.utils.cint(also_portal) else []
+	_cancel(win, reason)
+	for p in portal:
+		_cancel(frappe.get_doc(PARTNER_WIN, p.name), reason)
+	_step_back_stage(win.partner)
+	close_win_requests([win.name, *[p.name for p in portal]], reason)
+	metrics.clear_cache()
+	frappe.publish_realtime("vo_operations_refresh", {"partner_win": win.name})
+	what = f"{win.company or win.name}, {_(win.win_type)}"
+	return {
+		"names": [win.name, *[p.name for p in portal]],
+		"message": _("Cancelled: {0} and its portal win. They no longer count.").format(what) if portal
+		else _("Cancelled: {0}. It no longer counts.").format(what),
+	}
+
+
+def close_win_requests(names: list[str], reason: str):
+	"""Open "Ask Operations to correct it" requests about these wins are answered."""
+	for req in frappe.get_all("Report Correction", filters={"partner_win": ["in", names], "status": "Requested"},
+		pluck="name"):
+		frappe.db.set_value("Report Correction", req, {"status": "Corrected", "corrected_by": frappe.session.user,
+			"corrected_on": frappe.utils.now_datetime(), "reason": reason})
+
+
+@frappe.whitelist(methods=["POST"])
+def ask_to_correct_win(name: str, details: str | None = None) -> dict:
+	"""From Recently added: a win past its undo window goes to Operations' Needs attention."""
+	from vertex_outreach.operations.quick import my_team, roles
+
+	only_for(roles())
+	details = (details or "").strip()
+	if not details:
+		frappe.throw(_("Say what's wrong with it."), title=_("What's wrong?"))
+	win = frappe.get_doc(PARTNER_WIN, name)
+	user = frappe.session.user
+	team = win.team or my_team(user)
+	if win.credited_to != user and team != my_team(user):
+		raise frappe.PermissionError(_("You can ask about your own team's wins only."))
+	open_ = frappe.db.get_value("Report Correction", {"partner_win": name, "status": "Requested"}, "name")
+	if open_:
+		doc = frappe.get_doc("Report Correction", open_)
+		doc.request = f"{doc.request}\n{details}"
+		doc.save(ignore_permissions=True, ignore_version=False)
+	else:
+		doc = frappe.get_doc({"doctype": "Report Correction", "team": team, "report_date": win.win_date,
+			"status": "Requested", "requested_by": user, "request": details, "partner_win": name}).insert(
+			ignore_permissions=True)
+	metrics.clear_cache()
+	return {"name": doc.name, "message": _("Sent to Operations. They'll look at it and correct it.")}

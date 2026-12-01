@@ -4,8 +4,8 @@
 """Who may see whose numbers.
 
 Operations Director, Outreach Manager and System Manager see everyone. A Team Lead without one of
-those roles sees only the staff whose Staff Profile names them as team lead, everyone in a Team
-they lead, and themselves. This
+those roles sees only the staff whose Staff Profile names them as team lead, everyone in the Team
+whose pair they are in (as its lead or its IT partner, the two being equals), and themselves. This
 is enforced on the server: the Operations API and the list permission queries both use
 allowed_users().
 """
@@ -42,11 +42,20 @@ def allowed_users(user: str | None = None) -> list[str] | None:
 	if TEAM_LEAD not in frappe.get_roles(user):
 		return []
 	team = set(frappe.get_all(STAFF_PROFILE, filters={"team_lead": user}, pluck="user"))
-	# and everyone in a Team they lead
-	led = frappe.get_all("Team", filters={"team_lead": user}, pluck="name")
-	if led:
-		team.update(frappe.get_all(STAFF_PROFILE, filters={"team": ["in", led]}, pluck="user"))
+	# and everyone in a Team whose pair they are in
+	from vertex_outreach.vertex_outreach.doctype.team.team import members
+
+	for t in paired_teams(user):
+		team.update(members(t, include_left=True))
 	return sorted(team | {user})
+
+
+def paired_teams(user: str) -> list[str]:
+	"""The teams `user` is the lead or the IT partner of."""
+	return sorted(
+		set(frappe.get_all("Team", filters={"team_lead": user}, pluck="name"))
+		| set(frappe.get_all("Team", filters={"it_partner": user}, pluck="name"))
+	)
 
 
 def allowed_teams(user: str | None = None) -> list[str] | None:
@@ -54,15 +63,9 @@ def allowed_teams(user: str | None = None) -> list[str] | None:
 	users = allowed_users(user)
 	if users is None:
 		return None
-	return sorted(
-		{
-			t
-			for t in frappe.get_all(
-				STAFF_PROFILE, filters={"user": ["in", users or [""]]}, pluck="team"
-			)
-			if t
-		}
-	)
+	teams = set(frappe.get_all(STAFF_PROFILE, filters={"user": ["in", users or [""]]}, pluck="team"))
+	teams.update(paired_teams(user or frappe.session.user))
+	return sorted(t for t in teams if t)
 
 
 def _condition(user: str | None, table: str, field: str) -> str:

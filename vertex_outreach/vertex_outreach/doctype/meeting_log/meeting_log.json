@@ -28,6 +28,7 @@
   "lead",
   "report_section",
   "staff",
+  "team",
   "meeting_type",
   "whatsapp_group_created",
   "follow_up_email_sent",
@@ -188,6 +189,16 @@
    "depends_on": "eval:doc.import_row_key"
   },
   {
+   "fieldname": "team",
+   "fieldtype": "Link",
+   "options": "Team",
+   "label": "Team",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The team this was recorded for. It stays with this team when people change teams.",
+   "depends_on": "eval:doc.team"
+  },
+  {
    "fieldname": "meeting_type",
    "fieldtype": "Select",
    "label": "Meeting type",
@@ -249,7 +260,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 09:38:04.378438",
+ "modified": "2026-12-01 18:20:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meeting Log",

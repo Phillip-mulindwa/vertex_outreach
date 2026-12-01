@@ -91,7 +91,7 @@ class TestDocType(MeetingTestCase):
 		# the daily report's fields come last and show only on imported meetings
 		self.assertEqual(
 			[f.fieldname for f in data_fields],
-			[*MEETING_FIELDS, "lead", "staff", "meeting_type", "whatsapp_group_created", "follow_up_email_sent",
+			[*MEETING_FIELDS, "lead", "staff", "team", "meeting_type", "whatsapp_group_created", "follow_up_email_sent",
 				"source_import_row", "notes", "removed_from_source", "import_row_key"],
 		)
 		self.assertEqual(

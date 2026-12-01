@@ -41,7 +41,10 @@ class TestWorkingDays(NavigationTestCase):
 		self.assertEqual(metrics.report_dates(SUNDAY, "Week")[-1], getdate(FRIDAY))
 		self.assertEqual(len(metrics.report_dates(SUNDAY, "Week")), 5)
 		week = metrics.team_reports(SUNDAY, "Week")
-		self.assertEqual(week["teams"]["Team 1"], {"in": 5, "expected": 5, "missing_dates": []})
+		team_1 = week["teams"]["Team 1"]
+		self.assertEqual({k: team_1[k] for k in ("in", "expected", "missing_dates")},
+			{"in": 5, "expected": 5, "missing_dates": []})
+		self.assertEqual(len(team_1["sent"]), 5)  # who sent each day's report, and when
 		# the weekend is never missing
 		self.assertEqual(week["teams"]["Team 2"]["in"], 1)
 		self.assertEqual([str(d) for d in week["teams"]["Team 2"]["missing_dates"]],

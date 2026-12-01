@@ -1,8 +1,9 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Teams: each team with its lead (changed in place), members, goals and today's report, and the
-// staff without a team (put in a team with one pick). "Figures" opens the team's side panel
+// Teams: each team as a pair, its lead (the scraper) and its IT partner, both changed in place and
+// equal in the system; an optional Team name shown everywhere instead of "<IT partner>'s team";
+// members, goals and today's report, and the staff without a team (put in a team with one pick). "Figures" opens the team's side panel
 // (vertex_outreach.operations.manage and .standings).
 
 frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
@@ -23,6 +24,12 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 		const options = [`<option value="">${__("No lead")}</option>`]
 			.concat(t.members.map((m) => `<option value="${esc(m.user)}" ${m.user === t.lead ? "selected" : ""}>${esc(m.name)}</option>`))
 			.join("");
+		const people = state.data.people.some((p) => p.user === t.it_partner) || !t.it_partner
+			? state.data.people
+			: [{ user: t.it_partner, name: t.it_partner_name || t.it_partner }, ...state.data.people];
+		const partners = [`<option value="">${__("No IT partner")}</option>`]
+			.concat(people.filter((p) => p.user !== t.lead).map((p) => `<option value="${esc(p.user)}" ${p.user === t.it_partner ? "selected" : ""}>${esc(p.name)}</option>`))
+			.join("");
 		const report = t.report
 			? `<span class="vx-pill ${t.report.in ? "in" : "miss"}">${t.report.in ? __("Report in") : __("Report missing")}</span>`
 			: `<span class="vx-pill off">${__("Not expected")}</span>`;
@@ -35,9 +42,12 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 					.join("")
 			: `<li class="vx-muted">${__("No goals yet")}</li>`;
 		return `<div class="vx-panel vx-team-card">
-			<div class="vx-ph"><div><h3>${esc(t.label)}</h3><p>${t.members.length === 1 ? __("1 person") : __("{0} people", [t.members.length])} · ${report}</p></div>
+			<div class="vx-ph"><div><h3>${esc(t.label)}</h3><p>${t.lead_line ? `${esc(t.lead_line)} · ` : ""}${t.members.length === 1 ? __("1 person") : __("{0} people", [t.members.length])} · ${report}</p></div>
 				<button type="button" class="vx-btn sm" data-figures="${esc(t.team)}">${__("Figures")}</button></div>
 			<label class="vx-s-field"><span>${__("Lead")}</span><select data-lead="${esc(t.team)}">${options}</select></label>
+			<label class="vx-s-field"><span>${__("IT partner")}</span><select data-partner="${esc(t.team)}">${partners}</select></label>
+			<label class="vx-s-field"><span>${__("Team name (optional, shown instead of the IT partner's name)")}</span>
+				<input type="text" maxlength="140" data-team-name="${esc(t.team)}" value="${esc(t.display_name)}" placeholder="${esc(t.label)}"></label>
 			<p class="vx-small vx-muted">${esc(t.members.map((m) => m.name).join(", ") || __("No members yet"))}</p>
 			<ul class="vx-side-list">${goals}</ul>
 		</div>`;
@@ -66,6 +76,18 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 
 	$body.on("change", "[data-lead]", function () {
 		frappe.call({ method: API + "set_team_lead", args: { team: this.dataset.lead, user: this.value } }).then((r) => {
+			if (r && r.message) toast(r.message.message);
+			load();
+		});
+	});
+	$body.on("change", "[data-partner]", function () {
+		frappe.call({ method: API + "set_it_partner", args: { team: this.dataset.partner, user: this.value } }).then((r) => {
+			if (r && r.message) toast(r.message.message);
+			load();
+		});
+	});
+	$body.on("change", "[data-team-name]", function () {
+		frappe.call({ method: API + "set_team_name", args: { team: this.dataset.teamName, name: this.value } }).then((r) => {
 			if (r && r.message) toast(r.message.message);
 			load();
 		});

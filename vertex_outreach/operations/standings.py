@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from datetime import date
 
 import frappe
+
+from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
 from frappe import _
 from frappe.utils import cint, flt, getdate
 
@@ -189,18 +191,20 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 	by_user = metrics.per_user(from_date, to_date)
 	teams = goals.active_teams()
 	team_members = {t: goals.members(t) for t in teams}
+	# a team's numbers: the records recorded for it (moving people never moves them)
+	by_team = metrics.per_team(from_date, to_date, teams=teams)
 	eff = goals.resolve(day, from_date, to_date)
 	team_goals = {(t, m): g for t in teams for m, g in effective(eff, t, "team", period).items()}
 
-	def total(users, metric):
-		return sum(by_user.get(u, {}).get(metrics.GOAL_METRICS[metric], 0) for u in users)
+	def total(team, metric):
+		return metrics.team_total(by_team, team, metrics.GOAL_METRICS[metric])
 
 	cells: dict[str, dict[str, dict]] = {t: {} for t in teams}
 	per_metric: dict[str, list[Entry]] = {}
 	for metric in STANDING_METRICS:
 		entries = []
 		for t in teams:
-			actual = total(team_members[t], metric)
+			actual = total(t, metric)
 			goal = team_goals.get((t, metric))
 			target = scaled_target(goal, day, period) if goal else 0
 			expected = target * share
@@ -226,7 +230,7 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 		for t in teams
 	]
 	ranked = rank(overall, rules)
-	my_team = frappe.db.get_value("Staff Profile", viewer, "team")
+	my_team = team_of_user(viewer)
 	from vertex_outreach.operations.setup import team_labels
 
 	labels = team_labels()
@@ -252,7 +256,7 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 		}
 		for e in ranked
 	]
-	race_cells, headline = race(day, period, teams, team_members, by_user, eff, share, rules)
+	race_cells, headline = race(day, period, teams, by_team, eff, share, rules)
 	for r in rows:
 		r["race"] = race_cells[r["team"]]
 	out = {
@@ -317,7 +321,7 @@ def lane_text(actual, target, period: str, per_day) -> str:
 	return _("{0}: {1} of {2} ({3} a day)").format(so_far, _n(actual), _n(target), _n(per_day))
 
 
-def race(day, period: str, teams, team_members, by_user, eff, share: float, rules: Rules) -> tuple[dict, dict]:
+def race(day, period: str, teams, by_team, eff, share: float, rules: Rules) -> tuple[dict, dict]:
 	"""({team: {metric: lane}}, {metric: headline}) for the race's tabs. A lane is the team's
 	actual against its goal for the period (a goal of another period scaled by working days), its
 	place on that metric and the text shown; the headline is the whole company's actual against
@@ -332,7 +336,7 @@ def race(day, period: str, teams, team_members, by_user, eff, share: float, rule
 		key = metrics.GOAL_METRICS[metric]
 		entries = []
 		for t in teams:
-			actual = sum(by_user.get(u, {}).get(key, 0) for u in team_members[t])
+			actual = metrics.team_total(by_team, t, key)
 			goal = team_goals[t].get(metric)
 			target = scaled_target(goal, day, period) if goal else None
 			expected = (target or 0) * share
@@ -563,10 +567,13 @@ def _team_panel(team: str, period: str, day, team_leads) -> dict:
 		"team": team,
 		"label": lead.get("label", team),
 		"lead_name": lead.get("lead_name"),
+		"lead_line": lead.get("lead_line", ""),
+		"it_partner_name": lead.get("it_partner_name"),
 		"period": period,
 		"from_date": str(from_date),
 		"to_date": str(to_date),
-		"totals": metrics.total(by_user.values()),
+		# by the team each record was recorded for (whoever is in the team now)
+		"totals": metrics.per_team(from_date, to_date, teams=[team]).get(team, metrics.empty()),
 		"reports": reports and {"in": reports["in"], "expected": reports["expected"],
 			"missing_dates": [str(d) for d in reports["missing_dates"]]},
 		"goals": sorted(team_goals, key=lambda g: (g["period"] != period, g["metric"])),

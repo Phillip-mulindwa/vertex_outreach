@@ -7,7 +7,9 @@
  "engine": "InnoDB",
  "field_order": [
   "team_name",
+  "display_name",
   "team_lead",
+  "it_partner",
   "active",
   "country"
  ],
@@ -15,19 +17,36 @@
   {
    "fieldname": "team_name",
    "fieldtype": "Data",
-   "label": "Team name",
+   "label": "Team code",
    "reqd": 1,
    "unique": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "description": "Kept for history and links. The team is shown by its Team name, or after its IT partner."
+  },
+  {
+   "fieldname": "display_name",
+   "fieldtype": "Data",
+   "label": "Team name",
+   "in_list_view": 1,
+   "description": "Optional. When set, the team is shown by this name everywhere instead of \"<IT partner>'s team\"."
   },
   {
    "fieldname": "team_lead",
    "fieldtype": "Link",
-   "label": "Team lead",
+   "label": "Lead",
    "options": "User",
    "in_list_view": 1,
    "search_index": 1,
-   "description": "Can see this team's numbers and set goals for its members."
+   "description": "The scraper. Sends the team's report and records its work on My Work, with the IT partner."
+  },
+  {
+   "fieldname": "it_partner",
+   "fieldtype": "Link",
+   "label": "IT partner",
+   "options": "User",
+   "in_list_view": 1,
+   "search_index": 1,
+   "description": "Handles the technical side and often the system entry. Has the same access to the team's report as the lead. The team is named after them."
   },
   {
    "default": "1",
@@ -42,13 +61,13 @@
    "fieldname": "country",
    "fieldtype": "Link",
    "options": "Country",
-   "label": "Country",
-   "description": "Phone numbers pasted or typed without a country code (07…) are read in this country."
+   "label": "Default country",
+   "description": "Last resort only: a number without a country code is read in the partner's own country when it can be found. Leave blank to be asked."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 09:46:59.414981",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Team",

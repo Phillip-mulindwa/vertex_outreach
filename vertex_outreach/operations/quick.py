@@ -22,7 +22,7 @@ from frappe.utils import cint
 from vertex_outreach.contacts import CONTACT
 from vertex_outreach.meetings import only_for
 from vertex_outreach.operations import goals, metrics, paste, targets, wins
-from vertex_outreach.operations.distribute import REJECTED, STAGES, SUPERSEDED
+from vertex_outreach.operations.distribute import NOT_COUNTED, STAGES
 
 QUICK, BULK = "Quick", "Bulk"
 PAGE_LENGTH = 25
@@ -60,7 +60,10 @@ def win_label(win_type: str) -> str:
 
 
 def my_team(user: str | None = None) -> str | None:
-	return frappe.db.get_value("Staff Profile", user or frappe.session.user, "team")
+	"""The team in whose pair the user is (lead or IT partner), else their Staff Profile's."""
+	from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
+
+	return team_of_user(user or frappe.session.user)
 
 
 def team_users(user: str) -> list[str]:
@@ -90,18 +93,30 @@ def get_home() -> dict:
 	only_for(roles())
 	user = frappe.session.user
 	day = goals.london_today()
-	from vertex_outreach.operations.dashboard import first_report_times
+	from vertex_outreach.operations.dashboard import first_report_times, sent_by
 
 	full_name = frappe.db.get_value("User", user, "full_name") or user
 	# on a weekend, the last working day's report (weekends never count as missing)
 	report_day = metrics.last_working_day(day)
 	team = my_team(user)
-	# the team's report (a lead reports for everyone): the first time any of it came in
-	times = first_report_times(report_day, goals.members(team) if team else [user])
+	# the team's report, once a day whoever of the pair sent it: "Sent by Gilbert at 17:05"
+	if team:
+		first = frappe.db.sql(
+			"""select `owner` as `by`, `creation` as `at` from `tabReport Import Row` where `team` = %s
+			and `row_date` = %s and `status` in ('Imported', 'Updated', 'Warning', 'Duplicate')
+			order by `creation` limit 1""",
+			(team, report_day),
+			as_dict=True,
+		)
+		sent = sent_by(first[0] if first else None)
+	else:
+		times = first_report_times(report_day, [user])
+		sent = {"sent_at": min(times.values()) if times else None, "sent_by": None}
 	return {
 		"date": str(day),
 		"first_name": full_name.split()[0],
-		"report_at": min(times.values()) if times else None,
+		"report_at": sent["sent_at"],
+		"report_by": sent["sent_by"],
 		"report_day": str(report_day),
 		# on a weekend the line reads "Friday's report: ..." (None on a working day: "Today's report")
 		"report_weekday": None if report_day == day else _(report_day.strftime("%A")),
@@ -177,22 +192,29 @@ def recently_added(user: str, day) -> list[dict]:
 	since = day - timedelta(days=2)  # creation is system time; filtered to UK days below
 	keep = {day, day - timedelta(days=1)}
 	entries = []
-	for w in frappe.get_all(
+	recent_wins = frappe.get_all(
 		wins.PARTNER_WIN,
-		filters={"credited_to": user, "creation": [">=", since]},
+		filters={"creation": [">=", since]},
+		or_filters={"credited_to": user, "owner": user},  # theirs, or entered by them (the pair)
 		fields=["name", "company", "win_type", "creation", "source", "credited_to", "review_status",
-			"removed_from_source"],
-	):
+			"removed_from_source", "duplicate_of"],
+	)
+	asked = set(frappe.get_all("Report Correction", filters={"partner_win": ["in", [w.name for w in recent_wins] or [""]],
+		"status": "Requested"}, pluck="partner_win"))
+	for w in recent_wins:
 		if wins.london_date(w.creation) not in keep:
 			continue
 		status = wins.win_status(w)
+		undo = wins.can_change(w)
 		entries.append(
 			{
 				"kind": "win",
 				"id": w.name,
 				"text": ", ".join(filter(None, [w.company, win_label(w.win_type), london_time(w.creation)])),
-				"note": plain_win_status(status),
-				"undo": wins.can_change(w),
+				"note": _("Asked Operations to correct it") if w.name in asked else plain_win_status(status),
+				"undo": undo,
+				# past the undo window (or from a report): Operations corrects it
+				"ask": not undo and w.name not in asked and status in (wins.COUNTED, wins.UNDER_REVIEW),
 				"view": False,
 				"at": str(w.creation),
 			}
@@ -246,6 +268,7 @@ def plain_win_status(status: str) -> str:
 		wins.REJECTED_LABEL: _("Not counted"),
 		wins.REPLACED: _("Counted for someone else"),
 		wins.REMOVED: _("Taken out of the report"),
+		wins.CANCELLED_LABEL: _("Cancelled by Operations"),
 	}.get(status, "")
 
 
@@ -395,9 +418,9 @@ def credits_for(leads: list[str]) -> dict[tuple[str, str], dict]:
 			"partner": ["in", leads],
 			"duplicate_of": ["is", "not set"],
 			"removed_from_source": 0,
-			"review_status": ["not in", [REJECTED, SUPERSEDED]],
+			"review_status": ["not in", list(NOT_COUNTED)],
 		},
-		fields=["partner", "win_type", "credited_to", "win_date", "creation"],
+		fields=["partner", "win_type", "credited_to", "win_date", "creation", "team"],
 		order_by="win_date asc, creation asc",
 	)
 	out = {}
@@ -410,7 +433,7 @@ def credit_state(win, me: str, team: str | None, teams: dict) -> dict | None:
 	"""Counted by me or my team (a tick), or for another team."""
 	if not win:
 		return None
-	theirs = teams.get(win.credited_to)
+	theirs = win.get("team") or teams.get(win.credited_to)  # the team it was counted for
 	if win.credited_to == me or (team and theirs == team):
 		return {"state": "done", "text": _("Counted")}
 	from vertex_outreach.operations.setup import display_team
@@ -622,10 +645,18 @@ def bulk_save(lines, win_type: str, win_date: str | None = None) -> dict:
 	for row in check_lines(items, win_type):
 		# "Add all not found": the details found on the line, or the ones the user typed
 		add = by_line.get(row["line"], {}).get("add") or row["understood"]["add"]
+		# a number without a country code is read in the partner's country, never guessed
+		country = paste.country_of(add.get("country")) or paste.team_country(my_team())
+		if (row["status"] == NOT_FOUND and add.get("whatsapp") and not paste.has_country_code(str(add["whatsapp"]))
+			and not country):
+			needs_details += 1
+			results.append({"line": row["line"], "ok": False, "state": "error", "needs_country": True,
+				"message": _("Pick the partner's country: {0} has no country code.").format(add["whatsapp"])})
+			continue
 		if row["status"] == NOT_FOUND and (add.get("email") or add.get("whatsapp")):
 			company = (add.get("company") or row["understood"]["name"] or row["line"]).strip()
 			values = {"company": company, "email": add.get("email"), "whatsapp": add.get("whatsapp"),
-				"win_date": win_date, "not_similar_to": company}
+				"country": country, "win_date": win_date, "not_similar_to": company}
 		elif row["status"] == READY:
 			company = row["company"]
 			values = {"lead": row["lead"], "signed_partner": row["signed_partner"], "win_date": win_date}

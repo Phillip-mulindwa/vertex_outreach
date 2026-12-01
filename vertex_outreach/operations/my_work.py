@@ -6,6 +6,8 @@ their entries of the last 14 days. Everything is the current user's own; nothing
 argument."""
 
 import frappe
+
+from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
 from frappe import _
 
 from vertex_outreach.meetings import MEETING_ROLES, only_for
@@ -23,7 +25,7 @@ def get_my_work() -> dict:
 	actuals = goals.Actuals(day)
 	eff = goals.resolve(day)
 	mine = [goals.progress(g, day, actuals) for g in eff.person_goals(user)]
-	team = frappe.db.get_value("Staff Profile", user, "team")
+	team = team_of_user(user)
 	# the team's effective goals: its own, or inherited from an Every team goal
 	team_goals = [goals.progress(g, day, actuals, contributor=user) for g in eff.team_goals(team)] if team else []
 	roles = set(frappe.get_roles(user))

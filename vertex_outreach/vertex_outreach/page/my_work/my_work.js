@@ -92,13 +92,13 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 
 	// "Today's report: ..." on a working day; on a weekend the last working day's ("Friday's
 	// report: ..."), since weekends never count as missing
+	// "Sent by Gilbert at 17:05": the team's report counts once, whoever of the pair sent it
 	function report_line(d, sent) {
+		const when = d.report_by ? __("Sent by {0} at {1}", [esc(d.report_by), esc(d.report_at)]) : __("Sent at {0}", [esc(d.report_at)]);
 		if (d.report_weekday) {
-			return sent
-				? __("{0}'s report: Sent at {1}", [esc(d.report_weekday), esc(d.report_at)])
-				: __("{0}'s report: Not sent", [esc(d.report_weekday)]);
+			return sent ? __("{0}'s report: {1}", [esc(d.report_weekday), when]) : __("{0}'s report: Not sent", [esc(d.report_weekday)]);
 		}
-		return sent ? __("Today's report: Sent at {0}", [esc(d.report_at)]) : __("Today's report: Not sent yet");
+		return sent ? __("Today's report: {0}", [when]) : __("Today's report: Not sent yet");
 	}
 
 	// Team standings (team leads): this week's place and name of every team; only our own team
@@ -174,6 +174,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				(e, i) => `<li>
 					<span class="vx-s-what">${esc(e.text)}${e.note ? `<small>${esc(e.note)}</small>` : ""}</span>
 					${e.undo ? `<button type="button" class="vx-s-btn ghost" data-undo="${i}">${__("Undo")}</button>` : ""}
+					${e.ask ? `<button type="button" class="vx-s-btn ghost" data-ask="${i}">${__("Ask Operations to correct it")}</button>` : ""}
 					${e.view ? `<button type="button" class="vx-s-btn ghost" data-view="${i}">${__("View")}</button>` : ""}
 				</li>`
 			)
@@ -204,6 +205,29 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			if (r) toast(r.message);
 			load();
 		});
+	});
+	// a win past its undo window: what's wrong goes to Operations' Needs attention
+	$main.on("click", "[data-ask]", function () {
+		const e = state.home.recent[Number(this.dataset.ask)];
+		const d = new frappe.ui.Dialog({
+			title: __("Ask Operations to correct it"),
+			fields: [
+				{ fieldtype: "HTML", options: `<p>${esc(e.text)}</p>` },
+				{ fieldname: "details", fieldtype: "Small Text", label: __("What's wrong with it?"), reqd: 1 },
+			],
+			primary_action_label: __("Send to Operations"),
+			primary_action(v) {
+				ui.busy(d.get_primary_btn(), () =>
+					frappe.call({ method: "vertex_outreach.operations.wins.ask_to_correct_win", args: { name: e.id, details: v.details } }).then((r) => r && r.message)
+				).then((r) => {
+					if (!r) return;
+					d.hide();
+					toast(r.message);
+					load();
+				});
+			},
+		});
+		d.show();
 	});
 	$main.on("click", "[data-view]", function () {
 		const e = state.home.recent[Number(this.dataset.view)];
@@ -548,7 +572,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				</div>`);
 		}
 
-		const addable = (r) => r.status === "not_found" && r.add && (r.add.email || r.add.whatsapp);
+		const addable = (r) => r.status === "not_found" && r.add && (r.add.email || r.add.whatsapp) && !ui.needs_country(r.add);
 		// "Save 5 ready and add 2 not found": the missing companies are added in the same click
 		function save_label(ready, adds) {
 			return adds ? __("Save {0} ready and add {1} not found", [ready, adds]) : __("Save {0} ready", [ready]);
@@ -569,6 +593,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 					<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(a.company || "")}"></label>
 					<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(a.email || "")}"></label>
 					<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…" value="${esc(a.whatsapp || "")}"></label>
+					${a.needs_country ? ui.country_input(a.country) : ""}
 				</div>`;
 			} else if (r.status === "many") {
 				// a quick pick: each company with its email domain and country

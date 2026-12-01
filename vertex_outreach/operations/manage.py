@@ -57,13 +57,13 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 	if status == "problems":
 		filters["status"] = ["in", ["Done with errors", "Failed"]]
 	if team:
-		filters["uploaded_by"] = ["in", goals.members(team) or [""]]
+		filters["team"] = team  # the team it was sent for, whoever is in the team now
 	total = frappe.db.count("Report Import", filters)
 	rows = frappe.get_all(
 		"Report Import",
 		filters=filters,
 		fields=["name", "file", "uploaded_by", "status", "creation", "rows_total", "imported", "updated", "errors",
-			"warnings", "date_from", "date_to"],
+			"warnings", "date_from", "date_to", "team"],
 		order_by="creation desc",
 		start=start,
 		page_length=page_length,
@@ -85,7 +85,7 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 				"id": r.name,
 				"file": (r.file or "").split("/")[-1],
 				"by": names.get(r.uploaded_by) or r.uploaded_by,
-				"team": _team_label(teams.get(r.uploaded_by), leads),
+				"team": _team_label(r.team or teams.get(r.uploaded_by), leads),
 				"at": str(r.creation),
 				"at_time": london_clock(r.creation),  # UK time
 				"status": _(REPORT_STATUS.get(r.status, r.status or "")),
@@ -96,8 +96,8 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 				"warnings": cint(r.warnings),
 				"dates": [str(r.date_from) if r.date_from else None, str(r.date_to) if r.date_to else None],
 				# a one-day report of a team can be corrected in place
-				"correct": {"team": teams.get(r.uploaded_by), "date": str(r.date_from)}
-				if r.date_from and r.date_from == r.date_to and teams.get(r.uploaded_by) else None,
+				"correct": {"team": r.team or teams.get(r.uploaded_by), "date": str(r.date_from)}
+				if r.date_from and r.date_from == r.date_to and (r.team or teams.get(r.uploaded_by)) else None,
 			}
 			for r in rows
 		],
@@ -145,10 +145,11 @@ def report_rows(report: str | None = None, day: str | None = None) -> dict:
 # ------------
 
 WIN_STATUS_FILTERS = {
-	"counted": {"review_status": ["not in", ["Pending review", "Rejected", "Superseded"]],
+	"counted": {"review_status": ["not in", ["Pending review", "Rejected", "Superseded", "Cancelled"]],
 		"duplicate_of": ["is", "not set"], "removed_from_source": 0},
 	"review": {"review_status": PENDING_REVIEW, "removed_from_source": 0},
-	"not_counted": {"review_status": ["in", ["Rejected", "Superseded"]]},
+	"not_counted": {"review_status": ["in", ["Rejected", "Superseded", "Cancelled"]]},
+	"cancelled": {"review_status": "Cancelled"},
 }
 PLAIN_WIN_STATUS = {
 	wins.COUNTED: "Counted",
@@ -156,21 +157,25 @@ PLAIN_WIN_STATUS = {
 	wins.REJECTED_LABEL: "Not counted",
 	wins.REPLACED: "Replaced by another claim",
 	wins.REMOVED: "Taken out of the report",
+	wins.CANCELLED_LABEL: "Cancelled",
 }
 
 
 @frappe.whitelist()
 def get_wins(win_type: str | None = None, team: str | None = None, status: str | None = None,
 	from_date: str | None = None, to_date: str | None = None, search: str | None = None, start: int = 0,
-	page_length: int = PAGE_LENGTH) -> dict:
-	"""SLAs signed and portal access given, newest first, with filters."""
+	page_length: int = PAGE_LENGTH, win: str | None = None) -> dict:
+	"""SLAs signed and portal access given, newest first, with filters (`win`: just that one, from
+	an "Ask Operations to correct it" request). Counted wins can be cancelled here."""
 	only_for(MANAGER_ROLES)
 	start, page_length = _page(start, page_length)
 	filters: dict = dict(WIN_STATUS_FILTERS.get(status or "", {}))
+	if win:
+		filters = {"name": win}
 	if win_type in wins.WIN_TYPES:
 		filters["win_type"] = win_type
 	if team:
-		filters["credited_to"] = ["in", goals.members(team) or [""]]
+		filters["team"] = team  # the team it was counted for, whoever is in the team now
 	if from_date and to_date:
 		filters["win_date"] = ["between", [getdate(from_date), getdate(to_date)]]
 	or_filters = None
@@ -182,16 +187,18 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 		filters=filters,
 		or_filters=or_filters,
 		fields=["name", "company", "win_type", "win_date", "credited_to", "review_status", "removed_from_source",
-			"duplicate_of", "source", "claim_reason"],
+			"duplicate_of", "source", "claim_reason", "team", "cancelled_by", "cancelled_on", "cancel_reason"],
 		order_by="win_date desc, creation desc",
 		start=start,
 		page_length=page_length,
 	)
 	leads = team_leads()
-	names = full_names_of({r.credited_to for r in rows})
+	names = full_names_of({r.credited_to for r in rows} | {r.cancelled_by for r in rows if r.cancelled_by})
 	teams = metrics.user_teams()
+	can_cancel = not set(REVIEW_ROLES).isdisjoint(frappe.get_roles()) or frappe.session.user == "Administrator"
 	return {
 		"total": total,
+		"can_cancel": can_cancel,
 		"start": start,
 		"page_length": page_length,
 		"pending": frappe.db.count("Partner Win", WIN_STATUS_FILTERS["review"]),
@@ -203,8 +210,15 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 				"what": _("SLA signed") if r.win_type == wins.SLA_SIGNED else _("Portal given"),
 				"date": str(r.win_date) if r.win_date else None,
 				"by": names.get(r.credited_to) or r.credited_to,
-				"team": _team_label(teams.get(r.credited_to), leads),
+				"team": _team_label(r.team or teams.get(r.credited_to), leads),
 				"status": _(PLAIN_WIN_STATUS.get(wins.win_status(r), "")),
+				"counted": wins.win_status(r) == wins.COUNTED and not r.duplicate_of,
+				"cancelled": {
+					"by": names.get(r.cancelled_by) or r.cancelled_by,
+					"on": str(r.cancelled_on),
+					"at": london_clock(r.cancelled_on),
+					"reason": r.cancel_reason or "",
+				} if r.review_status == "Cancelled" else None,
 				"review": r.review_status == PENDING_REVIEW and not r.removed_from_source,
 				"how": _("Entered by hand") if r.source in wins.HAND else _("Daily report"),
 			}
@@ -280,6 +294,10 @@ def get_teams(date: str | None = None) -> dict:
 					"label": _team_label(t, leads),
 					"lead": leads.get(t, {}).get("lead"),
 					"lead_name": leads.get(t, {}).get("lead_name"),
+					"lead_line": leads.get(t, {}).get("lead_line", ""),
+					"it_partner": leads.get(t, {}).get("it_partner"),
+					"it_partner_name": leads.get(t, {}).get("it_partner_name"),
+					"display_name": frappe.db.get_value("Team", t, "display_name") or "",
 					"members": [{"user": p.user, "name": p.full_name or p.user, "status": _(p.status)} for p in members],
 					"goals": [
 						{k: v for k, v in goals.progress(g, day, actuals).items() if k in (
@@ -296,6 +314,8 @@ def get_teams(date: str | None = None) -> dict:
 			_(reports["dates"][0].strftime("%A"))),
 		"teams": out,
 		"no_team": [{"user": p.user, "name": p.full_name or p.user} for p in profiles if not p.team],
+		# who can be a team's IT partner: anyone with a Staff Profile
+		"people": [{"user": p.user, "name": p.full_name or p.user} for p in profiles],
 	}
 
 
@@ -322,5 +342,29 @@ def set_team_lead(team: str, user: str | None = None) -> dict:
 	doc = frappe.get_doc("Team", team)
 	doc.team_lead = user or None
 	doc.save(ignore_permissions=True)
-	return {"message": _("{0} now leads {1}").format(full_names_of([user]).get(user, user), team) if user
-		else _("{0} has no lead now").format(team)}
+	label = _team_label(team, team_leads())
+	return {"message": _("{0} is now the lead of {1}").format(full_names_of([user]).get(user, user), label) if user
+		else _("{0} has no lead now").format(label)}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_it_partner(team: str, user: str | None = None) -> dict:
+	"""Set the team's IT partner (the team is then named after them). The lead and the IT partner
+	are equals: both get Team Lead and Daily Reporter for the team (Check Leads only if they have it)."""
+	only_for(MANAGER_ROLES)
+	doc = frappe.get_doc("Team", team)
+	doc.it_partner = user or None
+	doc.save(ignore_permissions=True)
+	label = _team_label(team, team_leads())
+	return {"message": _("{0} is now the IT partner of {1}").format(full_names_of([user]).get(user, user), label)
+		if user else _("{0} has no IT partner now").format(label)}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_team_name(team: str, name: str | None = None) -> dict:
+	"""Show the team by this name everywhere (blank: named after its IT partner, else its lead)."""
+	only_for(MANAGER_ROLES)
+	doc = frappe.get_doc("Team", team)
+	doc.display_name = (name or "").strip()[:140] or None
+	doc.save(ignore_permissions=True)
+	return {"message": _("The team is now shown as {0}").format(_team_label(team, team_leads()))}

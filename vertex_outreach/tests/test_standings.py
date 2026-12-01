@@ -87,6 +87,8 @@ class TestStandings(OperationsTestCase):
 		super().setUp()
 		self.dina = self.users["dina.director"]
 		self.tess = self.users["tess.lead"]
+		# Team 1's pair is Tess alone (a pair member is in the team)
+		frappe.db.set_value("Team", "Team 1", {"team_lead": self.tess, "it_partner": None})
 		people = {"amina": self.amina, "brian": self.brian, "chloe": self.chloe}
 		self.per_user = {people[k]: {**metrics.empty(), **v} for k, v in self.DONE.items()}
 		self.calls = []
@@ -98,6 +100,20 @@ class TestStandings(OperationsTestCase):
 		p = patch.object(metrics, "per_user", side_effect=per_user)
 		p.start()
 		self.addCleanup(p.stop)
+
+		# a team's numbers are its records (the team they were recorded for): here, its people's
+		def per_team(start, end, users=None, teams=None):
+			out = {}
+			for user, done in self.per_user.items():
+				team = frappe.db.get_value("Staff Profile", user, "team")
+				bucket = out.setdefault(team, metrics.empty())
+				for m, v in done.items():
+					bucket[m] += v
+			return out
+
+		t = patch.object(metrics, "per_team", side_effect=per_team)
+		t.start()
+		self.addCleanup(t.stop)
 		# as on a site where nobody has saved the standings settings yet
 		frappe.db.sql("delete from `tabSingles` where `doctype` = 'Outreach Settings' and `field` like 'standings%%'")
 		frappe.clear_document_cache("Outreach Settings", "Outreach Settings")

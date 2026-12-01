@@ -10,6 +10,7 @@
   "status",
   "column_break_1",
   "report_import",
+  "partner_win",
   "request_section",
   "requested_by",
   "request",
@@ -58,6 +59,14 @@
    "label": "Report",
    "options": "Report Import",
    "read_only": 1
+  },
+  {
+   "fieldname": "partner_win",
+   "fieldtype": "Link",
+   "options": "Partner Win",
+   "label": "Win",
+   "read_only": 1,
+   "description": "Set when the request is about one win (asked from Recently added)."
   },
   {
    "fieldname": "request_section",
@@ -110,7 +119,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-01 18:10:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Report Correction",

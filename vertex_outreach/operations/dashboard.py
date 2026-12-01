@@ -40,8 +40,12 @@ def _users_for(team: str | None, scope: list[str] | None) -> list[str] | None:
 	"""The users whose numbers this request covers: None for everyone."""
 	if not team:
 		return scope
-	team_filter = ["is", "not set"] if team == NO_TEAM_FILTER else team
-	in_team = frappe.get_all("Staff Profile", filters={"team": team_filter}, pluck="user")
+	if team == NO_TEAM_FILTER:
+		in_team = frappe.get_all("Staff Profile", filters={"team": ["is", "not set"]}, pluck="user")
+	else:
+		from vertex_outreach.vertex_outreach.doctype.team.team import members
+
+		in_team = members(team, include_left=True)  # the pair too
 	return sorted(set(in_team) & set(scope)) if scope is not None else in_team
 
 
@@ -132,12 +136,16 @@ def _build_payload(day, team, period, scope) -> dict:
 		card["reports_expected"] = mine["expected"]
 		card["missing"] = mine["expected"] - mine["in"]
 		card["lead_name"] = leads.get(card["team"], {}).get("lead_name")
+		card["lead_line"] = leads.get(card["team"], {}).get("lead_line", "")
 		card["label"] = leads.get(card["team"], {}).get("label", card["team"])
+		# "Sent by Gilbert at 17:05": the team's report counts once, whoever of the pair sent it
+		first = mine.get("sent", {}).get(str(reports["dates"][0])) if reports["dates"] and period == "Day" else None
+		card.update(sent_by(first))
 	# Today's targets per team (the Day view): the same checklist as on My Work
 	if period == "Day":
 		from vertex_outreach.operations import targets
 
-		checklists = targets.for_teams(day, [c["team"] for c in panels["team_cards"]], users, by_user)
+		checklists = targets.for_teams(day, [c["team"] for c in panels["team_cards"]])
 		for card in panels["team_cards"]:
 			card["targets"] = checklists.get(card["team"])
 	day_reports = reports if period == "Day" else metrics.team_reports(day, "Day", users)
@@ -229,6 +237,17 @@ def first_report_times(day, users: list[str] | None) -> dict[str, str]:
 	return {r.staff: london_clock(r.at) for r in rows if r.at}
 
 
+def sent_by(first: dict | None) -> dict:
+	"""{"sent_by", "sent_at", "sent_text"} for a team's first report of the day: "Sent by
+	Gilbert at 17:05" (UK time)."""
+	if not first:
+		return {"sent_by": None, "sent_at": None, "sent_text": ""}
+	name = frappe.db.get_value("User", first["by"], "full_name") or first["by"]
+	first_name = name.split("@")[0].split()[0]
+	at = london_clock(first["at"])
+	return {"sent_by": first_name, "sent_at": at, "sent_text": _("Sent by {0} at {1}").format(first_name, at)}
+
+
 def london_clock(value) -> str:
 	"""'HH:MM' in UK time for a stored (system time zone) datetime."""
 	from zoneinfo import ZoneInfo
@@ -302,7 +321,7 @@ def goal_panels(day, period: str, team: str | None, scope: list[str] | None, row
 		r["goal_status"] = G.worst(by_person.get(r["user"], []))
 
 	from_date, to_date = metrics.period_range(day, period)
-	per_team = metrics.per_team(from_date, to_date, _users_for(team, scope))
+	per_team = metrics.per_team(from_date, to_date, teams=list(visible_teams))
 	cards = []
 	team_progress = []
 	for t in visible_teams:
@@ -318,6 +337,8 @@ def goal_panels(day, period: str, team: str | None, scope: list[str] | None, row
 		cards.append(
 			{
 				"team": t,
+				# the team's numbers by the team each record was recorded for
+				"totals": actual,
 				"meetings_held": actual["meetings_held"],
 				"slas_signed": actual["slas_signed"],
 				"sla_target": target,
@@ -374,7 +395,11 @@ def get_records(metric: str, date: str | None = None, period: str | None = "Day"
 		users = [user]
 	else:
 		users = _users_for(team or None, scope)
-	rows = metrics.records(metric, from_date, to_date, users)
+	teams = None
+	if team and team != NO_TEAM_FILTER and not user:
+		# a team's number: the records recorded for that team, whoever is in it now
+		users, teams = None, [team]
+	rows = metrics.records(metric, from_date, to_date, users, teams)
 	names = dict(frappe.get_all("User", filters={"name": ["in", list({r.user for r in rows}) or [""]]},
 		fields=["name", "full_name"], as_list=True))
 	for r in rows:

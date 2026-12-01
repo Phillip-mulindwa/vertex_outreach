@@ -208,8 +208,9 @@ class TestMyWorkLines(LeadTestCase):
 		self.assertEqual((home["report_day"], home["report_weekday"]), (FRIDAY, "Friday"))
 		self.assertNotIn("report_note", home)
 		js = (PAGES / "my_work" / "my_work.js").read_text()
-		for words in ("Today's report: Not sent yet", "Today's report: Sent at {0}", "{0}'s report: Not sent",
-			"{0}'s report: Sent at {1}"):
+		# "Today's report: Sent by Gilbert at 17:05" (whoever of the pair sent it)
+		for words in ("Today's report: Not sent yet", "Today's report: {0}", "{0}'s report: Not sent",
+			"{0}'s report: {1}", "Sent by {0} at {1}"):
 			self.assertIn(words, js)
 		self.assertNotIn("It's the weekend", js)  # one line, never a second contradicting phrase
 

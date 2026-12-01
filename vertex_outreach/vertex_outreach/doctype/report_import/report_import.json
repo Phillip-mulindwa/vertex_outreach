@@ -26,6 +26,7 @@
   "daily_tasks_section",
   "report_date",
   "reported_for",
+  "team",
   "column_break_tasks",
   "whatsapp_cleared",
   "whatsapp_open",
@@ -209,6 +210,15 @@
    "description": "The team's lead: the day's answers count for the team through them."
   },
   {
+   "fieldname": "team",
+   "fieldtype": "Link",
+   "options": "Team",
+   "label": "Team",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The team this was recorded for. It stays with this team when people change teams."
+  },
+  {
    "fieldname": "column_break_tasks",
    "fieldtype": "Column Break"
   },
@@ -229,7 +239,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 09:30:49.060555",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Report Import",
