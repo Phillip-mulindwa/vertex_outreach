@@ -378,7 +378,7 @@ def get_records(metric: str, date: str | None = None, period: str | None = "Day"
 
 def needs_attention(day, team, scope, reports: dict | None = None, leads: dict | None = None) -> dict:
 	"""Teams with no report for the day (the last working day on a weekend), rows with warnings
-	that day, open duplicate claims, and staff without a team."""
+	that day, open duplicate claims, staff without a team, and requests to correct a report."""
 	users = _users_for(team, scope)
 	reports = reports or metrics.team_reports(day, "Day", users)
 	leads = leads or team_leads()
@@ -399,7 +399,20 @@ def needs_attention(day, team, scope, reports: dict | None = None, leads: dict |
 		"no_team": [{"user": s.user, "name": s.full_name or s.user} for s in _staff(team, scope) if not s.team],
 		"warning_rows": frappe.db.count("Report Import Row", row_filters),
 		"duplicate_claims": frappe.db.count("Partner Win", win_filters),
+		# team leads' "Ask Operations to correct it" requests, still open
+		"correction_requests": correction_requests_for(team, scope),
 	}
+
+
+def correction_requests_for(team: str | None, scope: list[str] | None) -> list[dict]:
+	from vertex_outreach.operations.daily_report import correction_requests
+
+	if team == NO_TEAM_FILTER:
+		return []
+	if team:
+		return correction_requests([team])
+	allowed = allowed_teams()
+	return correction_requests(None if allowed is None else allowed)
 
 
 @frappe.whitelist()

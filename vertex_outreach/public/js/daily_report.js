@@ -6,6 +6,9 @@
 // date and what was recorded during the day; a pasted list adds more companies. One row per
 // company: what happened, the meeting type (set from the company's history), SLA signed and
 // Portal given. A live line at the top sums it up. On a phone the rows stack as cards.
+// A team lead can change a sent report until 12:00 UK on the next working day, then asks
+// Operations to correct it. Managers open any team's report for any day (opts.team, opts.date:
+// Correct report on the Reports page) and give a reason when they send a correction.
 frappe.provide("vertex_outreach");
 
 (function () {
@@ -54,14 +57,69 @@ frappe.provide("vertex_outreach");
 		const ui = vertex_outreach.ui;
 		const esc = ui.esc;
 		const state = { data: null, rows: [], lines: [], merged: 0, date: opts.date || null };
+		const team = opts.team || "";
 
 		function title(d) {
+			if (d.correction) return __("Correct report");
 			return d.is_today ? __("Today's report") : __("{0}'s report", [esc(d.weekday)]);
+		}
+
+		// "Ask Operations to correct it": what's wrong goes to their Needs attention list
+		function ask_operations() {
+			const d = new frappe.ui.Dialog({
+				title: __("Ask Operations to correct it"),
+				fields: [{ fieldname: "details", fieldtype: "Small Text", label: __("What's wrong with the report?"), reqd: 1 }],
+				primary_action_label: __("Send to Operations"),
+				primary_action(v) {
+					ui.busy(d.get_primary_btn(), () => call("request_correction", { date: state.date, details: v.details, team })).then((r) => {
+						if (!r) return;
+						d.hide();
+						frappe.show_alert({ message: esc(r.message), indicator: "green" }, 5);
+						load(state.date);
+					});
+				},
+			});
+			d.show();
+		}
+
+		// a manager's correction: the reason is kept with what changed
+		function ask_reason() {
+			return new Promise((resolve) => {
+				const d = new frappe.ui.Dialog({
+					title: __("Why are you correcting this report?"),
+					fields: [{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason"), reqd: 1 }],
+					primary_action_label: __("Send the correction"),
+					primary_action(v) {
+						resolve(v.reason); // before hide: onhide resolves null
+						d.hide();
+					},
+				});
+				d.onhide = () => resolve(null);
+				d.show();
+			});
+		}
+
+		function notes_html(d) {
+			const out = [];
+			if (!d.editable) {
+				out.push(`<div class="vx-dr-note" role="note"><p>${__("This report can no longer be changed here.")}</p>${
+					d.can_ask ? `<button type="button" class="vx-s-btn vx-dr-ask">${__("Ask Operations to correct it")}</button>` : ""
+				}</div>`);
+			} else if (d.deadline) {
+				out.push(`<p class="vx-dr-note" role="note">${esc(d.deadline)}</p>`);
+			}
+			if (d.correction) {
+				out.push(`<p class="vx-dr-note" role="note">${__("You're correcting {0}'s report. You'll be asked for a reason when you send it.", [esc(d.team_label)])}</p>`);
+			}
+			for (const a of d.asked || []) {
+				out.push(`<p class="vx-dr-note vx-muted" role="note">${__("Asked Operations to correct it")}: ${esc(a.request)}</p>`);
+			}
+			return out.join("");
 		}
 
 		function load(date) {
 			$main.html(`<div class="vx-dr">${ui.skeleton(6)}</div>`);
-			call("get_report", { date: date || state.date || "" }).then((d) => {
+			call("get_report", { date: date || state.date || "", team }).then((d) => {
 				if (!d) return;
 				state.data = d;
 				state.date = d.date;
@@ -85,7 +143,7 @@ frappe.provide("vertex_outreach");
 					<label class="vx-s-field vx-dr-date"><span>${__("Report date")}</span></label>
 					${d.sent ? `<span class="vx-pill in">${__("Sent at {0}", [esc(d.sent.at)])}</span>` : `<span class="vx-pill miss">${__("Not sent yet")}</span>`}
 				</div>
-				${locked ? `<p class="vx-dr-note" role="note">${__("This report was sent on another day, so it can't be changed here. Ask Operations to change it.")}</p>` : ""}
+				${notes_html(d)}
 				<p class="vx-dr-summary" role="status" aria-live="polite"></p>
 				${locked ? "" : `<section class="vx-dr-paste" aria-label="${__("Add companies")}">
 					<label class="vx-s-field"><span>${__("Add companies: one per line, with their email, WhatsApp number or name")}</span>
@@ -94,7 +152,7 @@ frappe.provide("vertex_outreach");
 					<div class="vx-dr-lines"></div>
 				</section>`}
 				<div class="vx-dr-rows"></div>
-				${locked ? "" : `<div class="vx-dr-foot"><button type="button" class="vx-s-btn pri vx-dr-send">${d.sent ? __("Send the changes") : __("Send today's report")}</button></div>`}
+				${locked ? "" : `<div class="vx-dr-foot"><button type="button" class="vx-s-btn pri vx-dr-send">${d.correction ? __("Send the correction") : d.sent ? __("Send the changes") : __("Send today's report")}</button></div>`}
 			</div>`);
 			const $date = $main.find(".vx-dr-date");
 			if (d.can_pick_date) {
@@ -230,7 +288,7 @@ frappe.provide("vertex_outreach");
 			if (!text.trim()) return;
 			state.lines = [];
 			state.merged = 0;
-			call("match_lines", { text, date: state.date }, { freeze: true }).then((r) => {
+			call("match_lines", { text, date: state.date, team }, { freeze: true }).then((r) => {
 				$main.find(".vx-dr-text").val("");
 				matched(r);
 			});
@@ -240,7 +298,7 @@ frappe.provide("vertex_outreach");
 			const l = state.lines[i];
 			const c = l.choices[Number(this.value)];
 			if (!c) return;
-			call("match_lines", { lines: JSON.stringify([{ line: l.line, pick: { lead: c.lead, signed_partner: c.signed_partner } }]), date: state.date }).then((r) => {
+			call("match_lines", { lines: JSON.stringify([{ line: l.line, pick: { lead: c.lead, signed_partner: c.signed_partner } }]), date: state.date, team }).then((r) => {
 				if (!r) return;
 				state.lines.splice(i, 1);
 				matched(r);
@@ -253,7 +311,7 @@ frappe.provide("vertex_outreach");
 			$box.find("input").each(function () {
 				v[this.dataset.k] = this.value.trim();
 			});
-			call("add_company", { ...v, date: state.date }).then((r) => {
+			call("add_company", { ...v, date: state.date, team }).then((r) => {
 				if (!r) return;
 				if (!r.ok) return $box.find(".vx-dr-inline-msg").text(r.message);
 				state.lines.splice(i, 1);
@@ -277,15 +335,21 @@ frappe.provide("vertex_outreach");
 		$main.on("click.vxdr", ".vx-dr-send", function () {
 			const missing = state.rows.find((r) => r.outcome === RESCHEDULED && !r.new_date);
 			if (missing) return frappe.show_alert({ message: esc(__("{0}: pick the new date.", [missing.company])), indicator: "orange" }, 5);
-			vertex_outreach.ui.busy(this, () =>
-				call("send_report", { rows: JSON.stringify(state.rows), date: state.date }, { freeze: true, freeze_message: __("Sending your report…") })
-			).then((r) => {
+			const button = this;
+			const reason = state.data.correction ? ask_reason() : Promise.resolve("");
+			reason.then((why) => {
+				if (why === null) return null;
+				return ui.busy(button, () =>
+					call("send_report", { rows: JSON.stringify(state.rows), date: state.date, team, reason: why }, { freeze: true, freeze_message: __("Sending your report…") })
+				);
+			}).then((r) => {
 				if (!r) return;
 				done(r);
 				if (opts.on_sent) opts.on_sent(r);
 			});
 		});
 		$main.on("click.vxdr", ".vx-dr-again", () => load(state.date));
+		$main.on("click.vxdr", ".vx-dr-ask", () => ask_operations());
 
 		function done(r) {
 			$main.html(`<div class="vx-dr vx-dr-done" role="status">
@@ -294,7 +358,7 @@ frappe.provide("vertex_outreach");
 				${r.notes.map((n) => `<p class="vx-s-small">${esc(n)}</p>`).join("")}
 				${r.problems.length ? `<ul class="vx-s-fix">${r.problems.map((p) => `<li>${esc(p.company ? `${p.company}: ${p.reason}` : p.reason)}</li>`).join("")}</ul>` : ""}
 				<div class="vx-s-row">
-					<button type="button" class="vx-s-btn pri vx-dr-back">${__("Back to My Work")}</button>
+					<button type="button" class="vx-s-btn pri vx-dr-back">${esc(opts.back_label || __("Back to My Work"))}</button>
 					<button type="button" class="vx-s-btn vx-dr-again">${__("Change the report")}</button>
 				</div>
 			</div>`);

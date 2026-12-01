@@ -15,8 +15,16 @@ updated or added, never twice; a ticked SLA or portal becomes a Partner Win (sou
 unless the team already has it counted; a company counted for another team goes to the review
 list; portal only after an SLA; only Held meetings count. The send is kept as a Report Import of
 its own template, with a row per company, so "Report in" and every number come from metrics.py as
-for an upload. Sending the same date again the same day changes what was sent: rows taken out
-stop counting, nothing is added twice, and every change is in the records' version history.
+for an upload. Sending the same date again changes what was sent: rows taken out stop counting,
+nothing is added twice, and every change is in the records' version history.
+
+Correcting a report: a team lead may change their team's report until 12:00 UK time on the next
+working day (a report sent late can still be changed on the day it was sent); after that it is
+read-only for them, with "Ask Operations to correct it", which puts a request (team, date, what's
+wrong) under Needs attention. The Operations Director, Outreach Managers and System Managers may
+correct any team's report for any day from the Reports page, with a reason; the correction (who,
+why and what changed) is kept as a Report Correction, and it closes the team's open requests for
+that day.
 
 Excel upload stays as the other way to report."""
 
@@ -24,11 +32,11 @@ import csv
 import hashlib
 import io
 import json
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import getdate, now_datetime
 
 from vertex_outreach.contacts import CONTACT, find_partner_records
 from vertex_outreach.meetings import DONE, MEETING_LOG, clean_email, clean_number, error_text, match_lead, only_for
@@ -63,6 +71,10 @@ MAX_ROWS = 300
 SAVEPOINT = "daily_report_row"
 STATUS_OF = {v: k for k, v in MEETING_LOG_STATUS.items()}  # Meeting Log status -> Held / No-show...
 CLAIM_REASON = "Sent with the daily report from My Work"
+CORRECTION = "Report Correction"
+REQUESTED, CORRECTED = "Requested", "Corrected"
+# a team lead may change a report until this hour (UK) on the next working day
+CUTOFF_HOUR = 12
 
 
 # Who, which team, which day
@@ -95,7 +107,8 @@ def default_day():
 
 
 def report_day(date: str | None = None):
-	"""The report date: the default, or (team leads) a day up to 7 days back, never ahead."""
+	"""The report date: the default, or (team leads) a day up to 7 days back, never ahead.
+	Managers may open any past day (to correct it)."""
 	default = default_day()
 	if not date:
 		return default
@@ -105,7 +118,7 @@ def report_day(date: str | None = None):
 	today = goals.london_today()
 	if day > today:
 		frappe.throw(_("The report can't be for a day that hasn't happened yet."), title=_("Date in the future"))
-	if day < today - timedelta(days=MAX_DAYS_BACK):
+	if day < today - timedelta(days=MAX_DAYS_BACK) and not sees_everyone():
 		frappe.throw(_("You can send a report up to {0} days back. Ask Operations about an older one.").format(
 			MAX_DAYS_BACK), title=_("Too far back"))
 	if not can_pick_date():
@@ -131,12 +144,56 @@ def sent_report(team: str, day):
 	)
 
 
-def editable(report) -> bool:
-	"""Not sent yet, or sent today (UK): changes are allowed on the day. Managers anytime."""
-	if not report or sees_everyone():
+def london_now() -> datetime:
+	"""The time now in the UK (one place, so the tests can set the clock)."""
+	return datetime.now(wins.LONDON)
+
+
+def next_working_day(day):
+	day = getdate(day) + timedelta(days=1)
+	while not metrics.is_working_day(day):
+		day += timedelta(days=1)
+	return day
+
+
+def lead_deadline(day) -> datetime:
+	"""Until when a team lead may change the report for `day`: 12:00 UK on the next working day."""
+	return datetime.combine(next_working_day(day), time(CUTOFF_HOUR), tzinfo=wins.LONDON)
+
+
+def lead_can_change(report, day) -> bool:
+	"""Not sent yet, before the cutoff, or sent today (a report sent late can still be fixed on
+	the day it was sent)."""
+	if not report:
 		return True
-	# both from the clock: the day it was sent against the day it is now (UK)
-	return wins.london_date(report.creation) == wins.london_date(frappe.utils.now_datetime())
+	now = london_now()
+	return now < lead_deadline(day) or wins.london_date(report.creation) == now.date()
+
+
+def editable(report, day) -> bool:
+	"""Team leads: until the cutoff (lead_can_change). Managers: any day."""
+	return sees_everyone() or lead_can_change(report, day)
+
+
+def is_correction(report, day, team: str) -> bool:
+	"""A manager changing a report its lead no longer could, or another team's: it needs a
+	reason, and it is kept as a Report Correction."""
+	user = frappe.session.user
+	if not sees_everyone(user):
+		return False
+	return user not in goals.members(team) or not lead_can_change(report, day)
+
+
+def deadline_text(day) -> str:
+	"""'You can change it until 12:00 on Monday 30/11/2026.'"""
+	deadline = lead_deadline(day)
+	return _("You can change it until {0} on {1} {2}.").format(
+		deadline.strftime("%H:%M"), _(deadline.strftime("%A")), deadline.strftime("%d/%m/%Y"))
+
+
+def open_requests(team: str, day) -> list[dict]:
+	return frappe.get_all(CORRECTION, filters={"team": team, "report_date": getdate(day), "status": REQUESTED},
+		fields=["name", "request", "requested_by", "creation"], order_by="creation")
 
 
 # Rows
@@ -331,11 +388,14 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 	today = goals.london_today()
 	from vertex_outreach.operations.setup import display_team
 
+	can_change = editable(report, day)
+	requests = open_requests(team, day)
 	return {
 		"date": str(day),
 		"default_date": str(default_day()),
 		"today": str(today),
-		"earliest": str(today - timedelta(days=MAX_DAYS_BACK)),
+		# managers may open any past day
+		"earliest": None if sees_everyone() else str(today - timedelta(days=MAX_DAYS_BACK)),
 		"can_pick_date": can_pick_date(),
 		"weekday": _(day.strftime("%A")),
 		"is_today": day == today,
@@ -343,7 +403,14 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		"team_label": display_team(team),
 		"sent": {"at": quick.london_time(report.modified), "first_at": quick.london_time(report.creation)} if report
 		else None,
-		"editable": editable(report),
+		"editable": can_change,
+		# a manager's change needs a reason (Correct report)
+		"correction": is_correction(report, day, team),
+		# for a team lead: until when the sent report can still be changed
+		"deadline": deadline_text(day) if report and can_change and not sees_everyone() else None,
+		# read-only for the lead: they may ask Operations instead
+		"can_ask": bool(report) and not can_change,
+		"asked": [{"at": str(r.creation), "request": r.request} for r in requests],
 		"rows": team_rows(team, day),
 	}
 
@@ -682,15 +749,21 @@ def _commit():
 
 
 @frappe.whitelist(methods=["POST"])
-def send_report(rows, date: str | None = None, team: str | None = None) -> dict:
-	"""Send (or change) the team's report for the date, one row at a time."""
+def send_report(rows, date: str | None = None, team: str | None = None, reason: str | None = None) -> dict:
+	"""Send (or change) the team's report for the date, one row at a time. A manager's
+	correction needs `reason`."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
 	report = sent_report(team, day)
-	if not editable(report):
-		frappe.throw(_("This report was sent on {0}. Ask Operations to change it.").format(
-			wins.london_date(report.creation).strftime("%d/%m/%Y")), frappe.PermissionError)
+	if not editable(report, day):
+		frappe.throw(_("This report can no longer be changed here. Ask Operations to correct it."),
+			frappe.PermissionError, title=_("Report closed"))
+	correction = is_correction(report, day, team)
+	reason = (reason or "").strip()
+	if correction and not reason:
+		frappe.throw(_("Say why you're correcting this report."), title=_("Reason needed"))
+	before = sent_rows(team, day) if report else {}
 	raw_rows = frappe.parse_json(rows) if isinstance(rows, str) else (rows or [])
 	if len(raw_rows) > MAX_ROWS:
 		frappe.throw(_("A report can have up to {0} companies.").format(MAX_ROWS))
@@ -752,6 +825,8 @@ def send_report(rows, date: str | None = None, team: str | None = None) -> dict:
 		"date_from": getdate(day),
 		"date_to": getdate(day),
 	})
+	if correction:
+		record_correction(team, day, report.name, reason, describe_changes(before, sent))
 	_commit()
 	metrics.clear_cache()
 	frappe.publish_realtime("vo_operations_refresh", {"report_import": report.name})
@@ -763,10 +838,97 @@ def send_report(rows, date: str | None = None, team: str | None = None) -> dict:
 		extra.append(_("1 company needs fixing") if len(problems) == 1 else _("{0} companies need fixing").format(len(problems)))
 	return {
 		"ok": not problems,
-		"message": _("Report sent for {0}").format(getdate(day).strftime("%d/%m/%Y")),
+		"message": (_("Report corrected for {0}") if correction else _("Report sent for {0}")).format(
+			getdate(day).strftime("%d/%m/%Y")),
 		"summary": text,
 		"notes": extra,
 		"problems": problems,
 		"counts": {**counts, "review": review, "already": already, "removed": removed},
 		"sent_at": quick.london_time(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified")),
 	}
+
+
+# Corrections
+# -----------
+
+CHANGE_FIELDS = (("outcome", "What happened"), ("type", "Type"))
+BOX_FIELDS = (("sla", "SLA signed"), ("portal", "Portal given"))
+
+
+def describe_changes(before: dict[str, dict], after: list) -> str:
+	"""What a correction changed, one line each: companies added and removed, and for the others
+	the outcome, type and ticks that changed."""
+	lines = []
+	now = {r.key: r for r in after}
+	for key, r in now.items():
+		old = before.get(key)
+		if old is None:
+			lines.append(_("Added {0}").format(r.company or _("a company")))
+			continue
+		for field, label in CHANGE_FIELDS:
+			if (old.get(field) or "") != (r.get(field) or "") and not (field == "type" and r.outcome == N.NO_SHOW):
+				lines.append(_("{0}: {1} changed from {2} to {3}").format(r.company, _(label), _(old.get(field) or "—"),
+					_(r.get(field) or "—")))
+		for field, label in BOX_FIELDS:
+			if bool(old.get(field)) != bool(r.get(field)):
+				lines.append((_("{0}: {1} ticked") if r.get(field) else _("{0}: {1} unticked")).format(r.company, _(label)))
+	for key, old in before.items():
+		if key not in now and old.get("company"):
+			lines.append(_("Removed {0}").format(old["company"]))
+	return "\n".join(lines) or _("Sent again with no changes")
+
+
+def record_correction(team: str, day, report: str, reason: str, changes: str) -> str:
+	"""Close the team's open requests for the day with this correction, or keep it on its own."""
+	values = {"status": CORRECTED, "report_import": report, "corrected_by": frappe.session.user,
+		"corrected_on": now_datetime(), "reason": reason, "changes": changes}
+	requests = open_requests(team, day)
+	for r in requests:
+		doc = frappe.get_doc(CORRECTION, r.name)
+		doc.update(values)
+		doc.save(ignore_permissions=True, ignore_version=False)
+	if requests:
+		return requests[0].name
+	return frappe.get_doc({"doctype": CORRECTION, "team": team, "report_date": getdate(day), **values}).insert(
+		ignore_permissions=True).name
+
+
+@frappe.whitelist(methods=["POST"])
+def request_correction(date: str | None = None, details: str | None = None, team: str | None = None) -> dict:
+	"""Ask Operations to correct it: the team, the date and what's wrong go to Needs attention."""
+	only_for(REPORT_ROLES)
+	team = report_team(team)
+	day = getdate(date) if date else default_day()
+	if day > goals.london_today():
+		frappe.throw(_("The report can't be for a day that hasn't happened yet."))
+	details = (details or "").strip()
+	if not details:
+		frappe.throw(_("Say what's wrong with the report."), title=_("What's wrong?"))
+	open_ = open_requests(team, day)
+	if open_:  # one open request per team and day: a second ask adds to it
+		doc = frappe.get_doc(CORRECTION, open_[0].name)
+		doc.request = f"{doc.request}\n{details}"
+		doc.save(ignore_permissions=True, ignore_version=False)
+	else:
+		doc = frappe.get_doc({"doctype": CORRECTION, "team": team, "report_date": day, "status": REQUESTED,
+			"requested_by": frappe.session.user, "request": details,
+			"report_import": (sent_report(team, day) or {}).get("name")}).insert(ignore_permissions=True)
+	metrics.clear_cache()
+	return {"name": doc.name, "message": _("Sent to Operations. They'll correct the report and it will update.")}
+
+
+def correction_requests(teams: list[str] | None = None) -> list[dict]:
+	"""Open requests, oldest first (teams None: every team), for Needs attention and Reports."""
+	filters = {"status": REQUESTED}
+	if teams is not None:
+		filters["team"] = ["in", teams or [""]]
+	rows = frappe.get_all(CORRECTION, filters=filters, fields=["name", "team", "report_date", "request", "requested_by",
+		"creation"], order_by="creation", limit=50)
+	from vertex_outreach.operations.setup import display_team, full_names_of
+
+	names = full_names_of({r.requested_by for r in rows})
+	return [
+		{"id": r.name, "team": r.team, "label": display_team(r.team), "date": str(r.report_date),
+			"request": r.request or "", "by": names.get(r.requested_by) or r.requested_by or "", "at": str(r.creation)}
+		for r in rows
+	]

@@ -71,7 +71,11 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 	leads = team_leads()
 	names = full_names_of({r.uploaded_by for r in rows})
 	teams = metrics.user_teams()
+	from vertex_outreach.operations.daily_report import correction_requests
+
 	return {
+		# team leads' requests to correct a report (Correct report opens it in place)
+		"requests": correction_requests([team] if team else None),
 		"total": total,
 		"start": start,
 		"page_length": page_length,
@@ -91,6 +95,9 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 				"errors": cint(r.errors),
 				"warnings": cint(r.warnings),
 				"dates": [str(r.date_from) if r.date_from else None, str(r.date_to) if r.date_to else None],
+				# a one-day report of a team can be corrected in place
+				"correct": {"team": teams.get(r.uploaded_by), "date": str(r.date_from)}
+				if r.date_from and r.date_from == r.date_to and teams.get(r.uploaded_by) else None,
 			}
 			for r in rows
 		],

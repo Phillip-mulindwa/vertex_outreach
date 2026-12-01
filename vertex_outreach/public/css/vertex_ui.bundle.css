@@ -2028,6 +2028,15 @@
 	background: var(--vx-amber-bg);
 	color: var(--vx-note-ink);
 }
+.vertex-ui .vx-dr-note + .vx-dr-note {
+	margin-top: 8px;
+}
+.vertex-ui .vx-dr-note p {
+	margin: 0;
+}
+.vertex-ui .vx-dr-note .vx-s-btn {
+	margin-top: 8px;
+}
 .vertex-ui .vx-dr-paste {
 	margin: 0 0 16px;
 }

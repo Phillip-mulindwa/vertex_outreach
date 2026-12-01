@@ -4,6 +4,9 @@
 // Reports: every uploaded daily report, newest first, with who sent it, for which team and a
 // plain status. Selecting a report shows the rows that need a look in a side panel; Upload opens
 // in place too (vertex_outreach.operations.manage, public/js/manage.js).
+// Correct report opens any team's report for any day in the daily report editor
+// (public/js/daily_report.js), with a reason; team leads' requests to correct a report are listed
+// on top, and the dashboard's Needs attention links here with the team and date.
 
 frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Reports"), single_column: true });
@@ -31,12 +34,63 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 		},
 		__("Which reports")
 	).appendTo($ctrl);
+	ui.button(__("Correct report"), { click: () => pick_report() }).appendTo($ctrl);
 	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(reload) }).appendTo($ctrl);
 
-	const $panel = $(`<section class="vx-row"><div class="vx-panel">${ui.skeleton(8)}</div></section>`).appendTo($main).find(".vx-panel");
+	const $requests = $(`<section class="vx-row" hidden><div class="vx-panel vx-att vx-requests"></div></section>`).appendTo($main);
+	const $list = $(`<section class="vx-row"><div class="vx-panel">${ui.skeleton(8)}</div></section>`).appendTo($main);
+	const $panel = $list.find(".vx-panel");
+	const $editor = $(`<section class="vx-row vx-correct" hidden></section>`).appendTo($main);
+
+	// the daily report editor for one team and day, in place of the list
+	function correct(team, date) {
+		$requests.prop("hidden", true);
+		$list.prop("hidden", true);
+		$main.find(".vx-top").prop("hidden", true);
+		$editor.prop("hidden", false);
+		vertex_outreach.daily_report($editor, { team, date, on_back: close_editor, back_label: __("Back to reports") });
+	}
+	function close_editor() {
+		$editor.prop("hidden", true).empty();
+		$list.prop("hidden", false);
+		$main.find(".vx-top").prop("hidden", false);
+		reload();
+	}
+
+	function pick_report() {
+		const teams = (state.data && state.data.teams) || [];
+		const d = new frappe.ui.Dialog({
+			title: __("Correct report"),
+			fields: [
+				{ fieldname: "team", fieldtype: "Select", label: __("Team"), reqd: 1, options: teams.map((t) => ({ value: t.value, label: t.label })), default: state.team || "" },
+				{ fieldname: "date", fieldtype: "Date", label: __("Report date"), reqd: 1, default: frappe.datetime.get_today() },
+			],
+			primary_action_label: __("Open the report"),
+			primary_action(v) {
+				d.hide();
+				correct(v.team, v.date);
+			},
+		});
+		d.show();
+	}
+
+	function render_requests() {
+		const list = (state.data && state.data.requests) || [];
+		$requests.prop("hidden", !list.length || !$editor.prop("hidden"));
+		$requests.find(".vx-requests").html(`<div class="vx-ph"><div><h3>${__("Asked to correct")}</h3><p>${
+			list.length === 1 ? __("1 request from a team lead") : __("{0} requests from team leads", [list.length])
+		}</p></div></div>${list
+			.map(
+				(q, i) => `<div class="i"><div><div class="a">${esc(q.label)}, ${esc(ui.uk_date(q.date))}</div>
+					<div class="b">${esc(q.request)}</div><div class="b vx-muted">${__("Asked by {0}", [esc(q.by)])}</div></div>
+					<button type="button" class="vx-go vx-linkbtn" data-request="${i}">${__("Correct report")}</button></div>`
+			)
+			.join("")}`);
+	}
 
 	function render() {
 		const d = state.data;
+		render_requests();
 		if ($team.children().length === 1) for (const t of d.teams) $team.append(`<option value="${esc(t.value)}">${esc(t.label)}</option>`);
 		$when.text(d.total === 1 ? __("1 report") : __("{0} reports", [d.total]));
 		const rows = state.rows
@@ -49,7 +103,9 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 					<td><span class="vx-pill ${r.ok ? "in" : r.errors ? "miss" : "warn"}">${esc(r.status)}</span>${
 						r.warnings ? ` <small class="vx-muted">${__("{0} worth a look", [r.warnings])}</small>` : ""
 					}</td>
-					<td class="r">${r.errors || r.warnings ? `<button type="button" class="vx-link" data-rows="${i}">${__("See rows")}</button>` : ""}</td>
+					<td class="r">${r.errors || r.warnings ? `<button type="button" class="vx-link" data-rows="${i}">${__("See rows")}</button>` : ""}${
+						r.correct ? ` <button type="button" class="vx-link" data-correct="${i}">${__("Correct")}</button>` : ""
+					}</td>
 				</tr>`
 			)
 			.join("");
@@ -88,10 +144,25 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 		const r = state.rows[Number(this.dataset.rows)];
 		vertex_outreach.report_rows_panel({ report: r.id }, __("{0}'s report, {1}", [r.by, ui.uk_date(r.at)]));
 	});
-	wrapper.vo_reload = () => state.data && reload();
+	$panel.on("click", "[data-correct]", function () {
+		const r = state.rows[Number(this.dataset.correct)];
+		correct(r.correct.team, r.correct.date);
+	});
+	$requests.on("click", "[data-request]", function () {
+		const q = state.data.requests[Number(this.dataset.request)];
+		correct(q.team, q.date);
+	});
+	// from Needs attention: frappe.route_options = {team, date}
+	wrapper.vo_open = (o) => correct(o.team, o.date);
+	wrapper.vo_reload = () => state.data && $editor.prop("hidden") && reload();
 	reload();
 };
 
 frappe.pages["vertex-reports"].on_page_show = function (wrapper) {
+	const o = frappe.route_options;
+	if (o && o.team && o.date && wrapper.vo_open) {
+		frappe.route_options = null;
+		return wrapper.vo_open(o);
+	}
 	if (wrapper.vo_reload) wrapper.vo_reload();
 };

@@ -151,6 +151,16 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				`<a class="vx-go" href="/app/vertex-reports">${__("Open reports")}</a>`
 			);
 		}
+		// team leads' "Ask Operations to correct it": Correct report opens it on the Reports page
+		(a.correction_requests || []).forEach((q, i) =>
+			item(
+				"a",
+				I.file,
+				__("{0} asked to correct a report", [esc(q.label)]),
+				`${esc(ui.uk_date(q.date))}: ${esc(q.request)}`,
+				`<button type="button" class="vx-go vx-linkbtn vo-correct" data-i="${i}">${__("Correct report")}</button>`
+			)
+		);
 		if (data.signed_no_portal) {
 			item(
 				"a",
@@ -440,6 +450,11 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		vertex_outreach.report_rows_panel({ day: state.data.attention.report_day }, __("Rows worth a look, {0}", [ui.uk_date(state.data.attention.report_day)]))
 	);
 	$main.on("click", ".vo-assign", () => vertex_outreach.assign_panel(load));
+	$main.on("click", ".vo-correct", function () {
+		const q = state.data.attention.correction_requests[Number(this.dataset.i)];
+		frappe.route_options = { team: q.team, date: q.date };
+		frappe.set_route("vertex-reports");
+	});
 	$main.on("click", ".vo-team", (e) => {
 		const team = e.currentTarget.dataset.team;
 		vertex_outreach.team_panel(team, { period: state.period, date: state.date });
