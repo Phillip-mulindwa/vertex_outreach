@@ -60,6 +60,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
 			</section>
 			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
+			${d.targets ? targets_html(d) : ""}
 			${d.can.standings ? `<section class="vx-s-standings" aria-label="${__("Team standings")}">${ui.skeleton(3)}</section>` : ""}
 			${goal ? goal_html(d.goal) : d.goal ? `<section class="vx-s-goal"><p class="vx-s-empty vx-muted">${__("No goals set yet")}</p></section>` : ""}
 			<section class="vx-s-recent">
@@ -67,6 +68,26 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${recent_html(d.recent)}
 			</section>
 			<input type="file" class="vx-s-file" accept=".xlsx,.csv" hidden>`);
+	}
+
+	// Today's targets: the team's daily checklist (operations/targets.py), each item ticked when
+	// met, crossed when missed and left open when it has no target yet
+	function targets_html(d) {
+		const t = d.targets;
+		const mark = (met) => (met === true ? "met" : met === false ? "miss" : "open");
+		const sign = { met: "✓", miss: "✕", open: "○" };
+		const word = { met: __("Met"), miss: __("Not met"), open: __("No target yet") };
+		const title = d.report_weekday ? __("{0}'s targets", [esc(d.report_weekday)]) : __("Today's targets");
+		return `<section class="vx-s-targets" aria-label="${esc(title)}">
+			<h2>${title} <small>${esc(t.label)} · ${__("{0} of {1} met", [t.met, t.of])}</small></h2>
+			<ul>${t.items
+				.map((i) => {
+					const m = mark(i.met);
+					return `<li class="${m}"><span class="vx-s-tick" aria-hidden="true">${sign[m]}</span><b>${esc(i.label)}</b>
+						<span class="tn">${esc(i.text)}</span><span class="sr-only">${word[m]}</span></li>`;
+				})
+				.join("")}</ul>
+		</section>`;
 	}
 
 	// "Today's report: ..." on a working day; on a weekend the last working day's ("Friday's

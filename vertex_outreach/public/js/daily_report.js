@@ -9,6 +9,8 @@
 // A team lead can change a sent report until 12:00 UK on the next working day, then asks
 // Operations to correct it. Managers open any team's report for any day (opts.team, opts.date:
 // Correct report on the Reports page) and give a reason when they send a correction.
+// The day's tasks: per company "WhatsApp group created" and "Email and draft SLA sent", and once
+// for the day "All partner WhatsApp chats answered?" (Yes, or No with how many are still open).
 frappe.provide("vertex_outreach");
 
 (function () {
@@ -56,7 +58,7 @@ frappe.provide("vertex_outreach");
 	vertex_outreach.daily_report = function ($main, opts = {}) {
 		const ui = vertex_outreach.ui;
 		const esc = ui.esc;
-		const state = { data: null, rows: [], lines: [], merged: 0, date: opts.date || null };
+		const state = { data: null, rows: [], lines: [], merged: 0, date: opts.date || null, whatsapp: { cleared: null, open: 0 } };
 		const team = opts.team || "";
 
 		function title(d) {
@@ -124,6 +126,7 @@ frappe.provide("vertex_outreach");
 				state.data = d;
 				state.date = d.date;
 				state.rows = d.rows;
+				state.whatsapp = { ...(d.whatsapp || { cleared: null, open: 0 }) };
 				state.lines = [];
 				state.merged = 0;
 				render();
@@ -152,6 +155,7 @@ frappe.provide("vertex_outreach");
 					<div class="vx-dr-lines"></div>
 				</section>`}
 				<div class="vx-dr-rows"></div>
+				<section class="vx-dr-day" aria-label="${__("The day's tasks")}"></section>
 				${locked ? "" : `<div class="vx-dr-foot"><button type="button" class="vx-s-btn pri vx-dr-send">${d.correction ? __("Send the correction") : d.sent ? __("Send the changes") : __("Send today's report")}</button></div>`}
 			</div>`);
 			const $date = $main.find(".vx-dr-date");
@@ -162,6 +166,32 @@ frappe.provide("vertex_outreach");
 			}
 			draw_rows();
 			draw_lines();
+			draw_day();
+		}
+
+		// "All partner WhatsApp chats answered?" Yes / No, and with No how many are still open
+		function draw_day() {
+			const w = state.whatsapp;
+			const editable = state.data.editable;
+			const $day = $main.find(".vx-dr-day").html(`<div class="vx-dr-q"><span class="vx-dr-q-label">${__("All partner WhatsApp chats answered?")}</span></div>
+				${w.cleared === "No" ? `<label class="vx-s-field vx-dr-open"><span>${__("How many still open?")}</span>
+					<input type="number" min="1" step="1" inputmode="numeric" class="vx-dr-open-n" value="${w.open || ""}" ${editable ? "" : "disabled"}></label>` : ""}`);
+			const $seg = ui.segmented(
+				[
+					["Yes", __("Yes")],
+					["No", __("No")],
+				],
+				w.cleared,
+				(v) => {
+					w.cleared = v;
+					if (v === "Yes") w.open = 0;
+					draw_day();
+					if (v === "No") $main.find(".vx-dr-open-n").trigger("focus");
+				},
+				__("All partner WhatsApp chats answered?")
+			);
+			if (!editable) $seg.find("button").prop("disabled", true);
+			$day.find(".vx-dr-q").append($seg);
 		}
 
 		function draw_summary() {
@@ -177,6 +207,12 @@ frappe.provide("vertex_outreach");
 				<span>${esc(label)}</span>${note ? `<small class="${st.state === "other" ? "vx-warn" : "vx-muted"}">${esc(note)}</small>` : ""}${review ? `<small class="vx-warn">${esc(review)}</small>` : ""}</label>`;
 		}
 
+		// a day's task for the company (no Operations check, nothing locked)
+		function task_html(r, i, box, label) {
+			return `<label class="vx-dr-box"><input type="checkbox" data-task="${box}" data-i="${i}" ${r[box] ? "checked" : ""} ${state.data.editable ? "" : "disabled"}>
+				<span>${esc(label)}</span></label>`;
+		}
+
 		function draw_rows() {
 			draw_summary();
 			const $rows = $main.find(".vx-dr-rows");
@@ -186,7 +222,7 @@ frappe.provide("vertex_outreach");
 			}
 			const editable = state.data.editable;
 			$rows.html(`<table class="vx-dr-table">
-				<thead><tr><th>${__("Company")}</th><th>${__("What happened")}</th><th>${__("Type")}</th><th>${__("SLA signed")}</th><th>${__("Portal given")}</th><th><span class="sr-only">${__("Remove")}</span></th></tr></thead>
+				<thead><tr><th>${__("Company")}</th><th>${__("What happened")}</th><th>${__("Type")}</th><th>${__("SLA signed")}</th><th>${__("Portal given")}</th><th>${__("WhatsApp group created")}</th><th>${__("Email and draft SLA sent")}</th><th><span class="sr-only">${__("Remove")}</span></th></tr></thead>
 				<tbody>${state.rows
 					.map(
 						(r, i) => `<tr class="vx-dr-row" data-i="${i}">
@@ -201,6 +237,8 @@ frappe.provide("vertex_outreach");
 						}</td>
 						<td data-label="${__("SLA signed")}">${box_html(r, i, "sla", __("SLA signed"))}</td>
 						<td data-label="${__("Portal given")}">${box_html(r, i, "portal", __("Portal given"))}</td>
+						<td data-label="${__("WhatsApp group created")}">${task_html(r, i, "wa_group", __("WhatsApp group created"))}</td>
+						<td data-label="${__("Email and draft SLA sent")}">${task_html(r, i, "email_sla", __("Email and draft SLA sent"))}</td>
 						<td class="r">${editable ? `<button type="button" class="vx-s-btn ghost vx-dr-remove" data-i="${i}" aria-label="${__("Remove {0}", [esc(r.company)])}">${__("Remove")}</button>` : ""}</td>
 					</tr>`
 					)
@@ -324,6 +362,12 @@ frappe.provide("vertex_outreach");
 			state.rows[Number(this.dataset.i)].type = this.value;
 			draw_rows();
 		});
+		$main.on("change.vxdr", "[data-task]", function () {
+			state.rows[Number(this.dataset.i)][this.dataset.task] = this.checked;
+		});
+		$main.on("input.vxdr change.vxdr", ".vx-dr-open-n", function () {
+			state.whatsapp.open = Math.max(0, parseInt(this.value, 10) || 0);
+		});
 		$main.on("change.vxdr", "[data-box]", function () {
 			tick(state.rows[Number(this.dataset.i)], this.dataset.box, this.checked);
 			draw_rows();
@@ -335,12 +379,15 @@ frappe.provide("vertex_outreach");
 		$main.on("click.vxdr", ".vx-dr-send", function () {
 			const missing = state.rows.find((r) => r.outcome === RESCHEDULED && !r.new_date);
 			if (missing) return frappe.show_alert({ message: esc(__("{0}: pick the new date.", [missing.company])), indicator: "orange" }, 5);
+			const w = state.whatsapp;
+			if (!w.cleared && !state.data.correction) return frappe.show_alert({ message: __("Answer: were all partner WhatsApp chats answered?"), indicator: "orange" }, 5);
+			if (w.cleared === "No" && !(w.open > 0)) return frappe.show_alert({ message: __("Say how many WhatsApp chats are still open."), indicator: "orange" }, 5);
 			const button = this;
 			const reason = state.data.correction ? ask_reason() : Promise.resolve("");
 			reason.then((why) => {
 				if (why === null) return null;
 				return ui.busy(button, () =>
-					call("send_report", { rows: JSON.stringify(state.rows), date: state.date, team, reason: why }, { freeze: true, freeze_message: __("Sending your report…") })
+					call("send_report", { rows: JSON.stringify(state.rows), date: state.date, team, reason: why, whatsapp_cleared: w.cleared || "", whatsapp_open: w.open || 0 }, { freeze: true, freeze_message: __("Sending your report…") })
 				);
 			}).then((r) => {
 				if (!r) return;

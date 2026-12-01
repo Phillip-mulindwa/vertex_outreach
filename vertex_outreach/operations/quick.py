@@ -22,7 +22,7 @@ from frappe.utils import cint
 from vertex_outreach.contacts import CONTACT, find_leads
 from vertex_outreach.identifiers import normalize_email
 from vertex_outreach.meetings import clean_number, only_for
-from vertex_outreach.operations import goals, metrics, wins
+from vertex_outreach.operations import goals, metrics, targets, wins
 from vertex_outreach.operations.distribute import REJECTED, STAGES, SUPERSEDED
 
 QUICK, BULK = "Quick", "Bulk"
@@ -108,6 +108,8 @@ def get_home() -> dict:
 		"report_weekday": None if report_day == day else _(report_day.strftime("%A")),
 		"team": team,
 		"goal": main_goal(user, day),
+		# Today's targets: the team's daily checklist (the last working day's on a weekend)
+		"targets": targets.my_team_targets(user, report_day),
 		"recent": recently_added(user, day),
 		"can": {
 			"upload": bool(frappe.has_permission("Report Import", "create")),

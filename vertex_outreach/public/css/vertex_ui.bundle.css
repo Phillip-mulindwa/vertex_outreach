@@ -1597,6 +1597,80 @@
 .vertex-ui .vx-s-goal {
 	margin: 22px 0;
 }
+/* Today's targets (My Work) */
+.vertex-ui .vx-s-targets {
+	margin: 22px 0;
+	padding: 14px 16px;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+	background: var(--vx-panel);
+}
+.vertex-ui .vx-s-targets h2 {
+	margin: 0 0 10px;
+	font-size: 16px;
+}
+.vertex-ui .vx-s-targets h2 small {
+	font-weight: 400;
+	color: var(--vx-muted);
+	font-size: 13px;
+}
+.vertex-ui .vx-s-targets ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 6px 18px;
+}
+.vertex-ui .vx-s-targets li {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-height: 28px;
+}
+.vertex-ui .vx-s-targets li .tn {
+	margin-left: auto;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-s-tick {
+	flex: none;
+	width: 20px;
+	text-align: center;
+	font-weight: 700;
+}
+.vertex-ui .vx-s-targets li.met .vx-s-tick {
+	color: var(--vx-brand-ink);
+}
+.vertex-ui .vx-s-targets li.miss .vx-s-tick {
+	color: var(--vx-red-ink);
+}
+.vertex-ui .vx-s-targets li.open .vx-s-tick {
+	color: var(--vx-muted);
+}
+/* the same per team on the dashboard */
+.vertex-ui .vx-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	max-width: 360px;
+}
+.vertex-ui .vx-chip {
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+	background: var(--vx-mint-2);
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-chip.met {
+	background: var(--vx-mint);
+	color: var(--vx-brand-ink);
+}
+.vertex-ui .vx-chip.miss {
+	background: var(--vx-red-bg);
+	color: var(--vx-red-ink);
+}
 .vertex-ui .vx-s-goal-line {
 	display: grid;
 	grid-template-columns: 1fr auto;
@@ -2109,6 +2183,32 @@
 }
 .vertex-ui .vx-dr-new-date {
 	margin-top: 8px;
+}
+/* the day's question: All partner WhatsApp chats answered? */
+.vertex-ui .vx-dr-day {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 12px 24px;
+	margin: 16px 0;
+	padding: 14px 16px;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+}
+.vertex-ui .vx-dr-q {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+}
+.vertex-ui .vx-dr-q-label {
+	font-weight: 600;
+}
+.vertex-ui .vx-dr-open {
+	margin: 0;
+}
+.vertex-ui .vx-dr-open input {
+	width: 96px;
 }
 .vertex-ui .vx-dr-foot {
 	position: sticky;

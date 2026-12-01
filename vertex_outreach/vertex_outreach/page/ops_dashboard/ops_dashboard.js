@@ -291,6 +291,20 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	}
 	const data_columns = () => state.data.columns.map((c) => c.metric);
 
+	// Today's targets for one team (the Day view): green when met, red when not, grey without a
+	// target yet; the same checklist as on My Work
+	function targets_cell(t) {
+		if (!t) return `<span class="vx-muted">—</span>`;
+		const short = (i) => {
+			if (i.key === "whatsapp_cleared") return i.actual === "Yes" ? __("Yes") : i.actual === "No" ? __("No, {0} open", [i.open]) : "—";
+			return i.target != null ? `${i.actual}/${i.target}` : String(i.actual);
+		};
+		const chips = t.items
+			.map((i) => `<span class="vx-chip ${i.met === true ? "met" : i.met === false ? "miss" : ""}" title="${esc(`${i.label}: ${i.text}`)}">${esc(i.label)} ${esc(short(i))}</span>`)
+			.join("");
+		return `<div class="vx-chips" aria-label="${esc(__("{0} of {1} targets met", [t.met, t.of]))}">${chips}</div>`;
+	}
+
 	function render_teams(data) {
 		const groups = data.team_cards.map((c) => ({ card: c, team: c.team, rows: data.rows.filter((r) => r.team === c.team) }));
 		const unassigned = data.rows.filter((r) => !r.team);
@@ -321,6 +335,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 					<td class="r tn">${num("slas_signed", s.slas_signed, { team })}</td>
 					<td class="r tn">${num("portal_given", s.portal_given, { team })}</td>
 					<td>${goal}</td>
+					${data.period === "Day" ? `<td>${targets_cell(card && card.targets)}</td>` : ""}
 					<td>${today}</td>
 				</tr>`;
 			})
@@ -329,7 +344,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			${
 				rows
 					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Team")}</th><th>${__("Meeting mix")}</th><th class="r">${__("Held")}</th>
-						<th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th><th>${__("Goal")}</th><th>${data.period === "Day" ? __("Report") : __("Reports")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+						<th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th><th>${__("Goal")}</th>${data.period === "Day" ? `<th>${__("Today's targets")}</th>` : ""}<th>${data.period === "Day" ? __("Report") : __("Reports")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
 					: `<div class="vx-empty">${__("No teams in view.")}</div>`
 			}`);
 	}
@@ -347,7 +362,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	}
 
 	function render_people(data) {
-		const columns = data.columns.filter((c) => !MIXED.includes(c.metric) && c.metric !== "report_in");
+		// the WhatsApp chats answer is the team's (in the teams table), not a person's
+		const columns = data.columns.filter((c) => !MIXED.includes(c.metric) && !["report_in", "whatsapp_cleared", "whatsapp_open"].includes(c.metric));
 		const head = columns.map((c) => `<th class="r">${esc(c.label)}</th>`).join("");
 		const rows = data.rows
 			.map((r) => {

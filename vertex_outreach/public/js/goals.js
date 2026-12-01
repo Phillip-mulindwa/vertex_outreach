@@ -12,6 +12,9 @@ vertex_outreach.GOAL_METRICS = {
 	slas_signed: __("SLAs signed"),
 	portal_given: __("Portal given"),
 	reports_submitted: __("Reports submitted"),
+	whatsapp_groups_created: __("WhatsApp groups created"),
+	follow_up_emails_sent: __("Follow-up emails sent"),
+	whatsapp_cleared: __("Days with WhatsApp chats cleared"),
 };
 
 vertex_outreach.goal_metric_options = function () {

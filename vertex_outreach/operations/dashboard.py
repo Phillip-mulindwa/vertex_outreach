@@ -133,6 +133,13 @@ def _build_payload(day, team, period, scope) -> dict:
 		card["missing"] = mine["expected"] - mine["in"]
 		card["lead_name"] = leads.get(card["team"], {}).get("lead_name")
 		card["label"] = leads.get(card["team"], {}).get("label", card["team"])
+	# Today's targets per team (the Day view): the same checklist as on My Work
+	if period == "Day":
+		from vertex_outreach.operations import targets
+
+		checklists = targets.for_teams(day, [c["team"] for c in panels["team_cards"]], users, by_user)
+		for card in panels["team_cards"]:
+			card["targets"] = checklists.get(card["team"])
 	day_reports = reports if period == "Day" else metrics.team_reports(day, "Day", users)
 	sla = panels["sla_card"]
 	sla_left = max((sla["target"] or 0) - sla["actual"], 0)

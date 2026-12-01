@@ -7,6 +7,11 @@ Each metric is defined once in METRICS: the table it counts and the condition a 
 The per-user totals (aggregate) and the records behind a number (records) are both built from
 that one definition, so a dashboard cell always equals the list it opens. Meetings Removed from
 source, duplicate or rejected Partner Wins, and Duplicate/Error import rows never count.
+
+The team's daily tasks come from Send today's report: per held meeting, "WhatsApp group created"
+and "Email and draft SLA sent" (on the Meeting Log), and per team and day "All partner WhatsApp
+chats answered?" with how many are still open (on the team's report for the day, counted for the
+person it is reported for, the team's lead).
 """
 
 import hashlib
@@ -23,7 +28,8 @@ from vertex_outreach.meetings import DONE
 CACHE_PREFIX = "vo_ops_metrics"
 CACHE_SECONDS = 60
 
-MEETING, WIN, REPORT = "meeting", "win", "report"
+MEETING, WIN, REPORT, DAY = "meeting", "win", "report", "day"
+MY_WORK_TEMPLATE = "My Work report"
 SOURCES = {
 	MEETING: {"table": "tabMeeting Log", "user": "staff", "date": "meeting_date", "doctype": "Meeting Log"},
 	WIN: {"table": "tabPartner Win", "user": "credited_to", "date": "win_date", "doctype": "Partner Win"},
@@ -33,12 +39,15 @@ SOURCES = {
 		"date": "row_date",
 		"doctype": "Report Import Row",
 	},
+	# the team's answers for the day, on its report sent from My Work
+	DAY: {"table": "tabReport Import", "user": "reported_for", "date": "report_date", "doctype": "Report Import"},
 }
 BASE = {
 	MEETING: "`removed_from_source` = 0",
 	WIN: "`removed_from_source` = 0 and ifnull(`duplicate_of`, '') = '' "
 	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded')",
 	REPORT: "`status` in ('Imported', 'Updated', 'Warning', 'Duplicate')",
+	DAY: f"`template` = '{MY_WORK_TEMPLATE}' and ifnull(`whatsapp_cleared`, '') != ''",
 }
 HELD = f"`status` = '{DONE}'"
 
@@ -53,7 +62,15 @@ METRICS = {
 	"slas_signed": (WIN, "`win_type` = 'SLA signed'"),
 	"portal_given": (WIN, "`win_type` = 'Portal access given'"),
 	"report_in": (REPORT, "1 = 1"),
+	"whatsapp_groups_created": (MEETING, f"{HELD} and `whatsapp_group_created` = 1"),
+	"follow_up_emails_sent": (MEETING, f"{HELD} and `follow_up_email_sent` = 1"),
+	# days the team answered "All partner WhatsApp chats answered?" with Yes
+	"whatsapp_cleared": (DAY, "`whatsapp_cleared` = 'Yes'"),
+	# chats still open, summed over the days answered No
+	"whatsapp_open": (DAY, "`whatsapp_cleared` = 'No'"),
 }
+# a metric that adds up a column instead of counting records
+METRIC_VALUES = {"whatsapp_open": "ifnull(`whatsapp_open`, 0)"}
 METRIC_LABELS = {
 	"meetings_held": "Meetings held",
 	"new": "New",
@@ -64,6 +81,10 @@ METRIC_LABELS = {
 	"slas_signed": "SLAs signed",
 	"portal_given": "Portal given",
 	"report_in": "Report in",
+	"whatsapp_groups_created": "WhatsApp groups created",
+	"follow_up_emails_sent": "Follow-up emails sent",
+	"whatsapp_cleared": "WhatsApp chats cleared",
+	"whatsapp_open": "WhatsApp chats open",
 }
 
 
@@ -77,6 +98,9 @@ GOAL_METRICS = {
 	"slas_signed": "slas_signed",
 	"portal_given": "portal_given",
 	"reports_submitted": "report_in",
+	"whatsapp_groups_created": "whatsapp_groups_created",
+	"follow_up_emails_sent": "follow_up_emails_sent",
+	"whatsapp_cleared": "whatsapp_cleared",
 }
 GOAL_METRIC_LABELS = {
 	**{m: METRIC_LABELS[k] for m, k in GOAL_METRICS.items()},
@@ -84,6 +108,7 @@ GOAL_METRIC_LABELS = {
 	"second": "Second meetings",
 	"follow_up": "Follow-up meetings",
 	"reports_submitted": "Reports submitted",
+	"whatsapp_cleared": "Days with WhatsApp chats cleared",
 }
 
 
@@ -144,13 +169,15 @@ def per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tu
 
 def _per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tuple[str, date], dict]:
 	out: dict[tuple[str, date], dict] = defaultdict(empty)
-	for source in (MEETING, WIN, REPORT):
+	for source in (MEETING, WIN, REPORT, DAY):
 		s = SOURCES[source]
 		metrics = [m for m, (src, _c) in METRICS.items() if src == source]
 		if source == REPORT:
 			selects = "1 as `report_in`"
 		else:
-			selects = ", ".join(f"sum(case when {METRICS[m][1]} then 1 else 0 end) as `{m}`" for m in metrics)
+			selects = ", ".join(
+				f"sum(case when {METRICS[m][1]} then {METRIC_VALUES.get(m, 1)} else 0 end) as `{m}`" for m in metrics
+			)
 		where, values = _where(source, from_date, to_date, users)
 		rows = frappe.db.sql(
 			f"""select `{s['user']}` as user, `{s['date']}` as day, {selects}
@@ -313,6 +340,13 @@ def records(metric: str, from_date, to_date, users: list[str] | None = None) -> 
 			left join `tabReport Import Row` r on r.name = w.source_import_row
 			left join `tabReport Import` ri on ri.name = r.report_import
 			order by w.win_date, w.creation"""
+	elif source == DAY:
+		sql = f"""select d.name, 'Report Import' as doctype, '' as company, d.report_date as day, '' as time,
+				d.whatsapp_cleared as status, '' as meeting_type, '' as outcome,
+				d.whatsapp_open as notes, d.reported_for as user, '' as partner, null as row_number,
+				d.name as report_import, d.file
+			from (select * from `tabReport Import` where {where}) d
+			order by d.report_date"""
 	else:
 		sql = f"""select r.name, 'Report Import Row' as doctype, r.company, r.row_date as day, '' as time,
 				r.status, '' as meeting_type, '' as outcome, r.messages as notes, r.staff as user,
@@ -328,7 +362,15 @@ def count(metric: str, from_date, to_date, users: list[str] | None = None) -> in
 	rows = records(metric, from_date, to_date, users)
 	if metric == "report_in":
 		return len({(r.user, getdate(r.day)) for r in rows})
+	if metric == "whatsapp_open":
+		return sum(int(r.notes or 0) for r in rows)
 	return len(rows)
+
+
+def follow_up_rate(values: dict) -> int | None:
+	"""Follow-up emails sent as a share (%) of held meetings; None with no held meeting."""
+	held = values.get("meetings_held", 0)
+	return round(100 * values.get("follow_up_emails_sent", 0) / held) if held else None
 
 
 # Cache

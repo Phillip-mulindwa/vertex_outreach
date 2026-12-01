@@ -29,6 +29,8 @@
   "report_section",
   "staff",
   "meeting_type",
+  "whatsapp_group_created",
+  "follow_up_email_sent",
   "source_import_row",
   "column_break_report",
   "notes",
@@ -227,11 +229,27 @@
    "read_only": 1,
    "hidden": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "whatsapp_group_created",
+   "fieldtype": "Check",
+   "label": "WhatsApp group created",
+   "default": "0",
+   "description": "Ticked in Send today's report: a WhatsApp group was made with the partner.",
+   "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "follow_up_email_sent",
+   "fieldtype": "Check",
+   "label": "Email and draft SLA sent",
+   "default": "0",
+   "description": "Ticked in Send today's report: the follow-up email with the draft SLA went out.",
+   "depends_on": "eval:doc.import_row_key"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 14:00:00.000000",
+ "modified": "2026-12-01 09:38:04.378438",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meeting Log",

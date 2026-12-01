@@ -26,6 +26,11 @@ correct any team's report for any day from the Reports page, with a reason; the 
 why and what changed) is kept as a Report Correction, and it closes the team's open requests for
 that day.
 
+Daily tasks: each row also has "WhatsApp group created" and "Email and draft SLA sent" (kept on
+the company's Meeting Log), and the report asks once for the day "All partner WhatsApp chats
+answered?" (Yes, or No with how many are still open; kept on the report, for the team's lead).
+metrics.py counts them.
+
 Excel upload stays as the other way to report."""
 
 import csv
@@ -36,7 +41,7 @@ from datetime import datetime, time, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import getdate, now_datetime
+from frappe.utils import cint, getdate, now_datetime
 
 from vertex_outreach.contacts import CONTACT, find_partner_records
 from vertex_outreach.meetings import DONE, MEETING_LOG, clean_email, clean_number, error_text, match_lead, only_for
@@ -139,7 +144,7 @@ def sent_report(team: str, day):
 	return frappe.db.get_value(
 		importer.REPORT_IMPORT,
 		{"template": TEMPLATE, "source_fingerprint": fingerprint(team, day)},
-		["name", "creation", "uploaded_by", "modified"],
+		["name", "creation", "uploaded_by", "modified", "whatsapp_cleared", "whatsapp_open"],
 		as_dict=True,
 	)
 
@@ -254,6 +259,9 @@ def blank_row(company: str, contact: str, staff: str, earlier: int, **values) ->
 		"auto_type": kind,
 		"sla": False,
 		"portal": False,
+		# the day's tasks for the company
+		"wa_group": False,
+		"email_sla": False,
 		"sla_state": None,
 		"portal_state": None,
 		"sla_locked": False,
@@ -272,7 +280,8 @@ def team_rows(team: str, day) -> list[dict]:
 		MEETING_LOG,
 		filters={"staff": ["in", members], "meeting_date": getdate(day), "removed_from_source": 0,
 			"status": ["!=", N.CANCELLED], "lead": ["is", "set"]},
-		fields=["name", "lead", "company", "email", "number", "staff", "status", "meeting_type", "import_row_key"],
+		fields=["name", "lead", "company", "email", "number", "staff", "status", "meeting_type", "import_row_key",
+			"whatsapp_group_created", "follow_up_email_sent"],
 		order_by="time_slot, creation",
 	)
 	day_wins = frappe.get_all(
@@ -311,6 +320,8 @@ def team_rows(team: str, day) -> list[dict]:
 			outcome=STATUS_OF.get(m.status, N.HELD),
 			type=m.meeting_type or auto_type(earlier.get(m.lead, 0)),
 			new_date=raw.get("new_date"),
+			wa_group=bool(m.whatsapp_group_created),
+			email_sla=bool(m.follow_up_email_sent),
 		)
 	for (lead, _win_type), w in today_wins.items():
 		if lead and lead not in rows:
@@ -411,6 +422,9 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		# read-only for the lead: they may ask Operations instead
 		"can_ask": bool(report) and not can_change,
 		"asked": [{"at": str(r.creation), "request": r.request} for r in requests],
+		# "All partner WhatsApp chats answered?" as last sent (None: not answered yet)
+		"whatsapp": {"cleared": report.whatsapp_cleared or None, "open": report.whatsapp_open or 0} if report
+		else {"cleared": None, "open": 0},
 		"rows": team_rows(team, day),
 	}
 
@@ -507,6 +521,7 @@ def check_row(raw: dict, team: str, day, members: set[str], staff: str) -> frapp
 	if row.type not in TYPES:
 		row.type = row.auto_type if row.auto_type in TYPES else N.NEW
 	row.sla, row.portal = bool(row.sla), bool(row.portal)
+	row.wa_group, row.email_sla = bool(row.wa_group), bool(row.email_sla)
 	if row.meeting:
 		m = frappe.db.get_value(MEETING_LOG, row.meeting, ["name", "staff", "meeting_date", "lead"], as_dict=True)
 		if not m or m.staff not in members or getdate(m.meeting_date) != getdate(day):
@@ -599,6 +614,7 @@ def send_row(row, day, report, team: str, members: set[str]) -> dict:
 		time=None,
 		warnings=[],
 	)
+	tasks = {"whatsapp_group_created": int(row.wa_group), "follow_up_email_sent": int(row.email_sla)}
 	name = row.meeting or frappe.db.get_value(MEETING_LOG, {"import_row_key": row.key}, "name")
 	if name:
 		doc = frappe.get_doc(MEETING_LOG, name)
@@ -607,6 +623,7 @@ def send_row(row, day, report, team: str, members: set[str]) -> dict:
 			"meeting_type": row.type,
 			"removed_from_source": 0,
 			"import_row_key": doc.import_row_key or row.key,
+			**tasks,
 		})
 		if p.sla_signed:
 			doc.outcome = "Signed"
@@ -615,6 +632,10 @@ def send_row(row, day, report, team: str, members: set[str]) -> dict:
 		updated = True
 	else:
 		doc, updated = upsert_meeting_log(p, lead, company)
+		if any(doc.get(k) != v for k, v in tasks.items()):
+			doc.update(tasks)
+			doc.flags.ignore_mandatory = not doc.time_slot
+			doc.save(ignore_permissions=True, ignore_version=False)
 	result = {"partner": lead, "company": company, "meeting_log": doc.name, "updated": updated}
 	sla = report_win(p, lead, company, SLA_SIGNED, p.sla_signed, team, members)
 	portal = report_win(p, lead, company, PORTAL_GIVEN, p.portal_given, team, members)
@@ -646,7 +667,7 @@ def save_report_row(report, row, day, result: dict | None, status: str, messages
 		"portal_win": result.get("portal_win"),
 		"todo": result.get("todo"),
 		"raw_json": json.dumps({k: row.get(k) for k in ("company", "contact", "outcome", "type", "sla", "portal",
-			"new_date", "staff")}, default=str, ensure_ascii=False),
+			"wa_group", "email_sla", "new_date", "staff")}, default=str, ensure_ascii=False),
 	}
 	name = frappe.db.get_value(importer.IMPORT_ROW, {"report_import": report.name, "row_key": row.key}, "name")
 	if name:
@@ -749,9 +770,11 @@ def _commit():
 
 
 @frappe.whitelist(methods=["POST"])
-def send_report(rows, date: str | None = None, team: str | None = None, reason: str | None = None) -> dict:
+def send_report(rows, date: str | None = None, team: str | None = None, reason: str | None = None,
+	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None) -> dict:
 	"""Send (or change) the team's report for the date, one row at a time. A manager's
-	correction needs `reason`."""
+	correction needs `reason`. whatsapp_cleared ("Yes" / "No", with whatsapp_open: how many chats
+	are still open) answers the day's question; left out, the earlier answer stays."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
@@ -763,7 +786,9 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 	reason = (reason or "").strip()
 	if correction and not reason:
 		frappe.throw(_("Say why you're correcting this report."), title=_("Reason needed"))
+	answer = whatsapp_answer(whatsapp_cleared, whatsapp_open, report)
 	before = sent_rows(team, day) if report else {}
+	before_answer = (report.whatsapp_cleared or None, cint(report.whatsapp_open)) if report else (None, 0)
 	raw_rows = frappe.parse_json(rows) if isinstance(rows, str) else (rows or [])
 	if len(raw_rows) > MAX_ROWS:
 		frappe.throw(_("A report can have up to {0} companies.").format(MAX_ROWS))
@@ -824,9 +849,17 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 		"removed": removed,
 		"date_from": getdate(day),
 		"date_to": getdate(day),
+		"report_date": getdate(day),
+		"reported_for": staff,
+		"whatsapp_cleared": answer[0],
+		"whatsapp_open": answer[1],
 	})
 	if correction:
-		record_correction(team, day, report.name, reason, describe_changes(before, sent))
+		changes = describe_changes(before, sent)
+		if answer != before_answer:
+			line = _("All partner WhatsApp chats answered: {0}").format(answer_text(answer))
+			changes = line if changes == _("Sent again with no changes") else f"{changes}\n{line}"
+		record_correction(team, day, report.name, reason, changes)
 	_commit()
 	metrics.clear_cache()
 	frappe.publish_realtime("vo_operations_refresh", {"report_import": report.name})
@@ -848,11 +881,39 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 	}
 
 
+# The day's question
+# ------------------
+
+
+def whatsapp_answer(cleared, still_open, report) -> tuple[str | None, int]:
+	"""("Yes", 0), ("No", how many still open), or the answer sent before when left out."""
+	cleared = (cleared or "").strip()
+	if not cleared:
+		return (report.whatsapp_cleared or None, cint(report.whatsapp_open)) if report else (None, 0)
+	if cleared not in ("Yes", "No"):
+		frappe.throw(_("Answer Yes or No: were all partner WhatsApp chats answered?"))
+	if cleared == "Yes":
+		return "Yes", 0
+	still_open = cint(still_open)
+	if still_open < 1:
+		frappe.throw(_("Say how many WhatsApp chats are still open."), title=_("How many still open?"))
+	return "No", still_open
+
+
+def answer_text(answer) -> str:
+	if answer[0] == "Yes":
+		return _("Yes")
+	if answer[0] == "No":
+		return _("No, {0} still open").format(answer[1])
+	return _("not answered")
+
+
 # Corrections
 # -----------
 
 CHANGE_FIELDS = (("outcome", "What happened"), ("type", "Type"))
-BOX_FIELDS = (("sla", "SLA signed"), ("portal", "Portal given"))
+BOX_FIELDS = (("sla", "SLA signed"), ("portal", "Portal given"), ("wa_group", "WhatsApp group created"),
+	("email_sla", "Email and draft SLA sent"))
 
 
 def describe_changes(before: dict[str, dict], after: list) -> str:
