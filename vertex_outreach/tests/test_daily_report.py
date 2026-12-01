@@ -4,6 +4,7 @@
 """Send today's report on My Work (operations.daily_report, public/js/daily_report.js)."""
 
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -311,10 +312,14 @@ class TestScreen(ReportTestCase):
 		js = (JS / "daily_report.js").read_text()
 		for words in ("Send today's report", "Add to report", "Held", "No-show", "Rescheduled", "New date",
 			"SLA signed", "Portal given", "Remove", "Which one?", "Goes to Operations to check", "Back to My Work",
-			"Change the report", "Add companies: one per line, with their email, WhatsApp number or name"):
+			"Change the report", "Add companies: one per line, with their name, email or WhatsApp number in any order",
+			"Add all not found", "Read as", "{0} duplicate lines merged", "All partner WhatsApp chats answered?",
+			"WhatsApp group created", "Email and draft SLA sent"):
 			self.assertIn(f'__("{words}', js, words)
+		# "2 duplicate lines merged" (a paste) is plain words; a duplicate win is not
+		shown = re.sub(r"[Dd]uplicate lines? merged", "", js.split("frappe.provide")[1])
 		for word in ("Report Import", "duplicate", "Duplicate", "validation", "Meeting Log", "Partner Win"):
-			self.assertNotIn(word, js.split("frappe.provide")[1], word)
+			self.assertNotIn(word, shown, word)
 		# no-shows have no type, Rescheduled asks for the new date, Held is the default
 		self.assertIn('r.outcome === NO_SHOW\n\t\t\t\t\t\t\t\t? `<span class="vx-muted">—</span>`', js)
 		self.assertIn("r.outcome === RESCHEDULED ? `<label class=\"vx-s-field vx-dr-new-date\">", js)

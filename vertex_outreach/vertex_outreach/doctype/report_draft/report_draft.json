@@ -1,0 +1,80 @@
+{
+ "actions": [],
+ "autoname": "Prompt",
+ "creation": "2026-12-01 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Report Draft",
+ "naming_rule": "Set by user",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "team",
+ "description": "Send today's report while it is being written: restored when it is opened again, removed once it is sent.",
+ "field_order": [
+  "team",
+  "report_date",
+  "column_break_1",
+  "saved_by",
+  "data"
+ ],
+ "fields": [
+  {
+   "fieldname": "team",
+   "fieldtype": "Link",
+   "options": "Team",
+   "label": "Team",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "report_date",
+   "fieldtype": "Date",
+   "label": "Report Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "saved_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Saved By",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "data",
+   "fieldtype": "Long Text",
+   "label": "Data",
+   "read_only": 1,
+   "description": "The rows, pasted lines and the day's answers as last saved (JSON)."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 0,
+   "email": 0,
+   "share": 0
+  }
+ ]
+}

@@ -11,6 +11,10 @@
 // Correct report on the Reports page) and give a reason when they send a correction.
 // The day's tasks: per company "WhatsApp group created" and "Email and draft SLA sent", and once
 // for the day "All partner WhatsApp chats answered?" (Yes, or No with how many are still open).
+// Pasting: each line can hold a name, emails and phone numbers in any order (spreadsheet columns
+// too); every line shows what was understood, "Add all not found" adds the missing companies in
+// one go, and a line with several matches is a quick pick. The report is kept as a draft on the
+// server every few seconds and on each change, and restored when it is opened again.
 frappe.provide("vertex_outreach");
 
 (function () {
@@ -60,6 +64,7 @@ frappe.provide("vertex_outreach");
 		const esc = ui.esc;
 		const state = { data: null, rows: [], lines: [], merged: 0, date: opts.date || null, whatsapp: { cleared: null, open: 0 } };
 		const team = opts.team || "";
+		const draft = { timer: null, every: null, dirty: false, sending: false };
 
 		function title(d) {
 			if (d.correction) return __("Correct report");
@@ -127,8 +132,10 @@ frappe.provide("vertex_outreach");
 				state.date = d.date;
 				state.rows = d.rows;
 				state.whatsapp = { ...(d.whatsapp || { cleared: null, open: 0 }) };
-				state.lines = [];
+				state.lines = (d.draft && d.draft.lines) || [];
+				state.removed = (d.draft && d.draft.removed) || [];
 				state.merged = 0;
+				draft.dirty = false;
 				render();
 			});
 		}
@@ -145,11 +152,12 @@ frappe.provide("vertex_outreach");
 					<span>${esc(d.team_label)}</span>
 					<label class="vx-s-field vx-dr-date"><span>${__("Report date")}</span></label>
 					${d.sent ? `<span class="vx-pill in">${__("Sent at {0}", [esc(d.sent.at)])}</span>` : `<span class="vx-pill miss">${__("Not sent yet")}</span>`}
+					<span class="vx-muted vx-dr-draft" role="status" aria-live="polite">${d.draft ? esc(__("Draft restored, saved at {0} by {1}", [d.draft.saved_at, d.draft.by])) : ""}</span>
 				</div>
 				${notes_html(d)}
 				<p class="vx-dr-summary" role="status" aria-live="polite"></p>
 				${locked ? "" : `<section class="vx-dr-paste" aria-label="${__("Add companies")}">
-					<label class="vx-s-field"><span>${__("Add companies: one per line, with their email, WhatsApp number or name")}</span>
+					<label class="vx-s-field"><span>${__("Add companies: one per line, with their name, email or WhatsApp number in any order (columns copied from a spreadsheet work too)")}</span>
 						<textarea class="vx-s-paste vx-dr-text" rows="3"></textarea></label>
 					<button type="button" class="vx-s-btn vx-dr-add">${__("Add to report")}</button>
 					<div class="vx-dr-lines"></div>
@@ -167,6 +175,43 @@ frappe.provide("vertex_outreach");
 			draw_rows();
 			draw_lines();
 			draw_day();
+			if (d.editable && !draft.every) draft.every = setInterval(save_draft, 5000);
+		}
+
+		// Drafts: saved a moment after each change and every few seconds while something changed
+		function changed() {
+			if (!state.data || !state.data.editable) return;
+			draft.dirty = true;
+			clearTimeout(draft.timer);
+			draft.timer = setTimeout(save_draft, 1500);
+		}
+		function stop_drafts() {
+			clearInterval(draft.every);
+			clearTimeout(draft.timer);
+			draft.every = null;
+		}
+		function save_draft() {
+			clearTimeout(draft.timer);
+			if (!$main.find(".vx-dr-rows").length) return stop_drafts(); // left the report
+			if (!draft.dirty || draft.sending || !state.data || !state.data.editable) return;
+			draft.dirty = false;
+			const w = state.whatsapp;
+			return frappe
+				.call({
+					method: API + "save_draft",
+					type: "POST",
+					args: {
+						rows: JSON.stringify(state.rows),
+						lines: JSON.stringify(state.lines),
+						removed: JSON.stringify(state.removed || []),
+						whatsapp_cleared: w.cleared || "",
+						whatsapp_open: w.open || 0,
+						date: state.date,
+						team,
+					},
+					error: () => stop_drafts(), // closed meanwhile: say it once, not every few seconds
+				})
+				.then((r) => r && r.message && $main.find(".vx-dr-draft").text(__("Draft saved at {0}", [r.message.saved_at])));
 		}
 
 		// "All partner WhatsApp chats answered?" Yes / No, and with No how many are still open
@@ -186,6 +231,7 @@ frappe.provide("vertex_outreach");
 					w.cleared = v;
 					if (v === "Yes") w.open = 0;
 					draw_day();
+					changed();
 					if (v === "No") $main.find(".vx-dr-open-n").trigger("focus");
 				},
 				__("All partner WhatsApp chats answered?")
@@ -257,6 +303,7 @@ frappe.provide("vertex_outreach");
 						r.outcome = v;
 						if (v !== RESCHEDULED) r.new_date = null;
 						draw_rows();
+						changed();
 					},
 					__("What happened with {0}", [r.company])
 				);
@@ -264,7 +311,7 @@ frappe.provide("vertex_outreach");
 				$(this).find(".vx-dr-outcome").append($seg);
 				if (r.outcome === RESCHEDULED) {
 					const min = frappe.datetime.add_days(state.data.date, 1);
-					const input = ui.uk_date_input({ value: r.new_date, min, label: __("New date"), on_change: (iso) => (r.new_date = iso) });
+					const input = ui.uk_date_input({ value: r.new_date, min, label: __("New date"), on_change: (iso) => { r.new_date = iso; changed(); } });
 					if (!editable) input.$el.prop("disabled", true);
 					input.$el.appendTo($(this).find(".vx-dr-new-date"));
 				}
@@ -285,27 +332,49 @@ frappe.provide("vertex_outreach");
 			return merged;
 		}
 
+		// what was understood on a pasted line: name · email · phone
+		function understood_html(u) {
+			if (!u) return "";
+			const parts = [u.name, u.email, u.phone].filter(Boolean).map(esc);
+			return parts.length ? `<small class="vx-muted">${__("Read as")}: ${parts.join(" · ")}</small>` : "";
+		}
+
+		const can_add = (l) => l.status === "not_found" && l.add && (l.add.email || l.add.whatsapp);
+
 		function draw_lines() {
 			const $lines = $main.find(".vx-dr-lines");
 			if (!$lines.length) return;
-			const merged = state.merged ? `<p class="vx-s-small" role="status">${state.merged === 1 ? __("1 line was already in the report, so it was merged") : __("{0} lines were already in the report, so they were merged", [state.merged])}</p>` : "";
-			$lines.html(`${merged}<ul class="vx-s-list">${state.lines
+			const merged = state.merged
+				? `<p class="vx-s-small" role="status">${state.merged === 1 ? __("1 duplicate line merged") : __("{0} duplicate lines merged", [state.merged])}</p>`
+				: "";
+			const addable = state.lines.filter(can_add).length;
+			const ask = state.lines.filter((l) => l.status === "not_found" && !can_add(l)).length;
+			const add_all = addable
+				? `<div class="vx-s-row"><button type="button" class="vx-s-btn pri vx-dr-add-all">${__("Add all not found ({0})", [addable])}</button>${
+						ask ? `<small class="vx-muted">${ask === 1 ? __("1 line needs an email or WhatsApp number first") : __("{0} lines need an email or WhatsApp number first", [ask])}</small>` : ""
+					}</div>`
+				: "";
+			$lines.html(`${merged}${add_all}<ul class="vx-s-list">${state.lines
 				.map((l, i) => {
 					let extra = "";
 					if (l.status === "not_found") {
-						const at = l.line.includes("@");
+						const a = l.add || {};
 						extra = `<div class="vx-s-inline" data-line="${i}">
-							<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(at ? "" : l.line)}"></label>
-							<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(at ? l.line : "")}"></label>
-							<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…"></label>
+							<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(a.company || "")}"></label>
+							<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(a.email || "")}"></label>
+							<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…" value="${esc(a.whatsapp || "")}"></label>
 							<button type="button" class="vx-s-btn vx-dr-inline-add" data-line="${i}">${__("Add")}</button>
-							<small class="vx-warn vx-dr-inline-msg"></small>
+							<small class="vx-warn vx-dr-inline-msg">${esc(l.message || (a.email || a.whatsapp ? "" : __("Add an email or WhatsApp number")))}</small>
 						</div>`;
 					} else if (l.status === "many") {
-						extra = `<label class="vx-s-field"><span>${__("Which one?")}</span><select data-pick="${i}"><option value="">${__("Pick one")}</option>
-							${l.choices.map((c, j) => `<option value="${j}">${esc(c.company)}${c.contact ? ` (${esc(c.contact)})` : ""}</option>`).join("")}</select></label>`;
+						extra = `<div class="vx-dr-picks" role="group" aria-label="${__("Which one?")}">${l.choices
+							.map((c, j) => {
+								const where = [c.domain, c.country].filter(Boolean).join(" · ");
+								return `<button type="button" class="vx-s-btn vx-dr-pick" data-pick="${i}" data-choice="${j}">${esc(c.company)}${where ? ` <small>${esc(where)}</small>` : ""}</button>`;
+							})
+							.join("")}</div>`;
 					}
-					return `<li class="vx-s-prev"><span class="vx-s-what"><b>${esc(l.line)}</b>${extra}</span><span class="vx-pill ${PILL[l.status] || "off"}">${esc(l.text)}</span></li>`;
+					return `<li class="vx-s-prev"><span class="vx-s-what"><b>${esc(l.line)}</b>${understood_html(l.understood)}${extra}</span><span class="vx-pill ${PILL[l.status] || "off"}">${esc(l.text)}</span></li>`;
 				})
 				.join("")}</ul>`);
 		}
@@ -314,13 +383,20 @@ frappe.provide("vertex_outreach");
 			if (!r) return;
 			const ready = r.lines.filter((l) => l.status === "ready");
 			state.merged += r.merged + add_rows(ready.map((l) => l.row));
-			state.lines = state.lines.concat(r.lines.filter((l) => l.status !== "ready"));
+			// a line not found starts with the details found on it, ready to add
+			const open = r.lines.filter((l) => l.status !== "ready").map((l) => ({ ...l, add: l.add || (l.understood && { ...l.understood.add }) || {} }));
+			state.lines = state.lines.concat(open);
 			draw_rows();
 			draw_lines();
+			changed();
 		}
 
 		$main.off(".vxdr");
-		$main.on("click.vxdr", ".vx-dr-back", () => opts.on_back && opts.on_back());
+		$main.on("click.vxdr", ".vx-dr-back", () => {
+			save_draft();
+			stop_drafts();
+			if (opts.on_back) opts.on_back();
+		});
 		$main.on("click.vxdr", ".vx-dr-add", () => {
 			const text = $main.find(".vx-dr-text").val();
 			if (!text.trim()) return;
@@ -331,50 +407,91 @@ frappe.provide("vertex_outreach");
 				matched(r);
 			});
 		});
-		$main.on("change.vxdr", "[data-pick]", function () {
+		$main.on("click.vxdr", ".vx-dr-pick", function () {
 			const i = Number(this.dataset.pick);
 			const l = state.lines[i];
-			const c = l.choices[Number(this.value)];
+			const c = l.choices[Number(this.dataset.choice)];
 			if (!c) return;
-			call("match_lines", { lines: JSON.stringify([{ line: l.line, pick: { lead: c.lead, signed_partner: c.signed_partner } }]), date: state.date, team }).then((r) => {
+			ui.busy($main.find(`.vx-dr-pick[data-pick="${i}"]`), () =>
+				call("match_lines", { lines: JSON.stringify([{ line: l.line, parsed: l.parsed, pick: { lead: c.lead, signed_partner: c.signed_partner } }]), date: state.date, team })
+			).then((r) => {
 				if (!r) return;
 				state.lines.splice(i, 1);
 				matched(r);
 			});
 		});
+		$main.on("input.vxdr", ".vx-s-inline input", function () {
+			const l = state.lines[Number($(this).closest(".vx-s-inline").data("line"))];
+			l.add = l.add || {};
+			l.add[this.dataset.k] = this.value.trim();
+			l.message = "";
+			changed();
+		});
+		$main.on("change.vxdr", ".vx-s-inline input", () => draw_lines());
 		$main.on("click.vxdr", ".vx-dr-inline-add", function () {
 			const i = Number(this.dataset.line);
-			const $box = $(this).closest(".vx-s-inline");
-			const v = {};
-			$box.find("input").each(function () {
-				v[this.dataset.k] = this.value.trim();
-			});
-			call("add_company", { ...v, date: state.date, team }).then((r) => {
+			const l = state.lines[i];
+			ui.busy(this, () => call("add_company", { ...(l.add || {}), date: state.date, team })).then((r) => {
 				if (!r) return;
-				if (!r.ok) return $box.find(".vx-dr-inline-msg").text(r.message);
+				if (!r.ok) {
+					l.message = r.message;
+					return draw_lines();
+				}
 				state.lines.splice(i, 1);
 				state.merged += add_rows([r.row]);
 				draw_rows();
 				draw_lines();
+				changed();
+			});
+		});
+		// Add all not found: every line with an email or phone, in one go; the rest stay, asking for one
+		$main.on("click.vxdr", ".vx-dr-add-all", function () {
+			const todo = state.lines.filter(can_add);
+			ui.busy(this, () =>
+				call("add_companies", { items: JSON.stringify(todo.map((l) => ({ line: l.line, ...l.add }))), date: state.date, team }, { freeze: true })
+			).then((r) => {
+				if (!r) return;
+				const rows = [];
+				r.results.forEach((res, k) => {
+					if (res.ok) {
+						rows.push(res.row);
+						todo[k].done = true;
+					} else {
+						todo[k].message = res.message;
+					}
+				});
+				state.lines = state.lines.filter((l) => !l.done);
+				state.merged += add_rows(rows);
+				draw_rows();
+				draw_lines();
+				changed();
+				frappe.show_alert({ message: r.added === 1 ? __("1 company added") : __("{0} companies added", [r.added]), indicator: "green" }, 4);
 			});
 		});
 		$main.on("change.vxdr", ".vx-dr-type", function () {
 			state.rows[Number(this.dataset.i)].type = this.value;
 			draw_rows();
+			changed();
 		});
 		$main.on("change.vxdr", "[data-task]", function () {
 			state.rows[Number(this.dataset.i)][this.dataset.task] = this.checked;
+			changed();
 		});
 		$main.on("input.vxdr change.vxdr", ".vx-dr-open-n", function () {
 			state.whatsapp.open = Math.max(0, parseInt(this.value, 10) || 0);
+			changed();
 		});
 		$main.on("change.vxdr", "[data-box]", function () {
 			tick(state.rows[Number(this.dataset.i)], this.dataset.box, this.checked);
 			draw_rows();
+			changed();
 		});
 		$main.on("click.vxdr", ".vx-dr-remove", function () {
-			state.rows.splice(Number(this.dataset.i), 1);
+			const [row] = state.rows.splice(Number(this.dataset.i), 1);
+			// a meeting taken out stays out when the draft is restored
+			if (row && row.key) state.removed = [...(state.removed || []), row.key];
 			draw_rows();
+			changed();
 		});
 		$main.on("click.vxdr", ".vx-dr-send", function () {
 			const missing = state.rows.find((r) => r.outcome === RESCHEDULED && !r.new_date);
@@ -386,11 +503,14 @@ frappe.provide("vertex_outreach");
 			const reason = state.data.correction ? ask_reason() : Promise.resolve("");
 			reason.then((why) => {
 				if (why === null) return null;
+				draft.sending = true;
 				return ui.busy(button, () =>
 					call("send_report", { rows: JSON.stringify(state.rows), date: state.date, team, reason: why, whatsapp_cleared: w.cleared || "", whatsapp_open: w.open || 0 }, { freeze: true, freeze_message: __("Sending your report…") })
 				);
 			}).then((r) => {
+				draft.sending = false;
 				if (!r) return;
+				stop_drafts(); // sent: the draft is gone
 				done(r);
 				if (opts.on_sent) opts.on_sent(r);
 			});

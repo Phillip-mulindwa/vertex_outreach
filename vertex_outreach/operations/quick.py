@@ -19,15 +19,14 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from vertex_outreach.contacts import CONTACT, find_leads
-from vertex_outreach.identifiers import normalize_email
-from vertex_outreach.meetings import clean_number, only_for
-from vertex_outreach.operations import goals, metrics, targets, wins
+from vertex_outreach.contacts import CONTACT
+from vertex_outreach.meetings import only_for
+from vertex_outreach.operations import goals, metrics, paste, targets, wins
 from vertex_outreach.operations.distribute import REJECTED, STAGES, SUPERSEDED
 
 QUICK, BULK = "Quick", "Bulk"
 PAGE_LENGTH = 25
-MAX_LINES = 200
+MAX_LINES = paste.MAX_LINES
 WIN_LABEL = {wins.SLA_SIGNED: "SLA signed", wins.PORTAL_GIVEN: "Portal given"}
 SHORT_METRIC = {
 	"slas_signed": "SLAs",
@@ -541,33 +540,6 @@ def add_company(win_type: str, values) -> dict:
 # -----------------------------------
 
 
-def find_line(line: str) -> tuple[list[dict], str | None]:
-	"""Companies for one pasted line: by email or WhatsApp first, then the exact normalised name."""
-	from vertex_outreach.contacts import find_partner_records
-
-	text = line.strip()
-	digits = sum(ch.isdigit() for ch in text)
-	if "@" in text:
-		email = normalize_email(text)
-		if not email:
-			return [], UNREADABLE
-		leads = list(find_leads([email], [], fields=wins.LEAD_FIELDS)[0].values())
-		partners = list(find_partner_records([email], [])[0].values())
-		return wins.merge_matches(leads, partners), None
-	if digits >= 7 and digits >= len(text.replace(" ", "")) - 3:
-		try:
-			_stored, whatsapp = clean_number(text)
-		except frappe.ValidationError:
-			frappe.clear_messages()
-			return [], UNREADABLE
-		if not whatsapp:
-			return [], UNREADABLE
-		leads = list(find_leads([], [whatsapp], fields=wins.LEAD_FIELDS)[1].values())
-		partners = list(find_partner_records([], [whatsapp])[1].values())
-		return wins.merge_matches(leads, partners), None
-	return wins.similar_companies(text), None
-
-
 def line_status(match: dict, win_type: str, me: str, team: str | None) -> dict:
 	credits = match["credits"]
 	win = credits.get(win_type)
@@ -596,28 +568,20 @@ def picked(pick: dict) -> list[dict]:
 	return wins.merge_matches([], [partner]) if partner else []
 
 
-def check_lines(lines: list[dict], win_type: str) -> list[dict]:
-	"""Each line ({"line", and "pick" once the user chose among several}) with its company and a
-	plain status."""
+def check_lines(items: list[dict], win_type: str) -> list[dict]:
+	"""Each line read by paste.read ({"line", "parsed", and "pick" once the user chose among
+	several}) with its company, what was understood and a plain status."""
 	me, team = frappe.session.user, my_team()
+	country = paste.team_country(team)
 	seen = set()
 	out = []
-	for item in lines:
-		line = (item.get("line") or "").strip()
-		if not line:
-			continue
-		pick = item.get("pick")
-		row = {"line": line, "company": None, "choices": []}
-		if pick and (pick.get("lead") or pick.get("signed_partner")):
-			matches, problem = picked(pick), None
-		else:
-			matches, problem = find_line(line)
-		if problem == UNREADABLE:
-			row.update(status=UNREADABLE, text=_("Not an email, WhatsApp number or name we can read"))
-		elif not matches:
+	for item in items:
+		matches = paste.lookup(item, country)
+		row = {**paste.described(item, country), "company": None, "choices": []}
+		if not matches:
 			row.update(status=NOT_FOUND, text=_("Not found"))
 		elif len(matches) > 1:
-			row.update(status=MANY, text=_("More than one match"), choices=[_choice(m) for m in matches])
+			row.update(status=MANY, text=_("More than one match"), choices=[paste.choice(m) for m in matches])
 		else:
 			m = matches[0]
 			key = m["lead"] or m["signed_partner"]
@@ -631,24 +595,17 @@ def check_lines(lines: list[dict], win_type: str) -> list[dict]:
 	return out
 
 
-def _lines(text: str | None) -> list[dict]:
-	lines = [{"line": raw.strip()} for raw in (text or "").splitlines() if raw.strip()]
-	if len(lines) > MAX_LINES:
-		frappe.throw(_("Paste up to {0} companies at a time.").format(MAX_LINES))
-	return lines
-
-
 @frappe.whitelist(methods=["POST"])
 def bulk_check(text: str | None = None, win_type: str = wins.SLA_SIGNED, lines=None) -> dict:
-	"""Preview a pasted list (one company per line: email, WhatsApp number or name)."""
+	"""Preview a pasted list: each line can hold a company name, emails and phone numbers in any
+	order (columns copied from a spreadsheet too); duplicate lines are merged."""
 	only_for(wins.WIN_ROLES)
 	if win_type not in wins.WIN_TYPES:
 		frappe.throw(_("Choose SLA signed or Portal given."))
-	items = frappe.parse_json(lines) if lines else _lines(text)
-	if len(items) > MAX_LINES:
-		frappe.throw(_("Paste up to {0} companies at a time.").format(MAX_LINES))
+	items, merged = paste.read(text, lines)
 	rows = check_lines(items, win_type)
-	return {"rows": rows, "ready": sum(1 for r in rows if r["status"] == READY)}
+	return {"rows": rows, "ready": sum(1 for r in rows if r["status"] == READY), "merged": merged,
+		"merged_text": paste.merged_text(merged)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -656,16 +613,17 @@ def bulk_save(lines, win_type: str, win_date: str | None = None) -> dict:
 	"""Save the Ready rows only (source Bulk), checked again here. A Not found row comes with the
 	details the user added ({"line", "add": {"company", "email", "whatsapp"}})."""
 	only_for(wins.WIN_ROLES)
-	items = (frappe.parse_json(lines) or [])[:MAX_LINES]
+	items, _merged = paste.read(lines=lines)
 	by_line = {}
 	for item in items:
-		by_line.setdefault((item.get("line") or "").strip(), item)
+		by_line.setdefault(item["line"], item)
 	saved = needs_details = skipped = 0
 	results = []
 	for row in check_lines(items, win_type):
-		add = by_line.get(row["line"], {}).get("add") or {}
+		# "Add all not found": the details found on the line, or the ones the user typed
+		add = by_line.get(row["line"], {}).get("add") or row["understood"]["add"]
 		if row["status"] == NOT_FOUND and (add.get("email") or add.get("whatsapp")):
-			company = (add.get("company") or row["line"]).strip()
+			company = (add.get("company") or row["understood"]["name"] or row["line"]).strip()
 			values = {"company": company, "email": add.get("email"), "whatsapp": add.get("whatsapp"),
 				"win_date": win_date, "not_similar_to": company}
 		elif row["status"] == READY:
@@ -693,7 +651,7 @@ def bulk_save(lines, win_type: str, win_date: str | None = None) -> dict:
 def bulk_send(lines, win_type: str, win_date: str | None = None, reason: str | None = None) -> dict:
 	"""Send every row counted for another team to Operations to check, in one go."""
 	only_for(wins.WIN_ROLES)
-	items = frappe.parse_json(lines) or []
+	items, _merged = paste.read(lines=lines)
 	sent = 0
 	reason = (reason or "").strip() or _("Asked Operations to check from My Work")
 	for row in check_lines(items, win_type):

@@ -20,7 +20,8 @@ APP = Path(__file__).resolve().parents[1]
 PAGE_JS = APP / "vertex_outreach" / "page" / "my_work" / "my_work.js"
 CSS = APP / "public" / "css" / "vertex_ui.bundle.css"
 # words staff never see
-JARGON = re.compile(r"duplicate|validation|partner win|claim|PW-\d|RI-\d|traceback", re.I)
+# "2 duplicate lines merged" (a paste) is plain words; a duplicate win is not
+JARGON = re.compile(r"duplicate(?! lines? merged)|validation|partner win|claim|PW-\d|RI-\d|traceback", re.I)
 
 
 def counted(lead, win_type=SLA) -> list[str]:
@@ -232,7 +233,8 @@ class TestPastedList(QuickTestCase):
 			"Maple School",  # two companies
 			"Nobody Here Ltd",  # unknown
 			"elm@elm-vo.example",  # Team 2's
-			"hello@kite-vo.example",  # listed twice
+			"kite school",  # the same company by its name: listed twice
+			"hello@kite-vo.example",  # the same line again: merged
 			"",
 		]))
 		rows = data["rows"]
@@ -242,6 +244,7 @@ class TestPastedList(QuickTestCase):
 		self.assertEqual((rows[0]["lead"], rows[1]["lead"], rows[2]["lead"]), (self.kite, self.by_phone, self.by_name))
 		self.assertEqual({c["lead"] for c in rows[3]["choices"]}, {self.twin_1, self.twin_2})
 		self.assertEqual(data["ready"], 3)
+		self.assertEqual((data["merged"], data["merged_text"]), (1, "1 duplicate line merged"))
 		portal = self.check("hello@kite-vo.example\nelm@elm-vo.example", PORTAL)["rows"]
 		self.assertEqual([r["text"] for r in portal], ["Needs SLA first", "Ready"])
 		self.assert_plain(data)

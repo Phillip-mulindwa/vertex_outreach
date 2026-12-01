@@ -31,6 +31,11 @@ the company's Meeting Log), and the report asks once for the day "All partner Wh
 answered?" (Yes, or No with how many are still open; kept on the report, for the team's lead).
 metrics.py counts them.
 
+Drafts: while the report is open the page saves it as a Report Draft (per team and date) every few
+seconds and on each change; opening it again restores the draft over the day's rows (the user's
+choices on top of what is recorded now, companies added in the draft, and meetings booked since),
+and sending it removes the draft.
+
 Excel upload stays as the other way to report."""
 
 import csv
@@ -45,7 +50,7 @@ from frappe.utils import cint, getdate, now_datetime
 
 from vertex_outreach.contacts import CONTACT, find_partner_records
 from vertex_outreach.meetings import DONE, MEETING_LOG, clean_email, clean_number, error_text, match_lead, only_for
-from vertex_outreach.operations import goals, importer, metrics, quick, wins
+from vertex_outreach.operations import goals, importer, metrics, paste, quick, wins
 from vertex_outreach.operations import normalize as N
 from vertex_outreach.operations.distribute import (
 	MEETING_HELD,
@@ -77,6 +82,10 @@ SAVEPOINT = "daily_report_row"
 STATUS_OF = {v: k for k, v in MEETING_LOG_STATUS.items()}  # Meeting Log status -> Held / No-show...
 CLAIM_REASON = "Sent with the daily report from My Work"
 CORRECTION = "Report Correction"
+DRAFT = "Report Draft"
+# what the user chose on a row, kept by a draft (the rest is read again when it is restored)
+DRAFT_FIELDS = ("outcome", "new_date", "type", "sla", "portal", "wa_group", "email_sla")
+MAX_DRAFT = 2_000_000  # characters
 REQUESTED, CORRECTED = "Requested", "Corrected"
 # a team lead may change a report until this hour (UK) on the next working day
 CUTOFF_HOUR = 12
@@ -401,6 +410,14 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 
 	can_change = editable(report, day)
 	requests = open_requests(team, day)
+	rows = team_rows(team, day)
+	draft = read_draft(team, day) if can_change else None
+	if draft:
+		rows = restore(rows, draft["data"])
+	whatsapp = {"cleared": report.whatsapp_cleared or None, "open": report.whatsapp_open or 0} if report \
+		else {"cleared": None, "open": 0}
+	if draft and (draft["data"].get("whatsapp") or {}).get("cleared"):
+		whatsapp = {"cleared": draft["data"]["whatsapp"]["cleared"], "open": cint(draft["data"]["whatsapp"].get("open"))}
 	return {
 		"date": str(day),
 		"default_date": str(default_day()),
@@ -422,51 +439,44 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		# read-only for the lead: they may ask Operations instead
 		"can_ask": bool(report) and not can_change,
 		"asked": [{"at": str(r.creation), "request": r.request} for r in requests],
-		# "All partner WhatsApp chats answered?" as last sent (None: not answered yet)
-		"whatsapp": {"cleared": report.whatsapp_cleared or None, "open": report.whatsapp_open or 0} if report
-		else {"cleared": None, "open": 0},
-		"rows": team_rows(team, day),
+		# "All partner WhatsApp chats answered?" as last sent or drafted (None: not answered yet)
+		"whatsapp": whatsapp,
+		# restored from the draft: when it was saved, by whom, and the pasted lines still open
+		"draft": {"saved_at": draft["saved_at"], "by": draft["by"], "lines": draft["data"].get("lines") or [],
+			"removed": draft["data"].get("removed") or []} if draft else None,
+		"rows": rows,
 	}
 
 
 @frappe.whitelist(methods=["POST"])
 def match_lines(text: str | None = None, lines=None, date: str | None = None, team: str | None = None) -> dict:
-	"""Pasted companies (one per line: email, WhatsApp number or name), matched like My Work's
-	paste list: Ready (with the row to add), Not found, or More than one match (with the
-	choices). Lines for the same company are merged."""
+	"""Pasted companies, read like My Work's paste list (paste.py: a name, emails and phone numbers
+	in any order on each line, spreadsheet columns too; duplicate lines merged) and matched by
+	email, then WhatsApp/phone (in the team's country), then exact name: Ready (with the row to
+	add), Not found (with the details found, to add it), or More than one match (with the choices).
+	Lines for the same company are merged."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
-	items = frappe.parse_json(lines) if lines else quick._lines(text)
-	if len(items) > quick.MAX_LINES:
-		frappe.throw(_("Paste up to {0} companies at a time.").format(quick.MAX_LINES))
+	items, merged = paste.read(text, lines)
+	country = paste.team_country(team)
 	staff = reporter(team)
-	seen: dict[str, int] = {}
+	seen: set[str] = set()
 	out = []
-	merged = 0
 	for item in items:
-		line = (item.get("line") or "").strip()
-		if not line:
-			continue
-		pick = item.get("pick")
-		if pick and (pick.get("lead") or pick.get("signed_partner")):
-			matches, problem = quick.picked(pick), None
-		else:
-			matches, problem = quick.find_line(line)
-		result = {"line": line, "status": None, "text": "", "choices": [], "row": None}
-		if problem == quick.UNREADABLE:
-			result.update(status=quick.UNREADABLE, text=_("Not an email, WhatsApp number or name we can read"))
-		elif not matches:
+		matches = paste.lookup(item, country)
+		result = {**paste.described(item, country), "status": None, "text": "", "choices": [], "row": None}
+		if not matches:
 			result.update(status=quick.NOT_FOUND, text=_("Not found"))
 		elif len(matches) > 1:
-			result.update(status=quick.MANY, text=_("More than one match"), choices=[quick._choice(m) for m in matches])
+			result.update(status=quick.MANY, text=_("More than one match"), choices=[paste.choice(m) for m in matches])
 		else:
 			m = matches[0]
 			company_key = m["lead"] or f"sp:{m['signed_partner']}"
 			if company_key in seen:
 				merged += 1
 				continue
-			seen[company_key] = len(out)
+			seen.add(company_key)
 			if m["lead"]:
 				row = lead_row(m["lead"], team, day, staff)
 			else:
@@ -474,7 +484,7 @@ def match_lines(text: str | None = None, lines=None, date: str | None = None, te
 					email=m["email"], whatsapp=m["whatsapp"]), team, day, staff)
 			result.update(status=quick.READY, text=_("Ready"), row=row)
 		out.append(result)
-	return {"lines": out, "merged": merged}
+	return {"lines": out, "merged": merged, "merged_text": paste.merged_text(merged)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -485,10 +495,30 @@ def add_company(company: str | None = None, email: str | None = None, whatsapp: 
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
+	return company_row(company, email, whatsapp, team, day)
+
+
+@frappe.whitelist(methods=["POST"])
+def add_companies(items, date: str | None = None, team: str | None = None) -> dict:
+	"""Add all not found: each line's company from the name and email or phone found on it (or
+	typed in), in one go. A line with neither email nor phone stays, asking for one."""
+	only_for(REPORT_ROLES)
+	team = report_team(team)
+	day = report_day(date)
+	items = (frappe.parse_json(items) if isinstance(items, str) else items or [])[: paste.MAX_LINES]
+	results = [{"line": item.get("line"), **company_row(item.get("company"), item.get("email"), item.get("whatsapp"),
+		team, day)} for item in items]
+	return {"results": results, "added": sum(1 for r in results if r["ok"])}
+
+
+def company_row(company, email, whatsapp, team: str, day) -> dict:
+	"""{"ok", "row"} for a company added by its email or WhatsApp number (an existing company with
+	either is used), or {"ok": False, "message"}. A number without a country code is read in the
+	team's country."""
 	company = (company or "").strip()
 	try:
 		email = clean_email(email)
-		stored, number = clean_number(whatsapp)
+		stored, number = clean_number(whatsapp, paste.team_country(team))
 	except frappe.ValidationError as e:
 		frappe.clear_messages()
 		return {"ok": False, "message": error_text(e)}
@@ -854,6 +884,7 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 		"whatsapp_cleared": answer[0],
 		"whatsapp_open": answer[1],
 	})
+	frappe.db.delete(DRAFT, {"name": draft_name(team, day)})  # sent: the draft is done
 	if correction:
 		changes = describe_changes(before, sent)
 		if answer != before_answer:
@@ -879,6 +910,84 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 		"counts": {**counts, "review": review, "already": already, "removed": removed},
 		"sent_at": quick.london_time(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified")),
 	}
+
+
+# Drafts
+# ------
+
+
+def draft_name(team: str, day) -> str:
+	return f"{team} {getdate(day)}"
+
+
+def read_draft(team: str, day) -> dict | None:
+	d = frappe.db.get_value(DRAFT, draft_name(team, day), ["data", "saved_by", "modified"], as_dict=True)
+	if not d:
+		return None
+	try:
+		data = json.loads(d.data or "{}")
+	except ValueError:
+		return None
+	from vertex_outreach.operations.setup import full_names_of
+
+	by = full_names_of({d.saved_by}).get(d.saved_by) or d.saved_by
+	return {"data": data if isinstance(data, dict) else {}, "saved_at": quick.london_time(d.modified), "by": by}
+
+
+def restore(fresh: list[dict], data: dict) -> list[dict]:
+	"""The day's rows with the draft on top: on a row still there, what the user chose (a box
+	recorded during the day stays as it is); companies added in the draft; and meetings booked
+	since, unless the user had taken that row out."""
+	by_key = {r["key"]: r for r in fresh}
+	removed = set(data.get("removed") or [])
+	out = []
+	for d in data.get("rows") or []:
+		if not isinstance(d, dict):
+			continue
+		row = by_key.pop(d.get("key"), None)
+		if row is None:
+			out.append(d)  # added in the draft: checked again when it is sent
+			continue
+		for field in DRAFT_FIELDS:
+			if field in d and not row.get(f"{field}_locked"):
+				row[field] = d[field]
+		out.append(row)
+	out += [r for key, r in by_key.items() if key not in removed]
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def save_draft(rows, date: str | None = None, team: str | None = None, lines=None, removed=None,
+	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None) -> dict:
+	"""Keep the report as it is on the page (autosave): restored when it is opened again."""
+	only_for(REPORT_ROLES)
+	team = report_team(team)
+	day = report_day(date)
+	if not editable(sent_report(team, day), day):
+		frappe.throw(_("This report can no longer be changed here. Ask Operations to correct it."),
+			frappe.PermissionError, title=_("Report closed"))
+	parse = lambda v: frappe.parse_json(v) if isinstance(v, str) else v  # noqa: E731
+	rows, lines, removed = parse(rows) or [], parse(lines) or [], parse(removed) or []
+	if len(rows) > MAX_ROWS:
+		frappe.throw(_("A report can have up to {0} companies.").format(MAX_ROWS))
+	cleared = whatsapp_cleared if whatsapp_cleared in ("Yes", "No") else None
+	data = json.dumps({"rows": rows, "lines": lines[: paste.MAX_LINES], "removed": [str(k) for k in removed][:MAX_ROWS],
+		"whatsapp": {"cleared": cleared, "open": cint(whatsapp_open) if cleared == "No" else 0}},
+		default=str, ensure_ascii=False)
+	if len(data) > MAX_DRAFT:
+		frappe.throw(_("This report is too big to keep as a draft. Send it instead."))
+	name = draft_name(team, day)
+	values = {"data": data, "saved_by": frappe.session.user}
+	if frappe.db.exists(DRAFT, name):
+		frappe.db.set_value(DRAFT, name, values)
+	else:
+		try:
+			frappe.get_doc({"doctype": DRAFT, "name": name, "team": team, "report_date": getdate(day), **values}).insert(
+				ignore_permissions=True)
+		except frappe.DuplicateEntryError:  # saved from another tab a moment ago
+			frappe.clear_messages()
+			frappe.db.set_value(DRAFT, name, values)
+	return {"saved_at": quick.london_time(frappe.db.get_value(DRAFT, name, "modified"))}
 
 
 # The day's question

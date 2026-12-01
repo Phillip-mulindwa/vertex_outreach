@@ -489,8 +489,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	// (b) a pasted list
 	function paste_tab($panel) {
 		const today = frappe.datetime.get_today();
-		const bulk = { rows: [], type: SLA, date: today, totals: { saved: 0, sent: 0, needs: 0 } };
-		$panel.html(`<label class="vx-s-field"><span>${__("One company per line: email, WhatsApp number or name")}</span>
+		const bulk = { rows: [], type: SLA, date: today, totals: { saved: 0, sent: 0, needs: 0 }, merged: "" };
+		$panel.html(`<label class="vx-s-field"><span>${__("One company per line: its name, email or WhatsApp number in any order (columns copied from a spreadsheet work too)")}</span>
 				<textarea class="vx-s-paste" rows="7"></textarea></label>
 			<div class="vx-s-filters">
 				<div class="vx-s-field"><span>${__("What happened")}</span><div class="vx-s-seg-slot"></div></div>
@@ -516,7 +516,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		const STATUS_PILL = { ready: "in", already: "off", other_team: "warn", not_found: "miss", many: "warn", needs_sla: "warn", twice: "off", unreadable: "miss" };
 
 		function lines_payload() {
-			return bulk.rows.map((r) => ({ line: r.line, pick: r.pick || null, add: r.add || null }));
+			return bulk.rows.map((r) => ({ line: r.line, parsed: r.parsed || null, pick: r.pick || null, add: r.add || null }));
 		}
 
 		function check(lines) {
@@ -524,23 +524,34 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			call("bulk_check", args, { freeze: true }).then((r) => {
 				if (!r) return;
 				const old = Object.fromEntries(bulk.rows.map((x) => [x.line, x]));
-				bulk.rows = r.rows.map((x) => ({ ...x, pick: (old[x.line] || {}).pick, add: (old[x.line] || {}).add }));
+				// a line not found starts with the details found on it (Add all not found)
+				bulk.rows = r.rows.map((x) => ({ ...x, pick: (old[x.line] || {}).pick, add: (old[x.line] || {}).add || (x.understood && { ...x.understood.add }) }));
+				if (!lines) bulk.merged = r.merged_text || "";
 				draw();
 			});
 		}
 
 		function draw() {
 			const ready = bulk.rows.filter((r) => r.status === "ready").length;
-			const adds = bulk.rows.filter((r) => r.status === "not_found" && r.add && (r.add.email || r.add.whatsapp)).length;
+			const adds = bulk.rows.filter(addable).length;
+			const ask = bulk.rows.filter((r) => r.status === "not_found" && !addable(r)).length;
 			const others = bulk.rows.filter((r) => r.status === "other_team").length;
 			const t = bulk.totals;
 			$preview.html(`
 				${t.saved || t.sent || t.needs ? `<p class="vx-s-result" role="status">${esc(summary(t))}</p>` : ""}
+				${bulk.merged ? `<p class="vx-s-small" role="status">${esc(bulk.merged)}</p>` : ""}
 				<ul class="vx-s-list">${bulk.rows.map((r, i) => preview_row(r, i)).join("")}</ul>
+				${ask ? `<p class="vx-s-small vx-muted">${ask === 1 ? __("1 line needs an email or WhatsApp number first") : __("{0} lines need an email or WhatsApp number first", [ask])}</p>` : ""}
 				<div class="vx-s-row">
-					<button type="button" class="vx-s-btn pri vx-s-save" ${ready + adds ? "" : "disabled"}>${__("Save {0} ready", [ready + adds])}</button>
+					<button type="button" class="vx-s-btn pri vx-s-save" ${ready + adds ? "" : "disabled"}>${save_label(ready, adds)}</button>
 					${others ? `<button type="button" class="vx-s-btn vx-s-send">${__("Send {0} to Operations to check", [others])}</button>` : ""}
 				</div>`);
+		}
+
+		const addable = (r) => r.status === "not_found" && r.add && (r.add.email || r.add.whatsapp);
+		// "Save 5 ready and add 2 not found": the missing companies are added in the same click
+		function save_label(ready, adds) {
+			return adds ? __("Save {0} ready and add {1} not found", [ready, adds]) : __("Save {0} ready", [ready]);
 		}
 
 		function summary(t) {
@@ -555,16 +566,25 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			if (r.status === "not_found") {
 				const a = r.add || {};
 				extra = `<div class="vx-s-inline" data-add="${i}">
-					<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(a.company || (r.line.includes("@") ? "" : r.line))}"></label>
-					<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(a.email || (r.line.includes("@") ? r.line : ""))}"></label>
+					<label class="vx-s-field"><span>${__("Company name")}</span><input data-k="company" value="${esc(a.company || "")}"></label>
+					<label class="vx-s-field"><span>${__("Email")}</span><input type="email" data-k="email" value="${esc(a.email || "")}"></label>
 					<label class="vx-s-field"><span>${__("WhatsApp")}</span><input type="tel" data-k="whatsapp" placeholder="+256…" value="${esc(a.whatsapp || "")}"></label>
 				</div>`;
 			} else if (r.status === "many") {
-				extra = `<label class="vx-s-field"><span>${__("Which one?")}</span><select data-pick="${i}"><option value="">${__("Pick one")}</option>
-					${r.choices.map((c, j) => `<option value="${j}">${esc(c.company)}${c.contact ? ` (${esc(c.contact)})` : ""}</option>`).join("")}</select></label>`;
+				// a quick pick: each company with its email domain and country
+				extra = `<div class="vx-dr-picks" role="group" aria-label="${__("Which one?")}">${r.choices
+					.map((c, j) => {
+						const where = [c.domain, c.country].filter(Boolean).join(" · ");
+						return `<button type="button" class="vx-s-btn" data-pick="${i}" data-choice="${j}">${esc(c.company)}${where ? ` <small>${esc(where)}</small>` : ""}</button>`;
+					})
+					.join("")}</div>`;
 			}
+			const u = r.understood || {};
+			const read = [u.name, u.email, u.phone].filter(Boolean).map(esc).join(" · ");
 			return `<li class="vx-s-prev">
-				<span class="vx-s-what"><b>${esc(r.company || r.line)}</b>${r.company && r.company !== r.line ? `<small>${esc(r.line)}</small>` : ""}${extra}</span>
+				<span class="vx-s-what"><b>${esc(r.company || r.line)}</b>${r.company && r.company !== r.line ? `<small>${esc(r.line)}</small>` : ""}${
+					read ? `<small class="vx-muted">${__("Read as")}: ${read}</small>` : ""
+				}${extra}</span>
 				<span class="vx-pill ${STATUS_PILL[r.status] || "off"}">${esc(r.text)}</span>
 			</li>`;
 		}
@@ -585,12 +605,13 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			const r = bulk.rows[Number($(this).closest("[data-add]").data("add"))];
 			r.add = r.add || {};
 			r.add[this.dataset.k] = this.value.trim();
-			const n = bulk.rows.filter((x) => x.status === "ready").length + bulk.rows.filter((x) => x.status === "not_found" && x.add && (x.add.email || x.add.whatsapp)).length;
-			$panel.find(".vx-s-save").prop("disabled", !n).text(__("Save {0} ready", [n]));
+			const ready = bulk.rows.filter((x) => x.status === "ready").length;
+			const adds = bulk.rows.filter(addable).length;
+			$panel.find(".vx-s-save").prop("disabled", !(ready + adds)).text(save_label(ready, adds));
 		});
-		$panel.on("change", "[data-pick]", function () {
+		$panel.on("click", "[data-pick]", function () {
 			const r = bulk.rows[Number(this.dataset.pick)];
-			const c = r.choices[Number(this.value)];
+			const c = r.choices[Number(this.dataset.choice)];
 			if (!c) return;
 			r.pick = { lead: c.lead, signed_partner: c.signed_partner };
 			check(lines_payload());

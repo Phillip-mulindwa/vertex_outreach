@@ -2184,6 +2184,20 @@
 .vertex-ui .vx-dr-new-date {
 	margin-top: 8px;
 }
+/* a pasted line with several matches: one button per company, with its domain and country */
+.vertex-ui .vx-dr-picks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 6px;
+}
+.vertex-ui .vx-dr-picks small {
+	font-weight: 400;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-s-what > small.vx-muted {
+	display: block;
+}
 /* the day's question: All partner WhatsApp chats answered? */
 .vertex-ui .vx-dr-day {
 	display: flex;
