@@ -138,7 +138,7 @@ class TestDedupe(GoalsTestCase):
 		my_work = (APP / "vertex_outreach" / "page" / "my_work" / "my_work.js").read_text()
 		for method in ("mark", "ask_operations", "bulk_save", "bulk_send", "add_company"):
 			self.assertRegex(my_work, rf'ui\.busy\([^\n]*call\("{method}"', method)
-		self.assertRegex((APP / "public" / "js" / "daily_report.js").read_text(), r'ui\.busy\(this, \(\) =>\s+call\("send_report"')
+		self.assertRegex((APP / "public" / "js" / "daily_report.js").read_text(), r'ui\.busy\(button, \(\) =>\s+call\("send_report"')
 		self.assertRegex((APP / "public" / "js" / "wins.js").read_text(), r"busy\(d\.get_primary_btn\(\)")
 
 
