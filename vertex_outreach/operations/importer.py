@@ -24,6 +24,7 @@ from frappe.utils import escape_html, get_url, get_url_to_form, getdate, today
 
 from vertex_outreach.identifiers import extract_tables
 from vertex_outreach.operations import normalize as N
+from vertex_outreach.operations.distribute import remove_win
 from vertex_outreach.operations.scope import STAFF_PROFILE
 
 REPORT_IMPORT = "Report Import"
@@ -613,9 +614,10 @@ def mark_removed_from_source(doc, parsed_rows: list[ParsedRow]) -> int:
 		)
 	gone_keys = sorted({r.row_key for r in gone})
 	if gone_keys:
-		for doctype in ("Meeting Log", "Partner Win"):
-			for name in frappe.get_all(doctype, filters={"import_row_key": ["in", gone_keys]}, pluck="name"):
-				frappe.db.set_value(doctype, name, "removed_from_source", 1)
+		for name in frappe.get_all("Meeting Log", filters={"import_row_key": ["in", gone_keys]}, pluck="name"):
+			frappe.db.set_value("Meeting Log", name, "removed_from_source", 1)
+		for name in frappe.get_all("Partner Win", filters={"import_row_key": ["in", gone_keys]}, pluck="name"):
+			remove_win(name)
 		for todo in {r.todo for r in gone if r.todo}:
 			if frappe.db.get_value("ToDo", todo, "status") == "Open":
 				frappe.db.set_value("ToDo", todo, "status", "Cancelled")

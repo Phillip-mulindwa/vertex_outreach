@@ -20,6 +20,16 @@ class PartnerWin(Document):
 			wins.validate_manual(self)
 		else:
 			wins.guard_import_wins(self)
+		wins.claim_dedupe_key(self)
+
+	def show_unique_validation_message(self, e):
+		"""The unique index on dedupe_key caught a second counted win (a race the lock missed)."""
+		if "dedupe_key" in str(e):
+			from vertex_outreach.operations import wins
+
+			frappe.throw(_("Already recorded: {0} for {1} is already counted.").format(
+				_(self.win_type), self.company or self.partner), wins.AlreadyCreditedError, title=_("Already recorded"))
+		super().show_unique_validation_message(e)
 
 	def on_update(self):
 		metrics.clear_cache()

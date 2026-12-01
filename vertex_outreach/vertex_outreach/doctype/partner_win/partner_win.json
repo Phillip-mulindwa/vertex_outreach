@@ -23,6 +23,7 @@
   "source",
   "source_import_row",
   "import_row_key",
+  "dedupe_key",
   "manual_section",
   "evidence",
   "note",
@@ -162,6 +163,16 @@
    "label": "Row key",
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "dedupe_key",
+   "fieldtype": "Data",
+   "label": "Dedupe Key",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "description": "Partner and win type, set only while the win counts: the database allows one counted win per company and type."
   },
   {
    "fieldname": "manual_section",

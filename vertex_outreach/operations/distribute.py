@@ -200,8 +200,10 @@ def upsert_meeting_log(row, lead: str, company: str):
 # ------------
 
 
-def credited_win(lead: str, win_type: str, exclude: str | None = None):
-	"""The win that counts for this partner and win type, if any."""
+def credited_win(lead: str, win_type: str, exclude: str | None = None, for_update: bool = False):
+	"""The win that counts for this partner and win type, if any. for_update reads the latest
+	committed rows (a locking read), not the transaction's snapshot: a win another request saved
+	a moment ago is seen."""
 	filters = {
 		"partner": lead,
 		"win_type": win_type,
@@ -217,14 +219,46 @@ def credited_win(lead: str, win_type: str, exclude: str | None = None):
 		["name", "credited_to", "win_date"],
 		as_dict=True,
 		order_by="win_date asc, creation asc",
+		for_update=for_update,
 	)
+
+
+# One counted win per partner and win type, also under concurrent requests
+# ------------------------------------------------------------------------
+# A counted win carries dedupe_key (partner + win type), which has a unique index; duplicates,
+# rejected, replaced and removed wins carry none. Before a win starts counting, the partner's row
+# is locked and the counted win read again with a locking read, so a second identical request
+# waits for the first and then becomes a duplicate (or, entered by hand, "Already recorded").
+# The unique index stops anything that still slips through.
+
+
+def dedupe_key(win) -> str | None:
+	"""partner|win type while the win counts, else None."""
+	counted = (
+		not win.get("removed_from_source")
+		and not win.get("duplicate_of")
+		and win.get("review_status") not in (REJECTED, SUPERSEDED)
+	)
+	if counted and win.get("partner") and win.get("win_type"):
+		return f"{win.get('partner')}|{win.get('win_type')}"
+	return None
+
+
+def lock_partner(lead: str):
+	"""Hold the partner's row until the transaction ends: wins for it are saved one at a time."""
+	frappe.db.sql(f"select `name` from `tab{CONTACT}` where `name` = %s for update", lead)  # noqa: S608
+
+
+def remove_win(name: str):
+	"""Taken out of its report: it stops counting and frees the partner and win type."""
+	frappe.db.set_value(PARTNER_WIN, name, {"removed_from_source": 1, "dedupe_key": None})
 
 
 def upsert_win(row, lead: str, company: str, win_type: str, claimed: bool, source: str | None = None) -> str | None:
 	name = frappe.db.get_value(PARTNER_WIN, {"import_row_key": row.row_key, "win_type": win_type}, "name")
 	if not claimed:
 		if name:  # ticked on an earlier upload, not any more
-			frappe.db.set_value(PARTNER_WIN, name, "removed_from_source", 1)
+			remove_win(name)
 		return None
 	if name:
 		doc = frappe.get_doc(PARTNER_WIN, name)

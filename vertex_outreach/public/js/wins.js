@@ -224,17 +224,20 @@ vertex_outreach.record_win = function (win_type, done) {
 		const v = d.get_values();
 		if (!v) return;
 		say("");
-		frappe
-			.call({
-				method: `${WINS_API}.record_win`,
-				args: {
-					win_type,
-					values: { ...company, win_date: v.win_date, evidence: v.evidence, note: v.note, ...extra },
-				},
-				freeze: true,
-			})
+		vertex_outreach.ui
+			.busy(d.get_primary_btn(), () =>
+				frappe.call({
+					method: `${WINS_API}.record_win`,
+					args: {
+						win_type,
+						values: { ...company, win_date: v.win_date, evidence: v.evidence, note: v.note, ...extra },
+					},
+					freeze: true,
+				})
+			)
 			.then((r) => {
-				const res = r.message;
+				const res = r && r.message;
+				if (!res) return;
 				if (res.error) return say(esc(res.error));
 				if (res.similar) return offer_similar(res.similar, res.company);
 				if (res.already) return already(res);

@@ -47,6 +47,7 @@ from vertex_outreach.operations.distribute import (
 	SUPERSEDED,
 	advance_stage,
 	credited_win,
+	remove_win,
 	upsert_meeting_log,
 	upsert_todo,
 	upsert_win,
@@ -605,9 +606,10 @@ def take_out(report, keep: set[str]) -> int:
 	for r in gone:
 		frappe.db.set_value(importer.IMPORT_ROW, r.name, {"status": importer.REMOVED,
 			"messages": _("Taken out of the report")}, update_modified=False)
-		for doctype in (MEETING_LOG, PARTNER_WIN):
-			for name in frappe.get_all(doctype, filters={"import_row_key": r.row_key}, pluck="name"):
-				frappe.db.set_value(doctype, name, "removed_from_source", 1)
+		for name in frappe.get_all(MEETING_LOG, filters={"import_row_key": r.row_key}, pluck="name"):
+			frappe.db.set_value(MEETING_LOG, name, "removed_from_source", 1)
+		for name in frappe.get_all(PARTNER_WIN, filters={"import_row_key": r.row_key}, pluck="name"):
+			remove_win(name)
 		if r.todo and frappe.db.get_value("ToDo", r.todo, "status") == "Open":
 			frappe.db.set_value("ToDo", r.todo, "status", "Cancelled")
 	return len(gone)

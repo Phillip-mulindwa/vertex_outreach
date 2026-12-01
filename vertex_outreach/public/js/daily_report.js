@@ -277,9 +277,10 @@ frappe.provide("vertex_outreach");
 		$main.on("click.vxdr", ".vx-dr-send", function () {
 			const missing = state.rows.find((r) => r.outcome === RESCHEDULED && !r.new_date);
 			if (missing) return frappe.show_alert({ message: esc(__("{0}: pick the new date.", [missing.company])), indicator: "orange" }, 5);
-			$(this).prop("disabled", true);
-			call("send_report", { rows: JSON.stringify(state.rows), date: state.date }, { freeze: true, freeze_message: __("Sending your report…") }).then((r) => {
-				if (!r) return $(this).prop("disabled", false);
+			vertex_outreach.ui.busy(this, () =>
+				call("send_report", { rows: JSON.stringify(state.rows), date: state.date }, { freeze: true, freeze_message: __("Sending your report…") })
+			).then((r) => {
+				if (!r) return;
 				done(r);
 				if (opts.on_sent) opts.on_sent(r);
 			});

@@ -420,8 +420,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		$panel.on("click", "[data-mark]", function () {
 			const c = list.rows[Number(this.dataset.mark)];
 			const type = this.dataset.type;
-			$(this).prop("disabled", true);
-			call("mark", { lead: c.lead, win_type: type, win_date: list.dates[c.lead] || list.data.today }).then((r) => {
+			ui.busy(this, () => call("mark", { lead: c.lead, win_type: type, win_date: list.dates[c.lead] || list.data.today })).then((r) => {
 				if (!r) return draw();
 				toast(r.message, r.ok);
 				if (r.state === "done" || r.state === "sent") {
@@ -436,7 +435,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		$panel.on("click", "[data-ask]", function () {
 			const c = list.rows[Number(this.dataset.ask)];
 			ask_operations(this.dataset.type, (reason) =>
-				call("ask_operations", { lead: c.lead, win_type: this.dataset.type, win_date: list.dates[c.lead] || list.data.today, reason }).then((r) => {
+				ui.busy(this, () => call("ask_operations", { lead: c.lead, win_type: this.dataset.type, win_date: list.dates[c.lead] || list.data.today, reason })).then((r) => {
 					if (r) toast(r.message, r.ok);
 					fetch(false);
 				})
@@ -576,8 +575,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			check(lines_payload());
 		});
 		$panel.on("click", ".vx-s-save", function () {
-			$(this).prop("disabled", true);
-			call("bulk_save", { lines: JSON.stringify(lines_payload()), win_type: bulk.type, win_date: bulk.date }, { freeze: true }).then((r) => {
+			ui.busy(this, () => call("bulk_save", { lines: JSON.stringify(lines_payload()), win_type: bulk.type, win_date: bulk.date }, { freeze: true })).then((r) => {
 				if (!r) return draw();
 				bulk.totals.saved += r.saved;
 				bulk.totals.needs = r.needs_details;
@@ -587,16 +585,17 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				check(lines_payload());
 			});
 		});
-		$panel.on("click", ".vx-s-send", () =>
+		$panel.on("click", ".vx-s-send", function () {
+			const btn = this;
 			ask_operations(bulk.type, (reason) =>
-				call("bulk_send", { lines: JSON.stringify(lines_payload()), win_type: bulk.type, win_date: bulk.date, reason }, { freeze: true }).then((r) => {
+				ui.busy(btn, () => call("bulk_send", { lines: JSON.stringify(lines_payload()), win_type: bulk.type, win_date: bulk.date, reason }, { freeze: true })).then((r) => {
 					if (!r) return;
 					bulk.totals.sent += r.sent;
 					toast(summary(bulk.totals));
 					check(lines_payload());
 				})
-			)
-		);
+			);
+		});
 	}
 
 	// (c) a company not in the list
@@ -636,7 +635,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		function save(extra = {}) {
 			const v = { ...values(), ...extra };
 			if (!extra.lead && !extra.signed_partner && !v.email && !v.whatsapp) return toast(__("Add an email or a WhatsApp number."), false);
-			call("add_company", { win_type: type, values: JSON.stringify(v) }, { freeze: true }).then((r) => {
+			ui.busy($panel.find(".vx-s-add, .vx-s-none, [data-same]"), () => call("add_company", { win_type: type, values: JSON.stringify(v) }, { freeze: true })).then((r) => {
 				if (!r) return;
 				const $similar = $panel.find(".vx-s-similar").empty();
 				if (r.state === "similar") {

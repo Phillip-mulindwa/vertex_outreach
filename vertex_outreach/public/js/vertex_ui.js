@@ -10,6 +10,33 @@ frappe.provide("vertex_outreach.ui");
 	const esc = (s) => frappe.utils.escape_html(s == null ? "" : String(s));
 	ui.esc = esc;
 
+	// One save at a time: the button is disabled (and marked busy) until the call settles, so a
+	// double click, a second tap or Enter pressed twice never sends the same thing twice. `run`
+	// returns the call's promise; a second click while it is in flight does nothing.
+	ui.busy = function (button, run) {
+		const $b = $(button);
+		if ($b.data("vx-busy")) return Promise.resolve(null);
+		$b.data("vx-busy", true).prop("disabled", true).attr("aria-busy", "true");
+		const settle = () => $b.data("vx-busy", false).prop("disabled", false).removeAttr("aria-busy");
+		let call;
+		try {
+			call = Promise.resolve(run());
+		} catch (e) {
+			settle();
+			return Promise.reject(e);
+		}
+		return call.then(
+			(r) => {
+				settle();
+				return r;
+			},
+			(e) => {
+				settle();
+				throw e;
+			}
+		);
+	};
+
 	const svg = (body, size = 18, width = 1.8) =>
 		`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 	ui.ICONS = {

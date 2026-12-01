@@ -22,3 +22,4 @@ vertex_outreach.patches.v1_8.checker_staff_profiles
 vertex_outreach.patches.v1_9.standings_settings
 vertex_outreach.patches.v1_9.vertex_logo
 vertex_outreach.patches.v1_10.team_lead_roles
+vertex_outreach.patches.v1_11.dedupe_partner_wins

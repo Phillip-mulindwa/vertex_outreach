@@ -38,6 +38,8 @@ from vertex_outreach.operations.distribute import (
 	SUPERSEDED,
 	advance_stage,
 	credited_win,
+	dedupe_key,
+	lock_partner,
 	resolve_partner,
 )
 from vertex_outreach.operations import goals
@@ -180,6 +182,25 @@ def validate_manual(doc):
 
 	if doc.is_new() and doc.win_type == PORTAL_GIVEN and not doc.duplicate_of:
 		check_portal(doc, admin)
+
+
+def claim_dedupe_key(doc):
+	"""Every win, last in validate: set dedupe_key while it counts. Before a win starts counting,
+	lock its partner and read the counted win again (a locking read sees what another request
+	committed meanwhile); if there is one, a win entered by hand without a claim reason is
+	refused ("Already recorded"), any other becomes a duplicate for review."""
+	key = dedupe_key(doc)
+	if key and (doc.is_new() or doc.get_db_value("dedupe_key") != key):
+		lock_partner(doc.partner)
+		original = credited_win(doc.partner, doc.win_type, exclude=doc.name, for_update=True)
+		if original:
+			if doc.source in HAND and not (doc.claim_reason or "").strip():
+				frappe.throw(_("Already recorded: {0}.").format(credit_text(original)), AlreadyCreditedError,
+					title=_("Already recorded"))
+			doc.duplicate_of = original.name
+			doc.review_status = PENDING_REVIEW
+			key = None
+	doc.dedupe_key = key
 
 
 def check_portal(doc, admin: bool):
@@ -439,6 +460,7 @@ def save_win(win_type: str, values, source: str = MANUAL) -> dict:
 	claim_reason = (values.claim_reason or "").strip()
 	override = (values.portal_override_reason or "").strip()
 	frappe.clear_messages()
+	lead = company = None
 	frappe.db.savepoint(SAVEPOINT)
 	try:
 		win_date = getdate(values.win_date or goals.london_today())
@@ -450,17 +472,7 @@ def save_win(win_type: str, values, source: str = MANUAL) -> dict:
 		original = credited_win(lead, win_type)
 		if original and not claim_reason:
 			frappe.db.rollback(save_point=SAVEPOINT)
-			return {
-				"already": {
-					"name": original.name,
-					"credited_to": original.credited_to,
-					"win_date": str(original.win_date),
-					"text": credit_text(original),
-					"mine": original.credited_to == frappe.session.user,
-				},
-				"lead": lead,
-				"company": company,
-			}
+			return already_answer(original, lead, company)
 		if win_type == PORTAL_GIVEN and not original and not override and not credited_win(lead, SLA_SIGNED):
 			frappe.db.rollback(save_point=SAVEPOINT)
 			return {
@@ -488,6 +500,14 @@ def save_win(win_type: str, values, source: str = MANUAL) -> dict:
 			}
 		)
 		doc.insert()
+	except AlreadyCreditedError as e:
+		# saved by another request a moment ago (a double click, two tabs): nothing is added
+		frappe.db.rollback(save_point=SAVEPOINT)
+		frappe.clear_messages()
+		original = lead and credited_win(lead, win_type, for_update=True)
+		if original and not claim_reason:
+			return already_answer(original, lead, company)
+		return {"error": error_text(e)}
 	except frappe.ValidationError as e:
 		frappe.db.rollback(save_point=SAVEPOINT)
 		error = error_text(e)
@@ -497,6 +517,20 @@ def save_win(win_type: str, values, source: str = MANUAL) -> dict:
 	if status == COUNTED:
 		advance_stage(lead, STAGE_SLA if win_type == SLA_SIGNED else PORTAL_ACTIVE)
 	return {"name": doc.name, "status": status, "company": company, "lead": lead}
+
+
+def already_answer(original, lead: str, company: str) -> dict:
+	return {
+		"already": {
+			"name": original.name,
+			"credited_to": original.credited_to,
+			"win_date": str(original.win_date),
+			"text": credit_text(original),
+			"mine": original.credited_to == frappe.session.user,
+		},
+		"lead": lead,
+		"company": company,
+	}
 
 
 @frappe.whitelist(methods=["POST"])
