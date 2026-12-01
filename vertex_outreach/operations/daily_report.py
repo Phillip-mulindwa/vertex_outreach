@@ -3,20 +3,34 @@
 
 """Send today's report: the team's day on one screen of My Work, sent in one go.
 
-The screen starts with the team's meetings already booked for the report date and what was
-recorded during the day (Log a meeting, Mark SLAs and portal). More companies come from a pasted
-list, matched exactly like My Work's paste list: by email or WhatsApp, a name only as a choice to
-pick from. One row per company: what happened (Held, No-show, Rescheduled), the meeting type (set
-from the company's history), SLA signed and Portal given.
+The screen has two separate sections:
+
+- Today's meetings: the team's meetings already booked for the report date, and more companies
+  from a pasted list. One row per company: what happened (Held, No-show, Rescheduled), the meeting
+  type (set from the company's history) and the day's tasks. Only this section makes Meeting Logs
+  and counts toward meetings held, new, second, follow-up and no-shows.
+- SLAs signed and portals given: its own pasted list (and the wins recorded during the day). Each
+  row has only SLA signed and Portal given. It makes Partner Wins (source Daily report) credited to
+  the row's person and the team, dated the report date, and never a Meeting Log: a company met days
+  or weeks earlier can sign today without counting as a meeting today. A row with neither tick
+  can't be sent. A company may be in both sections (met today and signed today: 1 meeting, 1 SLA).
+
+Pasted lists are matched exactly like My Work's paste list: by email or WhatsApp, a name only as a
+choice to pick from.
 
 Sending saves each row in its own transaction, idempotently by the row's key (team, date,
-company), with the same rules as a daily report upload (distribute.py): the Meeting Log is
-updated or added, never twice; a ticked SLA or portal becomes a Partner Win (source Daily report)
-unless the team already has it counted; a company counted for another team goes to the review
-list; portal only after an SLA; only Held meetings count. The send is kept as a Report Import of
-its own template, with a row per company, so "Report in" and every number come from metrics.py as
-for an upload. Sending the same date again changes what was sent: rows taken out stop counting,
-nothing is added twice, and every change is in the records' version history.
+company, and the section: a company's row in each section has its own key), with the same rules as
+a daily report upload (distribute.py): the Meeting Log is updated or added, never twice; a ticked
+SLA or portal becomes a Partner Win unless it is already counted (org-wide); a company counted for
+another team goes to the review list; portal only after an SLA; only Held meetings count. The send
+is kept as a Report Import of its own template, with a row per company and section, so "Report in"
+and every number come from metrics.py as for an upload. Sending the same date again changes what
+was sent: rows taken out stop counting, nothing is added twice, and every change is in the
+records' version history.
+
+A meeting row can be moved to SLAs signed and portals given (the company was only there for its
+SLA) or removed. Its meeting stops counting, also a meeting first added by an uploaded report; it is
+kept (never deleted), with a comment saying who took it out, when and why (a reason is needed).
 
 Correcting a report: a team lead may change their team's report until 12:00 UK time on the next
 working day (a report sent late can still be changed on the day it was sent); after that it is
@@ -26,15 +40,15 @@ correct any team's report for any day from the Reports page, with a reason; the 
 why and what changed) is kept as a Report Correction, and it closes the team's open requests for
 that day.
 
-Daily tasks: each row also has "WhatsApp group created" and "Email and draft SLA sent" (kept on
+Daily tasks: each meeting row also has "WhatsApp group created" and "Email and draft SLA sent" (kept on
 the company's Meeting Log), and the report asks once for the day "All partner WhatsApp chats
 answered?" (Yes, or No with how many are still open; kept on the report, for the team's lead).
 metrics.py counts them.
 
 Drafts: while the report is open the page saves it as a Report Draft (per team and date) every few
 seconds and on each change; opening it again restores the draft over the day's rows (the user's
-choices on top of what is recorded now, companies added in the draft, and meetings booked since),
-and sending it removes the draft.
+choices on top of what is recorded now, companies added in the draft, and meetings booked or wins
+recorded since, in both sections), and sending it removes the draft.
 
 Excel upload stays as the other way to report."""
 
@@ -83,8 +97,12 @@ STATUS_OF = {v: k for k, v in MEETING_LOG_STATUS.items()}  # Meeting Log status 
 CLAIM_REASON = "Sent with the daily report from My Work"
 CORRECTION = "Report Correction"
 DRAFT = "Report Draft"
+# the report's two sections: Today's meetings (Meeting Logs) and SLAs signed and portals given
+# (Partner Wins only, never a Meeting Log)
+MEETINGS, WINS = "meetings", "wins"
+SECTIONS = (MEETINGS, WINS)
 # what the user chose on a row, kept by a draft (the rest is read again when it is restored)
-DRAFT_FIELDS = ("outcome", "new_date", "type", "sla", "portal", "wa_group", "email_sla")
+DRAFT_FIELDS = {MEETINGS: ("outcome", "new_date", "type", "wa_group", "email_sla"), WINS: ("sla", "portal")}
 MAX_DRAFT = 2_000_000  # characters
 REQUESTED, CORRECTED = "Requested", "Corrected"
 # a team lead may change a report until this hour (UK) on the next working day
@@ -142,6 +160,12 @@ def report_day(date: str | None = None):
 
 def row_key(team: str, day, company_key: str) -> str:
 	return hashlib.sha256(f"my-work|{team}|{day}|{company_key}".encode()).hexdigest()[:32]
+
+
+def win_key(team: str, day, company_key: str) -> str:
+	"""The key of a company's row in SLAs signed and portals given (its Partner Wins carry it).
+	Never the meeting row's key, so a company may be in both sections."""
+	return row_key(team, day, f"wins|{company_key}")
 
 
 def fingerprint(team: str, day) -> str:
@@ -254,8 +278,10 @@ def credit_states(leads: list[str], team: str, today_wins: dict) -> dict:
 
 
 def blank_row(company: str, contact: str, staff: str, earlier: int, **values) -> dict:
+	"""A row of Today's meetings: what happened, the type and the day's tasks."""
 	kind = auto_type(earlier)
 	return {
+		"section": MEETINGS,
 		"key": None,
 		"lead": None,
 		"signed_partner": None,
@@ -268,11 +294,26 @@ def blank_row(company: str, contact: str, staff: str, earlier: int, **values) ->
 		"new_date": None,
 		"type": kind,
 		"auto_type": kind,
-		"sla": False,
-		"portal": False,
 		# the day's tasks for the company
 		"wa_group": False,
 		"email_sla": False,
+		**values,
+	}
+
+
+def blank_win_row(company: str, contact: str, staff: str, **values) -> dict:
+	"""A row of SLAs signed and portals given: only the two ticks, never a meeting."""
+	return {
+		"section": WINS,
+		"key": None,
+		"lead": None,
+		"signed_partner": None,
+		"new": None,
+		"company": company,
+		"contact": contact,
+		"staff": staff,
+		"sla": False,
+		"portal": False,
 		"sla_state": None,
 		"portal_state": None,
 		"sla_locked": False,
@@ -281,9 +322,57 @@ def blank_row(company: str, contact: str, staff: str, earlier: int, **values) ->
 	}
 
 
-def team_rows(team: str, day) -> list[dict]:
-	"""The team's day: its meetings on `day` (booked, logged or sent before) and its wins that
-	day, one row per company."""
+def fill_win_states(rows: list[dict], team: str, day) -> list[dict]:
+	"""What each SLA / Portal box shows: recorded today (ticked; locked when it was recorded
+	during the day), with Operations, cancelled by Operations, already counted, or counted for
+	another team."""
+	leads = [r["lead"] for r in rows if r.get("lead")]
+	if not leads:
+		return rows
+	today_wins = {}
+	for w in frappe.get_all(
+		PARTNER_WIN,
+		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0, "partner": ["in", leads],
+			"review_status": ["not in", list(NOT_COUNTED)]},
+		fields=["name", "partner", "win_type", "source", "review_status"],
+		order_by="creation",
+	):
+		today_wins.setdefault((w.partner, w.win_type), w)
+	# cancelled by Operations: shown, and sending the report again never brings it back
+	cancelled = {
+		(c.partner, c.win_type)
+		for c in frappe.get_all(PARTNER_WIN, filters={"team": team, "win_date": getdate(day), "review_status": CANCELLED,
+			"partner": ["in", leads]}, fields=["partner", "win_type"])
+	}
+	states = credit_states(leads, team, today_wins)
+	for row in rows:
+		lead = row.get("lead")
+		if not lead:
+			continue
+		for win_type, box in ((SLA_SIGNED, "sla"), (PORTAL_GIVEN, "portal")):
+			w = today_wins.get((lead, win_type))
+			if (lead, win_type) in cancelled and not w:
+				row[box] = False
+				row[f"{box}_locked"] = True
+				row[f"{box}_state"] = {"state": "other", "text": _("Cancelled by Operations")}
+				continue
+			if w:
+				row[box] = True
+				# recorded during the day (Mark SLAs and portal): change it there, not here
+				row[f"{box}_locked"] = w.source in wins.HAND
+				if w.review_status == wins.PENDING_REVIEW:
+					row[f"{box}_state"] = {"state": "review", "text": _("Operations is checking it")}
+				elif w.source in wins.HAND:
+					row[f"{box}_state"] = {"state": "today", "text": _("Recorded today")}
+			else:
+				row[f"{box}_state"] = states.get((lead, win_type))
+	return rows
+
+
+def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
+	"""The team's day, one row per company in each section: its meetings on `day` (booked,
+	logged or sent before) for Today's meetings, and its SLAs and portals that day for SLAs signed
+	and portals given. A company may be in both (met today and signed today)."""
 	meetings = frappe.get_all(
 		MEETING_LOG,
 		filters={"team": team, "meeting_date": getdate(day), "removed_from_source": 0,
@@ -295,21 +384,17 @@ def team_rows(team: str, day) -> list[dict]:
 	day_wins = frappe.get_all(
 		PARTNER_WIN,
 		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0,
-			"review_status": ["not in", list(NOT_COUNTED)]},
-		fields=["name", "partner", "company", "win_type", "source", "review_status", "credited_to", "import_row_key"],
+			"review_status": ["not in", list(NOT_COUNTED)], "partner": ["is", "set"]},
+		fields=["name", "partner", "company", "credited_to"],
 		order_by="creation",
 	)
-	today_wins = {}
-	for w in day_wins:
-		today_wins.setdefault((w.partner, w.win_type), w)
-	leads = sorted({m.lead for m in meetings} | {w.partner for w in day_wins if w.partner})
+	leads = sorted({m.lead for m in meetings} | {w.partner for w in day_wins})
 	contacts = {
 		c.name: c
 		for c in frappe.get_all(CONTACT, filters={"name": ["in", leads or [""]]},
 			fields=["name", "organization", "email", "whatsapp"])
 	}
-	earlier = history_counts(leads, day)
-	states = credit_states(leads, team, today_wins)
+	earlier = history_counts(sorted({m.lead for m in meetings}), day)
 	sent = sent_rows(team, day)
 	rows: dict[str, dict] = {}
 	for m in meetings:
@@ -331,68 +416,62 @@ def team_rows(team: str, day) -> list[dict]:
 			wa_group=bool(m.whatsapp_group_created),
 			email_sla=bool(m.follow_up_email_sent),
 		)
-	for (lead, _win_type), w in today_wins.items():
-		if lead and lead not in rows:
-			c = contacts.get(lead) or frappe._dict()
-			rows[lead] = blank_row(c.organization or w.company or "", c.email or c.whatsapp or "", w.credited_to,
-				earlier.get(lead, 0), key=row_key(team, day, lead), lead=lead)
-	# cancelled by Operations: shown, and sending the report again never brings it back
-	cancelled = {
-		(c.partner, c.win_type)
-		for c in frappe.get_all(PARTNER_WIN, filters={"team": team, "win_date": getdate(day), "review_status": CANCELLED,
-			"partner": ["in", list(rows) or [""]]}, fields=["partner", "win_type"])
-	}
-	for lead, row in rows.items():
-		for win_type, box in ((SLA_SIGNED, "sla"), (PORTAL_GIVEN, "portal")):
-			w = today_wins.get((lead, win_type))
-			if (lead, win_type) in cancelled and not w:
-				row[f"{box}_locked"] = True
-				row[f"{box}_state"] = {"state": "other", "text": _("Cancelled by Operations")}
-				continue
-			if w:
-				row[box] = True
-				# recorded during the day (Mark SLAs and portal): change it there, not here
-				row[f"{box}_locked"] = w.source in wins.HAND
-				if w.review_status == wins.PENDING_REVIEW:
-					row[f"{box}_state"] = {"state": "review", "text": _("Operations is checking it")}
-				elif w.source in wins.HAND:
-					row[f"{box}_state"] = {"state": "today", "text": _("Recorded today")}
-			else:
-				row[f"{box}_state"] = states.get((lead, win_type))
-	return list(rows.values())
+	won: dict[str, dict] = {}
+	for w in day_wins:
+		if w.partner in won:
+			continue
+		c = contacts.get(w.partner) or frappe._dict()
+		won[w.partner] = blank_win_row(c.organization or w.company or "", c.email or c.whatsapp or "", w.credited_to,
+			key=win_key(team, day, w.partner), lead=w.partner)
+	return list(rows.values()), fill_win_states(list(won.values()), team, day)
 
 
 def sent_rows(team: str, day) -> dict[str, dict]:
-	"""{row key: the row as last sent} for the team's report of `day`."""
+	"""{row key: the row as last sent (with "_meeting": its Meeting Log)} for the team's report of
+	`day`."""
 	report = sent_report(team, day)
 	if not report:
 		return {}
 	out = {}
 	for r in frappe.get_all(importer.IMPORT_ROW, filters={"report_import": report.name,
-		"status": ["in", importer.COUNTED_ROW_STATUSES]}, fields=["row_key", "raw_json"]):
+		"status": ["in", importer.COUNTED_ROW_STATUSES]}, fields=["row_key", "raw_json", "meeting_log"]):
 		try:
-			out[r.row_key] = json.loads(r.raw_json or "{}")
+			raw = json.loads(r.raw_json or "{}")
 		except ValueError:
-			out[r.row_key] = {}
+			raw = {}
+		out[r.row_key] = {**(raw if isinstance(raw, dict) else {}), "_meeting": r.meeting_log}
 	return out
 
 
-def lead_row(lead: str, team: str, day, staff: str) -> dict:
+def lead_row(lead: str, team: str, day, staff: str, section: str = MEETINGS) -> dict:
 	"""A row for a company picked or matched outside the team's day."""
 	c = frappe.db.get_value(CONTACT, lead, ["name", "organization", "email", "whatsapp"], as_dict=True)
+	company, contact = c.organization or c.email or c.whatsapp or "", c.email or c.whatsapp or ""
+	if section == WINS:
+		return fill_win_states([blank_win_row(company, contact, staff, key=win_key(team, day, lead), lead=lead)],
+			team, day)[0]
 	earlier = history_counts([lead], day).get(lead, 0)
-	row = blank_row(c.organization or c.email or c.whatsapp or "", c.email or c.whatsapp or "", staff, earlier,
-		key=row_key(team, day, lead), lead=lead)
-	states = credit_states([lead], team, {})
-	row["sla_state"] = states.get((lead, SLA_SIGNED))
-	row["portal_state"] = states.get((lead, PORTAL_GIVEN))
-	return row
+	return blank_row(company, contact, staff, earlier, key=row_key(team, day, lead), lead=lead)
 
 
-def partner_row(partner, team: str, day, staff: str) -> dict:
+def partner_row(partner, team: str, day, staff: str, section: str = MEETINGS) -> dict:
 	"""A signed partner with no lead yet: the lead is made when the report is sent."""
-	return blank_row(partner.organization or partner.email or partner.whatsapp or "", partner.email or partner.whatsapp
-		or "", staff, 0, key=row_key(team, day, f"sp:{partner.name}"), signed_partner=partner.name)
+	company = partner.organization or partner.email or partner.whatsapp or ""
+	contact = partner.email or partner.whatsapp or ""
+	company_key = f"sp:{partner.name}"
+	if section == WINS:
+		return blank_win_row(company, contact, staff, key=win_key(team, day, company_key),
+			signed_partner=partner.name)
+	return blank_row(company, contact, staff, 0, key=row_key(team, day, company_key), signed_partner=partner.name)
+
+
+def new_row(company: str, contact: str, email, number, team: str, day, staff: str, section: str = MEETINGS) -> dict:
+	"""A company not in the system yet: it is added when the report is sent."""
+	company_key = f"new:{email or number}"
+	new = {"company": company, "email": email, "whatsapp": number}
+	if section == WINS:
+		return blank_win_row(company, contact, staff, key=win_key(team, day, company_key), new=new)
+	return blank_row(company, contact, staff, 0, key=row_key(team, day, company_key), new=new)
 
 
 def first_name_of(user: str | None) -> str:
@@ -415,7 +494,8 @@ def reporter(team: str) -> str:
 
 @frappe.whitelist()
 def get_report(date: str | None = None, team: str | None = None) -> dict:
-	"""The report screen: the date, whether it was sent, and the rows."""
+	"""The report screen: the date, whether it was sent, and the rows of its two sections (rows:
+	Today's meetings; win_rows: SLAs signed and portals given)."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
@@ -425,10 +505,12 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 
 	can_change = editable(report, day)
 	requests = open_requests(team, day)
-	rows = team_rows(team, day)
+	rows, win_rows = team_rows(team, day)
 	draft = read_draft(team, day) if can_change else None
 	if draft:
-		rows = restore(rows, draft["data"])
+		data = draft["data"]
+		rows = restore(rows, data.get("rows"), data.get("removed"), MEETINGS)
+		win_rows = restore(win_rows, data.get("win_rows"), data.get("removed_wins"), WINS)
 	whatsapp = {"cleared": report.whatsapp_cleared or None, "open": report.whatsapp_open or 0} if report \
 		else {"cleared": None, "open": 0}
 	if draft and (draft["data"].get("whatsapp") or {}).get("cleared"):
@@ -457,23 +539,34 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		"asked": [{"at": str(r.creation), "request": r.request} for r in requests],
 		# "All partner WhatsApp chats answered?" as last sent or drafted (None: not answered yet)
 		"whatsapp": whatsapp,
-		# restored from the draft: when it was saved, by whom, and the pasted lines still open
+		# restored from the draft: when it was saved, by whom, the pasted lines still open, the rows
+		# taken out and the meetings taken out or moved
 		"draft": {"saved_at": draft["saved_at"], "by": draft["by"], "lines": draft["data"].get("lines") or [],
-			"removed": draft["data"].get("removed") or []} if draft else None,
+			"win_lines": draft["data"].get("win_lines") or [], "removed": draft["data"].get("removed") or [],
+			"removed_wins": draft["data"].get("removed_wins") or [],
+			"taken_out": draft["data"].get("taken_out") or []} if draft else None,
 		"rows": rows,
+		"win_rows": win_rows,
 	}
 
 
+def section_of(section: str | None) -> str:
+	return WINS if section == WINS else MEETINGS
+
+
 @frappe.whitelist(methods=["POST"])
-def match_lines(text: str | None = None, lines=None, date: str | None = None, team: str | None = None) -> dict:
-	"""Pasted companies, read like My Work's paste list (paste.py: a name, emails and phone numbers
-	in any order on each line, spreadsheet columns too; duplicate lines merged) and matched by
-	email, then WhatsApp/phone (in the team's country), then exact name: Ready (with the row to
-	add), Not found (with the details found, to add it), or More than one match (with the choices).
-	Lines for the same company are merged."""
+def match_lines(text: str | None = None, lines=None, date: str | None = None, team: str | None = None,
+	section: str | None = None) -> dict:
+	"""Pasted companies for one section (Today's meetings, or with section "wins" SLAs signed and
+	portals given), read like My Work's paste list (paste.py: a name, emails and phone numbers in
+	any order on each line, spreadsheet columns too; duplicate lines merged) and matched by email,
+	then WhatsApp/phone (in the team's country), then exact name: Ready (with the row to add), Not
+	found (with the details found, to add it), or More than one match (with the choices). Lines for
+	the same company are merged."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
+	section = section_of(section)
 	items, merged = paste.read(text, lines)
 	country = paste.team_country(team)
 	staff = reporter(team)
@@ -494,10 +587,10 @@ def match_lines(text: str | None = None, lines=None, date: str | None = None, te
 				continue
 			seen.add(company_key)
 			if m["lead"]:
-				row = lead_row(m["lead"], team, day, staff)
+				row = lead_row(m["lead"], team, day, staff, section)
 			else:
 				row = partner_row(frappe._dict(name=m["signed_partner"], organization=m["organization"],
-					email=m["email"], whatsapp=m["whatsapp"]), team, day, staff)
+					email=m["email"], whatsapp=m["whatsapp"]), team, day, staff, section)
 			result.update(status=quick.READY, text=_("Ready"), row=row)
 		out.append(result)
 	return {"lines": out, "merged": merged, "merged_text": paste.merged_text(merged)}
@@ -505,30 +598,55 @@ def match_lines(text: str | None = None, lines=None, date: str | None = None, te
 
 @frappe.whitelist(methods=["POST"])
 def add_company(company: str | None = None, email: str | None = None, whatsapp: str | None = None,
-	date: str | None = None, team: str | None = None, country: str | None = None) -> dict:
+	date: str | None = None, team: str | None = None, country: str | None = None, section: str | None = None) -> dict:
 	"""A company that wasn't found, added from its email or WhatsApp number (never twice: an
 	existing company with either is used). `country`: the partner's, for a number without a
 	country code."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
-	return company_row(company, email, whatsapp, team, day, country)
+	return company_row(company, email, whatsapp, team, day, country, section_of(section))
 
 
 @frappe.whitelist(methods=["POST"])
-def add_companies(items, date: str | None = None, team: str | None = None) -> dict:
+def add_companies(items, date: str | None = None, team: str | None = None, section: str | None = None) -> dict:
 	"""Add all not found: each line's company from the name and email or phone found on it (or
 	typed in), in one go. A line with neither email nor phone stays, asking for one."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
+	section = section_of(section)
 	items = (frappe.parse_json(items) if isinstance(items, str) else items or [])[: paste.MAX_LINES]
 	results = [{"line": item.get("line"), **company_row(item.get("company"), item.get("email"), item.get("whatsapp"),
-		team, day, item.get("country"))} for item in items]
+		team, day, item.get("country"), section)} for item in items]
 	return {"results": results, "added": sum(1 for r in results if r["ok"])}
 
 
-def company_row(company, email, whatsapp, team: str, day, country: str | None = None) -> dict:
+@frappe.whitelist(methods=["POST"])
+def move_row(row, date: str | None = None, team: str | None = None) -> dict:
+	"""A company of Today's meetings as a row of SLAs signed and portals given (Move to SLAs and
+	portals): the same company, with what its SLA and portal boxes show."""
+	only_for(REPORT_ROLES)
+	team = report_team(team)
+	day = report_day(date)
+	row = frappe._dict(frappe.parse_json(row) if isinstance(row, str) else row or {})
+	staff = row.staff if row.staff in goals.members(team) else reporter(team)
+	if row.meeting:
+		meeting_of_team(row.meeting, team, day, set(goals.members(team)))
+		row.lead = frappe.db.get_value(MEETING_LOG, row.meeting, "lead") or row.lead
+	if row.lead and frappe.db.exists(CONTACT, row.lead):
+		return {"row": lead_row(row.lead, team, day, staff, WINS)}
+	if row.signed_partner and (partner := frappe.db.get_value("Signed Partner", row.signed_partner,
+		["name", "organization", "email", "whatsapp"], as_dict=True)):
+		return {"row": partner_row(partner, team, day, staff, WINS)}
+	new = row.new or {}
+	if new.get("email") or new.get("whatsapp"):
+		return {"row": new_row(new.get("company") or row.company or "", row.contact or "", new.get("email"),
+			new.get("whatsapp"), team, day, staff, WINS)}
+	frappe.throw(_("That company is no longer in the system. Add it again."))
+
+
+def company_row(company, email, whatsapp, team: str, day, country: str | None = None, section: str = MEETINGS) -> dict:
 	"""{"ok", "row"} for a company added by its email or WhatsApp number (an existing company with
 	either is used), or {"ok": False, "message"}. A number without a country code is read in the
 	partner's `country`, else the team's default country; with neither, the country is asked for
@@ -549,46 +667,55 @@ def company_row(company, email, whatsapp, team: str, day, country: str | None = 
 	staff = reporter(team)
 	lead = match_lead(email, number)
 	if lead:
-		return {"ok": True, "row": lead_row(lead.name, team, day, staff)}
+		return {"ok": True, "row": lead_row(lead.name, team, day, staff, section)}
 	by_email, by_whatsapp = find_partner_records([email], [number])
 	if partner := (by_email.get(email) or by_whatsapp.get(number)):
-		return {"ok": True, "row": partner_row(partner, team, day, staff)}
+		return {"ok": True, "row": partner_row(partner, team, day, staff, section)}
 	if not company:
 		return {"ok": False, "message": _("Add the company name.")}
-	return {
-		"ok": True,
-		"row": blank_row(company, email or stored, staff, 0, key=row_key(team, day, f"new:{email or number}"),
-			new={"company": company, "email": email, "whatsapp": number}),
-	}
+	return {"ok": True, "row": new_row(company, email or stored, email, number, team, day, staff, section)}
 
 
 # Sending
 # -------
 
 
-def check_row(raw: dict, team: str, day, members: set[str], staff: str) -> frappe._dict:
-	"""A sent row, checked: only known outcomes and types, a team member's meeting of that day."""
-	row = frappe._dict(raw)
-	row.outcome = row.outcome if row.outcome in OUTCOMES else N.HELD
-	if row.type not in TYPES:
-		row.type = row.auto_type if row.auto_type in TYPES else N.NEW
-	row.sla, row.portal = bool(row.sla), bool(row.portal)
-	row.wa_group, row.email_sla = bool(row.wa_group), bool(row.email_sla)
-	if row.meeting:
-		m = frappe.db.get_value(MEETING_LOG, row.meeting, ["name", "staff", "meeting_date", "lead", "team"], as_dict=True)
-		if not m or (m.team or (team if m.staff in members else None)) != team or getdate(m.meeting_date) != getdate(day):
-			raise frappe.PermissionError(_("That meeting isn't one of your team's on this day."))
-		row.lead, row.staff = m.lead, m.staff
-	elif row.staff not in members:
-		row.staff = staff
-	if row.lead and not frappe.db.exists(CONTACT, row.lead):
-		frappe.throw(_("That company is no longer in the system. Add it again."))
+def meeting_of_team(name: str, team: str, day, members: set[str]) -> frappe._dict:
+	"""The team's Meeting Log of that day, or PermissionError."""
+	m = frappe.db.get_value(MEETING_LOG, name, ["name", "staff", "meeting_date", "lead", "team", "company",
+		"removed_from_source"], as_dict=True)
+	if not m or (m.team or (team if m.staff in members else None)) != team or getdate(m.meeting_date) != getdate(day):
+		raise frappe.PermissionError(_("That meeting isn't one of your team's on this day."))
+	return m
+
+
+def company_key_of(row) -> str:
+	"""lead, sp:<signed partner> or new:<email or number>: the company a row is about."""
 	company_key = row.lead or (f"sp:{row.signed_partner}" if row.signed_partner else None)
 	if not company_key and row.new:
 		company_key = f"new:{(row.new.get('email') or row.new.get('whatsapp') or '').strip().lower()}"
 	if not company_key or company_key == "new:":
 		frappe.throw(_("A company needs an email or WhatsApp number."))
-	expected = row_key(team, day, company_key)
+	return company_key
+
+
+def check_row(raw: dict, team: str, day, members: set[str], staff: str) -> frappe._dict:
+	"""A sent row of Today's meetings, checked: only known outcomes and types, a team member's
+	meeting of that day."""
+	row = frappe._dict(raw)
+	row.section = MEETINGS
+	row.outcome = row.outcome if row.outcome in OUTCOMES else N.HELD
+	if row.type not in TYPES:
+		row.type = row.auto_type if row.auto_type in TYPES else N.NEW
+	row.wa_group, row.email_sla = bool(row.wa_group), bool(row.email_sla)
+	if row.meeting:
+		m = meeting_of_team(row.meeting, team, day, members)
+		row.lead, row.staff = m.lead, m.staff
+	elif row.staff not in members:
+		row.staff = staff
+	if row.lead and not frappe.db.exists(CONTACT, row.lead):
+		frappe.throw(_("That company is no longer in the system. Add it again."))
+	expected = row_key(team, day, company_key_of(row))
 	# a row sent before keeps its key (a signed partner's or new company's is kept on its meeting)
 	sent_key = row.meeting and frappe.db.get_value(MEETING_LOG, row.meeting, "import_row_key")
 	row.key = row.key if row.key and row.key == sent_key else expected
@@ -603,6 +730,27 @@ def check_row(raw: dict, team: str, day, members: set[str], staff: str) -> frapp
 	return row
 
 
+def check_win_row(raw: dict, team: str, day, members: set[str], staff: str) -> frappe._dict:
+	"""A sent row of SLAs signed and portals given, checked. Credited to the team member it names,
+	else to the sender (or the team's lead)."""
+	row = frappe._dict(raw)
+	row.section = WINS
+	row.sla, row.portal = bool(row.sla), bool(row.portal)
+	if row.staff not in members:
+		row.staff = staff
+	if row.lead and not frappe.db.exists(CONTACT, row.lead):
+		frappe.throw(_("That company is no longer in the system. Add it again."))
+	row.key = win_key(team, day, company_key_of(row))
+	return row
+
+
+def legacy_win_rows(raw_rows: list) -> list[dict]:
+	"""A report sent from a page opened before the two sections (SLA and Portal on the meeting
+	rows): its ticks as rows of SLAs signed and portals given, so nothing it sent is lost."""
+	keep = ("lead", "signed_partner", "new", "company", "contact", "staff", "sla", "portal")
+	return [{k: r.get(k) for k in keep} for r in raw_rows if isinstance(r, dict) and (r.get("sla") or r.get("portal"))]
+
+
 def resolve(row, day) -> tuple[str, str]:
 	if row.lead:
 		c = frappe.db.get_value(CONTACT, row.lead, ["organization"], as_dict=True)
@@ -612,9 +760,21 @@ def resolve(row, day) -> tuple[str, str]:
 	return wins.resolve_company(dict(row.new or {}), day)
 
 
-def report_win(p, lead: str, company: str, win_type: str, claimed: bool, team: str, members: set[str]) -> dict:
+def adopt_win(p, lead: str, win_type: str, team: str) -> str | None:
+	"""The team's win of that day sent from the report before the two sections (keyed by the
+	company's meeting row): it now belongs to the company's row of SLAs signed and portals given."""
+	name = frappe.db.get_value(PARTNER_WIN, {"partner": lead, "win_type": win_type, "win_date": p.date, "team": team,
+		"source": wins.DAILY_REPORT, "import_row_key": ["!=", p.row_key]}, "name",
+		order_by="removed_from_source asc, creation asc")
+	if name:
+		frappe.db.set_value(PARTNER_WIN, name, "import_row_key", p.row_key, update_modified=False)
+	return name
+
+
+def report_win(p, lead: str, company: str, win_type: str, claimed: bool, team: str) -> dict:
 	"""One ticked (or unticked) box. Returns {"name", "state"}: counted, review, already, kept."""
-	ours = frappe.db.get_value(PARTNER_WIN, {"import_row_key": p.row_key, "win_type": win_type}, "name")
+	ours = frappe.db.get_value(PARTNER_WIN, {"import_row_key": p.row_key, "win_type": win_type}, "name") \
+		or adopt_win(p, lead, win_type, team)
 	day_win = any(
 		w.import_row_key != p.row_key
 		for w in frappe.get_all(
@@ -650,7 +810,8 @@ def report_win(p, lead: str, company: str, win_type: str, claimed: bool, team: s
 	return {"name": name, "state": "counted"}
 
 
-def send_row(row, day, report, team: str, members: set[str]) -> dict:
+def send_row(row, day, report) -> dict:
+	"""A row of Today's meetings: its Meeting Log, updated or added (never a Partner Win)."""
 	lead, company = resolve(row, day)
 	contact = frappe.db.get_value(CONTACT, lead, ["email", "whatsapp"], as_dict=True)
 	p = frappe._dict(
@@ -664,8 +825,8 @@ def send_row(row, day, report, team: str, members: set[str]) -> dict:
 		meeting_type=row.type,
 		status=row.outcome,
 		outcome=None,
-		sla_signed=row.sla,
-		portal_given=row.portal,
+		sla_signed=False,
+		portal_given=False,
 		next_action=_("Rescheduled meeting with {0}").format(company) if row.new_date else None,
 		next_action_date=row.new_date,
 		time=None,
@@ -682,8 +843,6 @@ def send_row(row, day, report, team: str, members: set[str]) -> dict:
 			"import_row_key": doc.import_row_key or row.key,
 			**tasks,
 		})
-		if p.sla_signed:
-			doc.outcome = "Signed"
 		doc.flags.ignore_mandatory = not doc.time_slot
 		doc.save(ignore_permissions=True, ignore_version=False)  # kept in the version history
 		updated = True
@@ -693,20 +852,37 @@ def send_row(row, day, report, team: str, members: set[str]) -> dict:
 			doc.update(tasks)
 			doc.flags.ignore_mandatory = not doc.time_slot
 			doc.save(ignore_permissions=True, ignore_version=False)
-	result = {"partner": lead, "company": company, "meeting_log": doc.name, "updated": updated}
-	sla = report_win(p, lead, company, SLA_SIGNED, p.sla_signed, team, members)
-	portal = report_win(p, lead, company, PORTAL_GIVEN, p.portal_given, team, members)
-	result.update(sla_win=sla["name"], portal_win=portal["name"], sla_state=sla["state"],
-		portal_state=portal["state"])
+	result = {"partner": lead, "company": company, "meeting_log": doc.name, "updated": updated,
+		"sla_state": None, "portal_state": None}
 	result["todo"] = upsert_todo(p, lead, company, report)
-	stage = MEETING_HELD if row.outcome == N.HELD else PROSPECT
+	advance_stage(lead, MEETING_HELD if row.outcome == N.HELD else PROSPECT)
+	result["warnings"] = p.warnings
+	return result
+
+
+def send_win_row(row, day, team: str, before: dict) -> dict:
+	"""A row of SLAs signed and portals given: Partner Wins only, credited to the row's person and
+	the team, dated the report date. Never a Meeting Log."""
+	lead, company = resolve(row, day)
+	p = frappe._dict(row_key=row.key, date=getdate(day), staff=row.staff, company=company, warnings=[])
+	sla = report_win(p, lead, company, SLA_SIGNED, row.sla, team)
+	portal = report_win(p, lead, company, PORTAL_GIVEN, row.portal, team)
+	stage = None
 	if sla["state"] in ("counted", "kept", "already"):
 		stage = STAGE_SLA
 	if portal["state"] in ("counted", "kept", "already"):
 		stage = PORTAL_ACTIVE
-	advance_stage(lead, stage)
-	result["warnings"] = p.warnings
-	return result
+	if stage:
+		advance_stage(lead, stage)
+	return {"partner": lead, "company": company, "meeting_log": None, "updated": row.key in before, "todo": None,
+		"sla_win": sla["name"], "portal_win": portal["name"], "sla_state": sla["state"], "portal_state": portal["state"],
+		"warnings": p.warnings}
+
+
+ROW_FIELDS = {
+	MEETINGS: ("section", "company", "contact", "outcome", "type", "wa_group", "email_sla", "new_date", "staff"),
+	WINS: ("section", "company", "contact", "sla", "portal", "staff"),
+}
 
 
 def save_report_row(report, row, day, result: dict | None, status: str, messages: list[str]):
@@ -723,8 +899,8 @@ def save_report_row(report, row, day, result: dict | None, status: str, messages
 		"sla_win": result.get("sla_win"),
 		"portal_win": result.get("portal_win"),
 		"todo": result.get("todo"),
-		"raw_json": json.dumps({k: row.get(k) for k in ("company", "contact", "outcome", "type", "sla", "portal",
-			"wa_group", "email_sla", "new_date", "staff")}, default=str, ensure_ascii=False),
+		"raw_json": json.dumps({k: row.get(k) for k in ROW_FIELDS[row.section or MEETINGS]}, default=str,
+			ensure_ascii=False),
 	}
 	name = frappe.db.get_value(importer.IMPORT_ROW, {"report_import": report.name, "row_key": row.key}, "name")
 	if name:
@@ -743,15 +919,19 @@ def save_report_row(report, row, day, result: dict | None, status: str, messages
 	return name
 
 
-def take_out(report, keep: set[str]) -> int:
-	"""Rows sent before and missing now: they stop counting (nothing is deleted)."""
+def take_out(report, keep: set[str], keep_meetings: set[str]) -> int:
+	"""Rows sent before and missing now: they stop counting (nothing is deleted). Their meeting
+	stops counting too, also one first added by an uploaded report (found by the row's link)."""
 	gone = frappe.get_all(importer.IMPORT_ROW, filters={"report_import": report.name,
 		"status": ["in", importer.COUNTED_ROW_STATUSES], "row_key": ["not in", list(keep) or [""]]},
 		fields=["name", "row_key", "todo", "meeting_log"])
 	for r in gone:
 		frappe.db.set_value(importer.IMPORT_ROW, r.name, {"status": importer.REMOVED,
 			"messages": _("Taken out of the report")}, update_modified=False)
-		for name in frappe.get_all(MEETING_LOG, filters={"import_row_key": r.row_key}, pluck="name"):
+		meetings = set(frappe.get_all(MEETING_LOG, filters={"import_row_key": r.row_key}, pluck="name"))
+		if r.meeting_log:
+			meetings.add(r.meeting_log)
+		for name in meetings - keep_meetings:
 			frappe.db.set_value(MEETING_LOG, name, "removed_from_source", 1)
 		for name in frappe.get_all(PARTNER_WIN, filters={"import_row_key": r.row_key}, pluck="name"):
 			remove_win(name)
@@ -760,17 +940,48 @@ def take_out(report, keep: set[str]) -> int:
 	return len(gone)
 
 
+def drop_unlisted_wins(team: str, day, keep: set[str], failed_leads: set[str]) -> int:
+	"""The team's SLAs and portals of the day sent from the report but no longer in its SLAs
+	signed and portals given: they stop counting (kept, never deleted). Recorded during the day or
+	uploaded ones aren't the report's to take away."""
+	gone = [
+		w.name
+		for w in frappe.get_all(PARTNER_WIN, filters={"team": team, "win_date": getdate(day), "source": wins.DAILY_REPORT,
+			"removed_from_source": 0, "review_status": ["not in", [CANCELLED]]},
+			fields=["name", "import_row_key", "partner"])
+		if w.import_row_key not in keep and w.partner not in failed_leads
+	]
+	for name in gone:
+		remove_win(name)
+	return len(gone)
+
+
+def take_out_meetings(outs: list, day, reason: str) -> None:
+	"""Meetings taken out of Today's meetings, or moved to SLAs signed and portals given: they stop
+	counting (also one added by an uploaded report; never deleted), with who, when and why kept
+	on the meeting."""
+	date = getdate(day).strftime("%d/%m/%Y")
+	for m in outs:
+		frappe.db.set_value(MEETING_LOG, m.name, "removed_from_source", 1)
+		text = (_("Moved to SLAs signed and portals given in the report for {0}: not counted as a meeting. Reason: {1}")
+			if m.moved else _("Taken out of the report for {0}: not counted as a meeting. Reason: {1}")).format(date, reason)
+		frappe.get_doc(MEETING_LOG, m.name).add_comment("Info", text)
+
+
 def report_file(team: str, day, rows: list, names: dict) -> str:
 	"""The report as sent, as a CSV in the daily report layout (kept with the Report Import)."""
 	buf = io.StringIO()
 	writer = csv.writer(buf)
 	writer.writerow([header for header, _others in importer.TARGETS.values()])
 	for r in rows:
+		meeting = r.section != WINS
 		writer.writerow([
 			getdate(day).strftime("%d/%m/%Y"), names.get(r.staff, r.staff), r.company,
 			r.contact if "@" in (r.contact or "") else "", "" if "@" in (r.contact or "") else r.contact,
-			r.type, r.outcome, "", "Yes" if r.sla else "No", "Yes" if r.portal else "No",
-			_("Rescheduled meeting") if r.new_date else "", r.new_date.strftime("%d/%m/%Y") if r.new_date else "", "",
+			r.type if meeting else "", r.outcome if meeting else "", "", "Yes" if r.get("sla") else "No",
+			"Yes" if r.get("portal") else "No",
+			_("Rescheduled meeting") if r.get("new_date") else "", r.new_date.strftime("%d/%m/%Y") if r.get("new_date")
+			else "", "",
 		])
 	file_doc = frappe.get_doc({
 		"doctype": "File",
@@ -793,21 +1004,26 @@ def ensure_report(team: str, day, file_url: str):
 	return doc
 
 
-def summary_text(c: dict) -> str:
-	"""'16 meetings: 9 new, 4 second, 3 follow-up · 2 no-shows · 1 rescheduled · 3 SLAs signed ·
-	1 portal given' (the screen builds the same line as rows change)."""
-	held = _("1 meeting") if c["held"] == 1 else _("{0} meetings").format(c["held"])
-	parts = [_("{0}: {1} new, {2} second, {3} follow-up").format(held, c["new"], c["second"], c["follow_up"])]
+def meetings_text(c: dict, today: bool = True) -> str:
+	"""'Meetings today: 14 (10 new, 4 second, 0 follow-up) · 2 no-shows · 1 rescheduled' (the
+	screen builds the same line as rows change)."""
+	label = _("Meetings today") if today else _("Meetings")
+	parts = [_("{0}: {1} ({2} new, {3} second, {4} follow-up)").format(label, c["held"], c["new"], c["second"],
+		c["follow_up"])]
 	if c["no_shows"]:
 		parts.append(_("1 no-show") if c["no_shows"] == 1 else _("{0} no-shows").format(c["no_shows"]))
 	if c["rescheduled"]:
 		parts.append(_("{0} rescheduled").format(c["rescheduled"]))
-	parts.append(_("1 SLA signed") if c["slas"] == 1 else _("{0} SLAs signed").format(c["slas"]))
-	parts.append(_("{0} portal given").format(c["portal"]))
 	return " · ".join(parts)
 
 
-def counts_of(rows) -> dict:
+def wins_text(c: dict) -> str:
+	"""'SLAs signed: 3 · Portals given: 2'"""
+	return _("SLAs signed: {0} · Portals given: {1}").format(c["slas"], c["portal"])
+
+
+def counts_of(rows, win_rows=()) -> dict:
+	"""Meetings from Today's meetings only; SLAs and portals from SLAs signed and portals given."""
 	held = [r for r in rows if r.outcome == N.HELD]
 	return {
 		"held": len(held),
@@ -816,8 +1032,8 @@ def counts_of(rows) -> dict:
 		"follow_up": sum(1 for r in held if r.type == N.FOLLOW_UP),
 		"no_shows": sum(1 for r in rows if r.outcome == N.NO_SHOW),
 		"rescheduled": sum(1 for r in rows if r.outcome == N.RESCHEDULED),
-		"slas": sum(1 for r in rows if r.sla),
-		"portal": sum(1 for r in rows if r.portal),
+		"slas": sum(1 for r in win_rows if r.sla),
+		"portal": sum(1 for r in win_rows if r.portal),
 	}
 
 
@@ -826,12 +1042,21 @@ def _commit():
 		frappe.db.commit()
 
 
+def parse_list(value) -> list:
+	value = frappe.parse_json(value) if isinstance(value, str) else value
+	return value if isinstance(value, list) else []
+
+
 @frappe.whitelist(methods=["POST"])
 def send_report(rows, date: str | None = None, team: str | None = None, reason: str | None = None,
-	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None) -> dict:
-	"""Send (or change) the team's report for the date, one row at a time. A manager's
-	correction needs `reason`. whatsapp_cleared ("Yes" / "No", with whatsapp_open: how many chats
-	are still open) answers the day's question; left out, the earlier answer stays."""
+	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None, win_rows=None,
+	taken_out=None) -> dict:
+	"""Send (or change) the team's report for the date, one row at a time: `rows` (Today's
+	meetings) and `win_rows` (SLAs signed and portals given). `taken_out`: [{"meeting", "moved"}],
+	the team's meetings of the day taken out of Today's meetings or moved to SLAs signed and
+	portals given; they need `reason`, as a manager's correction does. whatsapp_cleared ("Yes" /
+	"No", with whatsapp_open: how many chats are still open) answers the day's question; left out,
+	the earlier answer stays."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
@@ -846,49 +1071,89 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 	answer = whatsapp_answer(whatsapp_cleared, whatsapp_open, report)
 	before = sent_rows(team, day) if report else {}
 	before_answer = (report.whatsapp_cleared or None, cint(report.whatsapp_open)) if report else (None, 0)
-	raw_rows = frappe.parse_json(rows) if isinstance(rows, str) else (rows or [])
-	if len(raw_rows) > MAX_ROWS:
+	raw_rows = parse_list(rows)
+	# sent from a page opened before the two sections: its SLA and Portal ticks become win rows
+	raw_wins = parse_list(win_rows) if win_rows is not None else legacy_win_rows(raw_rows)
+	if len(raw_rows) > MAX_ROWS or len(raw_wins) > MAX_ROWS:
 		frappe.throw(_("A report can have up to {0} companies.").format(MAX_ROWS))
+	empty = [str(r.get("company") or _("A company")) for r in raw_wins
+		if isinstance(r, dict) and not (r.get("sla") or r.get("portal"))]
+	if empty:
+		frappe.throw(_("Tick SLA signed or Portal given, or remove this company: {0}").format(", ".join(empty)),
+			title=_("Nothing ticked"))
 	members = set(goals.members(team))
 	staff = reporter(team)
 
-	checked, problems = [], []
+	checked, checked_wins, problems = [], [], []
+	failed_leads: set[str] = set()
 	seen = set()
-	for raw in raw_rows:
-		try:
-			row = check_row(raw, team, day, members, staff)
-		except frappe.ValidationError as e:
-			frappe.clear_messages()
-			problems.append({"company": raw.get("company") or "", "reason": error_text(e)})
-			continue
-		if row.key in seen:  # the same company twice: once is enough
-			continue
-		seen.add(row.key)
-		checked.append(row)
+	for section, raws, check, out in ((MEETINGS, raw_rows, check_row, checked), (WINS, raw_wins, check_win_row,
+		checked_wins)):
+		for raw in raws:
+			if not isinstance(raw, dict):
+				continue
+			try:
+				row = check(raw, team, day, members, staff)
+			except frappe.ValidationError as e:
+				frappe.clear_messages()
+				problems.append({"company": raw.get("company") or "", "reason": error_text(e)})
+				if section == WINS and raw.get("lead"):
+					failed_leads.add(raw["lead"])
+				continue
+			if row.key in seen:  # the same company twice in a section: once is enough
+				continue
+			seen.add(row.key)
+			out.append(row)
 
-	names = {u: frappe.db.get_value("User", u, "full_name") or u for u in {r.staff for r in checked} | {staff}}
+	listed = {r.meeting for r in checked if r.meeting}
+	outs = []
+	for item in parse_list(taken_out)[:MAX_ROWS]:
+		name = item.get("meeting") if isinstance(item, dict) else item
+		if not name or name in listed:
+			continue
+		m = meeting_of_team(name, team, day, members)
+		if not m.removed_from_source and name not in {o.name for o in outs}:
+			outs.append(frappe._dict(m, moved=bool(isinstance(item, dict) and item.get("moved"))))
+	if outs and not reason:
+		frappe.throw(_("Say why you're taking these meetings out of the report: {0}").format(
+			", ".join(o.company or o.lead or o.name for o in outs)), title=_("Reason needed"))
+
+	names = {u: frappe.db.get_value("User", u, "full_name") or u
+		for u in {r.staff for r in checked + checked_wins} | {staff}}
 	# everything recorded from the report is for this team, whoever of the pair sends it
 	frappe.flags.vo_record_team = team
 	try:
-		return _send(team, day, report, checked, problems, raw_rows, staff, members, names, correction, reason,
-			answer, before, before_answer)
+		return _send(frappe._dict(team=team, day=day, report=report, checked=checked, checked_wins=checked_wins,
+			problems=problems, failed_leads=failed_leads, outs=outs, raw_total=len(raw_rows) + len(raw_wins),
+			staff=staff, names=names, correction=correction, reason=reason, answer=answer, before=before,
+			before_answer=before_answer))
 	finally:
 		frappe.flags.vo_record_team = None
 
 
-def _send(team, day, report, checked, problems, raw_rows, staff, members, names, correction, reason, answer, before,
-	before_answer) -> dict:
-	report = ensure_report(team, day, report_file(team, day, checked, names))
+def _send(s) -> dict:
+	team, day, problems = s.team, s.day, s.problems
+	report = ensure_report(team, day, report_file(team, day, s.checked + s.checked_wins, s.names))
+	take_out_meetings(s.outs, day, s.reason)
 	_commit()
-	sent, failed, review, already = [], set(), 0, 0
-	for row in checked:
+	sent, sent_wins, failed, review, already = [], [], set(), 0, 0
+	failed_leads = set(s.failed_leads)
+	meetings_kept = set()
+	for row in s.checked + s.checked_wins:
 		frappe.db.savepoint(SAVEPOINT)
 		try:
-			result = send_row(row, day, report, team, members)
+			if row.section == WINS:
+				result = send_win_row(row, day, team, s.before)
+			else:
+				result = send_row(row, day, report)
 		except Exception as e:  # one row's problem never stops the others
 			frappe.db.rollback(save_point=SAVEPOINT)
 			frappe.clear_messages()
 			failed.add(row.key)  # what was sent before for it stays as it was
+			if row.section == WINS and row.lead:
+				failed_leads.add(row.lead)
+			if row.meeting:
+				meetings_kept.add(row.meeting)
 			problems.append({"company": row.company or "", "reason": error_text(e)
 				if isinstance(e, frappe.ValidationError) else _("This row couldn't be saved. Try again or ask Operations.")})
 			if not isinstance(e, frappe.ValidationError):
@@ -898,54 +1163,58 @@ def _send(team, day, report, checked, problems, raw_rows, staff, members, names,
 		already += [result["sla_state"], result["portal_state"]].count("already")
 		status = importer.WARNING if result["warnings"] else (importer.UPDATED if result["updated"] else importer.IMPORTED)
 		save_report_row(report, row, day, result, status, result["warnings"])
-		sent.append(row)
+		if result.get("meeting_log"):
+			meetings_kept.add(result["meeting_log"])
+		(sent_wins if row.section == WINS else sent).append(row)
 		_commit()
 
-	keep = {r.key for r in sent} | failed
-	if not sent and not problems:
+	keep = {r.key for r in sent + sent_wins} | failed
+	if not sent and not sent_wins and not problems:
 		# a day without meetings is still a report: one row says so, so "Report in" counts it
-		nothing = frappe._dict(key=row_key(team, day, "nothing"), staff=staff, company=None)
+		nothing = frappe._dict(key=row_key(team, day, "nothing"), staff=s.staff, company=None, section=MEETINGS)
 		save_report_row(report, nothing, day, None, importer.IMPORTED, [_("No meetings today")])
 		keep.add(nothing.key)
-	removed = take_out(report, keep)
-	counts = counts_of(sent)
+	removed = take_out(report, keep, meetings_kept)
+	removed += drop_unlisted_wins(team, day, {r.key for r in sent_wins} | failed, failed_leads)
+	counts = counts_of(sent, sent_wins)
 	report.db_set({
 		"status": importer.DONE_WITH_ERRORS if problems else importer.DONE,
-		"rows_total": len(raw_rows),
-		"imported": len(sent),
+		"rows_total": s.raw_total,
+		"imported": len(sent) + len(sent_wins),
 		"errors": len(problems),
 		"removed": removed,
 		"date_from": getdate(day),
 		"date_to": getdate(day),
 		"report_date": getdate(day),
-		"reported_for": staff,
-		"whatsapp_cleared": answer[0],
-		"whatsapp_open": answer[1],
+		"reported_for": s.staff,
+		"whatsapp_cleared": s.answer[0],
+		"whatsapp_open": s.answer[1],
 	})
 	frappe.db.delete(DRAFT, {"name": draft_name(team, day)})  # sent: the draft is done
-	if correction:
-		changes = describe_changes(before, sent)
-		if answer != before_answer:
-			line = _("All partner WhatsApp chats answered: {0}").format(answer_text(answer))
+	if s.correction:
+		changes = describe_changes(s.before, sent + sent_wins, s.outs)
+		if s.answer != s.before_answer:
+			line = _("All partner WhatsApp chats answered: {0}").format(answer_text(s.answer))
 			changes = line if changes == _("Sent again with no changes") else f"{changes}\n{line}"
-		record_correction(team, day, report.name, reason, changes)
+		record_correction(team, day, report.name, s.reason, changes)
 	_commit()
 	metrics.clear_cache()
 	frappe.publish_realtime("vo_operations_refresh", {"report_import": report.name})
-	text = summary_text(counts)
 	extra = []
 	if review:
 		extra.append(_("1 sent to Operations to check") if review == 1 else _("{0} sent to Operations to check").format(review))
 	if problems:
 		extra.append(_("1 company needs fixing") if len(problems) == 1 else _("{0} companies need fixing").format(len(problems)))
+	is_today = getdate(day) == goals.london_today()
 	return {
 		"ok": not problems,
-		"message": (_("Report corrected for {0}") if correction else _("Report sent for {0}")).format(
+		"message": (_("Report corrected for {0}") if s.correction else _("Report sent for {0}")).format(
 			getdate(day).strftime("%d/%m/%Y")),
-		"summary": text,
+		"summary": meetings_text(counts, is_today),
+		"wins_summary": wins_text(counts),
 		"notes": extra,
 		"problems": problems,
-		"counts": {**counts, "review": review, "already": already, "removed": removed},
+		"counts": {**counts, "review": review, "already": already, "removed": removed, "taken_out": len(s.outs)},
 		"sent_at": quick.london_time(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified")),
 	}
 
@@ -972,21 +1241,25 @@ def read_draft(team: str, day) -> dict | None:
 	return {"data": data if isinstance(data, dict) else {}, "saved_at": quick.london_time(d.modified), "by": by}
 
 
-def restore(fresh: list[dict], data: dict) -> list[dict]:
-	"""The day's rows with the draft on top: on a row still there, what the user chose (a box
-	recorded during the day stays as it is); companies added in the draft; and meetings booked
-	since, unless the user had taken that row out."""
+def restore(fresh: list[dict], rows, removed, section: str = MEETINGS) -> list[dict]:
+	"""One section's rows of the day with the draft on top: on a row still there, what the user
+	chose (a box recorded during the day stays as it is); companies added in the draft; and
+	meetings booked or wins recorded since, unless the user had taken that row out."""
 	by_key = {r["key"]: r for r in fresh}
-	removed = set(data.get("removed") or [])
+	removed = set(removed or [])
+	fields = DRAFT_FIELDS[section]
 	out = []
-	for d in data.get("rows") or []:
-		if not isinstance(d, dict):
+	for d in rows or []:
+		if not isinstance(d, dict) or d.get("section", section) != section:
 			continue
 		row = by_key.pop(d.get("key"), None)
 		if row is None:
-			out.append(d)  # added in the draft: checked again when it is sent
+			if section == MEETINGS:  # a draft kept before the two sections had the ticks on its rows
+				d = {k: v for k, v in d.items() if k not in ("sla", "portal", "sla_state", "portal_state", "sla_locked",
+					"portal_locked")}
+			out.append({**d, "section": section})  # added in the draft: checked again when it is sent
 			continue
-		for field in DRAFT_FIELDS:
+		for field in fields:
 			if field in d and not row.get(f"{field}_locked"):
 				row[field] = d[field]
 		out.append(row)
@@ -996,20 +1269,27 @@ def restore(fresh: list[dict], data: dict) -> list[dict]:
 
 @frappe.whitelist(methods=["POST"])
 def save_draft(rows, date: str | None = None, team: str | None = None, lines=None, removed=None,
-	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None) -> dict:
-	"""Keep the report as it is on the page (autosave): restored when it is opened again."""
+	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None, win_rows=None, win_lines=None,
+	removed_wins=None, taken_out=None) -> dict:
+	"""Keep the report as it is on the page (autosave), both sections: restored when it is opened
+	again."""
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
 	if not editable(sent_report(team, day), day):
 		frappe.throw(_("This report can no longer be changed here. Ask Operations to correct it."),
 			frappe.PermissionError, title=_("Report closed"))
-	parse = lambda v: frappe.parse_json(v) if isinstance(v, str) else v  # noqa: E731
-	rows, lines, removed = parse(rows) or [], parse(lines) or [], parse(removed) or []
-	if len(rows) > MAX_ROWS:
+	rows, lines, removed = parse_list(rows), parse_list(lines), parse_list(removed)
+	win_rows, win_lines, removed_wins = parse_list(win_rows), parse_list(win_lines), parse_list(removed_wins)
+	taken_out = [t for t in parse_list(taken_out) if isinstance(t, dict) and t.get("meeting")]
+	if len(rows) > MAX_ROWS or len(win_rows) > MAX_ROWS:
 		frappe.throw(_("A report can have up to {0} companies.").format(MAX_ROWS))
 	cleared = whatsapp_cleared if whatsapp_cleared in ("Yes", "No") else None
-	data = json.dumps({"rows": rows, "lines": lines[: paste.MAX_LINES], "removed": [str(k) for k in removed][:MAX_ROWS],
+	data = json.dumps({"rows": rows, "win_rows": win_rows, "lines": lines[: paste.MAX_LINES],
+		"win_lines": win_lines[: paste.MAX_LINES], "removed": [str(k) for k in removed][:MAX_ROWS],
+		"removed_wins": [str(k) for k in removed_wins][:MAX_ROWS],
+		"taken_out": [{"meeting": str(t["meeting"]), "moved": bool(t.get("moved")), "company": str(t.get("company") or "")}
+			for t in taken_out][:MAX_ROWS],
 		"whatsapp": {"cleared": cleared, "open": cint(whatsapp_open) if cleared == "No" else 0}},
 		default=str, ensure_ascii=False)
 	if len(data) > MAX_DRAFT:
@@ -1059,30 +1339,43 @@ def answer_text(answer) -> str:
 # -----------
 
 CHANGE_FIELDS = (("outcome", "What happened"), ("type", "Type"))
-BOX_FIELDS = (("sla", "SLA signed"), ("portal", "Portal given"), ("wa_group", "WhatsApp group created"),
-	("email_sla", "Email and draft SLA sent"))
+BOX_FIELDS = {
+	MEETINGS: (("wa_group", "WhatsApp group created"), ("email_sla", "Email and draft SLA sent")),
+	WINS: (("sla", "SLA signed"), ("portal", "Portal given")),
+}
 
 
-def describe_changes(before: dict[str, dict], after: list) -> str:
-	"""What a correction changed, one line each: companies added and removed, and for the others
-	the outcome, type and ticks that changed."""
+def describe_changes(before: dict[str, dict], after: list, outs: list | None = None) -> str:
+	"""What a correction changed, one line each: meetings taken out or moved to SLAs signed and
+	portals given, companies added and removed in each section, and for the others the outcome,
+	type and ticks that changed."""
 	lines = []
+	for m in outs or []:
+		company = m.company or m.lead or m.name
+		lines.append((_("Moved {0} from the meetings to SLAs signed and portals given") if m.moved
+			else _("Took out the meeting with {0}")).format(company))
+	taken = {m.name for m in outs or []}
 	now = {r.key: r for r in after}
 	for key, r in now.items():
+		section = r.section or MEETINGS
 		old = before.get(key)
 		if old is None:
-			lines.append(_("Added {0}").format(r.company or _("a company")))
+			lines.append((_("Added {0} to SLAs signed and portals given") if section == WINS else _("Added {0}")).format(
+				r.company or _("a company")))
 			continue
-		for field, label in CHANGE_FIELDS:
-			if (old.get(field) or "") != (r.get(field) or "") and not (field == "type" and r.outcome == N.NO_SHOW):
-				lines.append(_("{0}: {1} changed from {2} to {3}").format(r.company, _(label), _(old.get(field) or "—"),
-					_(r.get(field) or "—")))
-		for field, label in BOX_FIELDS:
+		if section == MEETINGS:
+			for field, label in CHANGE_FIELDS:
+				if (old.get(field) or "") != (r.get(field) or "") and not (field == "type" and r.outcome == N.NO_SHOW):
+					lines.append(_("{0}: {1} changed from {2} to {3}").format(r.company, _(label), _(old.get(field) or "—"),
+						_(r.get(field) or "—")))
+		for field, label in BOX_FIELDS[section]:
 			if bool(old.get(field)) != bool(r.get(field)):
 				lines.append((_("{0}: {1} ticked") if r.get(field) else _("{0}: {1} unticked")).format(r.company, _(label)))
 	for key, old in before.items():
-		if key not in now and old.get("company"):
-			lines.append(_("Removed {0}").format(old["company"]))
+		if key in now or not old.get("company") or (old.get("_meeting") and old["_meeting"] in taken):
+			continue
+		lines.append((_("Removed {0} from SLAs signed and portals given") if old.get("section") == WINS
+			else _("Removed {0}")).format(old["company"]))
 	return "\n".join(lines) or _("Sent again with no changes")
 
 
@@ -1147,5 +1440,61 @@ def correction_requests(teams: list[str] | None = None) -> list[dict]:
 			"win": r.partner_win or None,
 			"win_text": f"{won[r.partner_win].company or ''}, {_(won[r.partner_win].win_type)}" if r.partner_win in won
 			else ""}
+		for r in rows
+	]
+
+
+# Added only for an SLA?
+# ----------------------
+# Before the two sections, a company reported only to record its SLA or portal had to be given a
+# meeting too. These are the likely cases, for a manager to fix with Correct report (move the
+# company to SLAs signed and portals given). Nothing is changed by itself.
+
+REVIEW_DAYS = 30
+
+
+def sla_only_meetings(teams: list[str] | None = None, days: int = REVIEW_DAYS) -> list[dict]:
+	"""Companies with a counted SLA or portal win and a counted meeting on the same day, that had
+	a held meeting before that day, over the last `days` days (teams None: every team), newest
+	first: {"team", "label", "date", "company", "partner", "meeting", "status", "type", "wins",
+	"earlier"}."""
+	since = goals.london_today() - timedelta(days=days)
+	values = {"since": since, "done": DONE, "cancelled": N.CANCELLED, "not_counted": tuple(NOT_COUNTED)}
+	team_filter = ""
+	if teams is not None:
+		team_filter = "and m.`team` in %(teams)s"
+		values["teams"] = tuple(teams) or ("",)
+	rows = frappe.db.sql(
+		f"""select m.`name` as meeting, m.`team`, m.`meeting_date` as day, m.`lead` as partner, m.`company`,
+			m.`status`, m.`meeting_type`,
+			group_concat(distinct w.`win_type` order by w.`win_type` desc separator '|') as win_types,
+			(select max(e.`meeting_date`) from `tab{MEETING_LOG}` e where e.`lead` = m.`lead` and e.`status` = %(done)s
+				and e.`removed_from_source` = 0 and e.`meeting_date` < m.`meeting_date`) as earlier
+		from `tab{MEETING_LOG}` m
+		join `tab{PARTNER_WIN}` w on w.`partner` = m.`lead` and w.`win_date` = m.`meeting_date`
+			and w.`removed_from_source` = 0 and ifnull(w.`duplicate_of`, '') = ''
+			and ifnull(w.`review_status`, '') not in %(not_counted)s
+		where m.`removed_from_source` = 0 and m.`status` != %(cancelled)s and m.`meeting_date` >= %(since)s
+			and ifnull(m.`team`, '') != '' {team_filter}
+		group by m.`name`
+		having earlier is not null
+		order by m.`meeting_date` desc, m.`team`, m.`company`
+		limit 200""",  # noqa: S608 - fixed table names only
+		values,
+		as_dict=True,
+	)
+	from vertex_outreach.operations.setup import display_team
+
+	contacts = {
+		c.name: c.organization
+		for c in frappe.get_all(CONTACT, filters={"name": ["in", [r.partner for r in rows] or [""]]},
+			fields=["name", "organization"])
+	}
+	return [
+		{"team": r.team, "label": display_team(r.team), "date": str(r.day), "partner": r.partner, "meeting": r.meeting,
+			"company": contacts.get(r.partner) or r.company or "", "status": _(STATUS_OF.get(r.status, r.status)),
+			"type": _(r.meeting_type) if r.meeting_type else "",
+			"wins": ", ".join(_("Portal given") if t == PORTAL_GIVEN else _(t) for t in (r.win_types or "").split("|") if t),
+			"earlier": str(r.earlier)}
 		for r in rows
 	]

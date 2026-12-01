@@ -227,7 +227,7 @@ class TestDraft(PasteTestCase):
 		self.draft(rows)
 		rows[0]["type"] = "Second"
 		self.draft(rows)
-		self.assertEqual(frappe.db.count(DR.DRAFT, {"team": "Team 1"}), 1)
+		self.assertEqual(frappe.db.count(DR.DRAFT, {"team": "Team 1", "report_date": FRIDAY}), 1)
 		self.assertEqual(self.report()["rows"][0]["type"], "Second")
 		self.assertIsNone(self.as_user(self.users["dina.director"], DR.get_report, team="Team 2")["draft"])
 
