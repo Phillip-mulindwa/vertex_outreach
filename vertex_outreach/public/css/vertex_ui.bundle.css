@@ -502,6 +502,27 @@
 .vertex-ui .vx-race-meta .v.warn {
 	color: var(--vx-warn-on-dark);
 }
+/* the race's metric tabs, on the dark panel */
+.vertex-ui .vx-race-tabs {
+	position: relative;
+	margin: -8px 0 22px;
+}
+.vertex-ui .vx-race-tabs .vx-seg {
+	background: rgba(255, 255, 255, 0.1);
+	flex-wrap: wrap;
+}
+.vertex-ui .vx-race-tabs .vx-seg button {
+	color: var(--vx-on-dark-muted);
+}
+.vertex-ui .vx-race-tabs .vx-seg button[aria-pressed="true"] {
+	background: var(--vx-on-dark);
+	color: #10251a;
+}
+.vertex-ui .vx-race-scale {
+	margin-top: 6px;
+	font-size: 14px;
+	color: var(--vx-on-dark-muted);
+}
 .vertex-ui .vx-me-line {
 	position: relative;
 	margin: -12px 0 22px;

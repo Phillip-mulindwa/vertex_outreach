@@ -13,7 +13,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Operations Dashboard"), single_column: true });
 	const ui = vertex_outreach.ui;
 	const esc = ui.esc;
-	const state = { date: frappe.datetime.get_today(), team: "", period: "Week", data: null };
+	const state = { date: frappe.datetime.get_today(), team: "", period: "Day", data: null };
 	const MIXED = ["new", "second", "follow_up"];
 
 	const $main = ui.shell(wrapper, page, "ops-dashboard");
@@ -44,8 +44,9 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		.appendTo($ctrl);
 	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(load) }).appendTo($ctrl);
 
-	// The team race follows the dashboard's date and period
-	const race = vertex_outreach.race_panel($main, { period: state.period, date: state.date });
+	// The team race follows the dashboard's date and period; its tabs pick the metric that both the
+	// headline and the lanes show
+	const race = vertex_outreach.race_panel($main, { period: state.period, date: state.date, metric_tabs: true, head: render_race_head });
 	// The page shell and grey placeholders show at once; each section fills when its data arrives
 	const sk = (n) => ui.skeleton(n);
 	const $body = $(`<div>
@@ -74,17 +75,21 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		$team.html(options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")).val(state.team);
 	}
 
-	function render_race_head(data) {
-		const sla = data.sla_card;
-		// the target is the Whole company goal, else the sum of the teams' goals
-		const source = sla.target && sla.label ? ` · ${esc(sla.label)}` : "";
-		race.$race.find(".vx-race-title").html(`<h2>${__("SLAs signed {0}", [ui.THIS[data.period]])}${source}</h2>
-			<div class="vx-big tn">${num("slas_signed", sla.actual, { cls: "" })}${sla.target ? `<span> ${__("of {0}", [sla.target])}</span>` : ""}</div>`);
-		const n = data.signed_no_portal;
-		race.$race.find(".vx-race-meta").html(`
-			<div><div class="k">${__("Needed per day")}</div><div class="v tn">${sla.target ? data.sla_needed_per_day : "—"}</div></div>
-			<div><div class="k">${__("Portal given")}</div><div class="v tn">${num("portal_given", data.totals.portal_given, { cls: "" })}</div></div>
-			<div><div class="k">${__("Signed, no portal")}</div><div class="v tn ${n ? "warn" : ""}">${n}</div></div>`);
+	// The race's headline: the selected metric for the whole company against the Whole company
+	// goal, else the sum of the teams' goals (standings data); "Signed, no portal" comes from the
+	// dashboard's own data once it is in.
+	function render_race_head(sdata, $race, metric) {
+		const h = sdata.headline && sdata.headline[metric];
+		if (!h) return;
+		const tab = (sdata.race_metrics.find((m) => m.metric === metric) || {}).label || "";
+		const source = h.target && h.label ? ` · ${esc(h.label)}` : "";
+		const scale = h.target && sdata.period !== "Day" ? `<div class="vx-race-scale">${esc(h.text)}</div>` : "";
+		$race.find(".vx-race-title").html(`<h2>${esc(tab)} ${esc(ui.THIS[sdata.period])}${source}</h2>
+			<div class="vx-big tn">${num(metric, h.actual, { cls: "" })}${h.target ? `<span> ${__("of {0}", [h.target])}</span>` : ""}</div>${scale}`);
+		const n = state.data ? state.data.signed_no_portal : null;
+		$race.find(".vx-race-meta").html(`
+			<div><div class="k">${__("Needed per day")}</div><div class="v tn">${h.needed_per_day ?? "—"}</div></div>
+			${n == null ? "" : `<div><div class="k">${__("Signed, no portal")}</div><div class="v tn ${n ? "warn" : ""}">${n}</div></div>`}`);
 	}
 
 	function render_strip(data) {
@@ -373,7 +378,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	function render(data) {
 		state.data = data;
 		render_head(data);
-		render_race_head(data);
+		if (race.data) render_race_head(race.data, race.$race, race.metric);
 		render_strip(data);
 		render_attention(data);
 		render_meetings(data);

@@ -210,6 +210,88 @@ class TestStandings(OperationsTestCase):
 		self.assertEqual(standings.get_standings(period="Year", date=str(WEDNESDAY))["period"], "Week")
 
 
+class TestRace(TestStandings):
+	"""The dashboard's race: a tab per metric, the lanes and the headline always on the same
+	metric, and the period's progress against that period's target."""
+
+	# only the race tests here, not TestStandings' again
+	test_scores_pro_rated_capped_and_teams_without_a_goal_left_out = None
+	test_overall_is_the_average_of_the_metrics_with_goals = None
+	test_a_last_team_meeting_its_goal_is_amber_and_settings_change_the_zones = None
+	test_settings_default_when_not_set = None
+	test_staff_see_team_standings_and_only_their_own_position = None
+	test_the_director_sees_everyone = None
+	test_personal_goals_rank_a_person_against_their_own_goals = None
+	test_switching_period = None
+
+	def lane(self, data, team, metric):
+		return self.row(data, team)["race"][metric]
+
+	def test_a_tab_per_metric(self):
+		data = self.build(viewer=self.dina)
+		self.assertEqual([m["metric"] for m in data["race_metrics"]],
+			["meetings_held", "new", "second", "slas_signed", "portal_given"])
+		self.assertEqual([m["label"] for m in data["race_metrics"]], ["Meetings", "New", "Second", "SLAs", "Portal"])
+		for row in data["rows"]:
+			self.assertEqual(set(row["race"]), set(standings.RACE_METRICS))
+		self.assertEqual(set(data["headline"]), set(standings.RACE_METRICS))
+
+	def test_week_lanes_show_the_week_so_far_and_the_daily_rate(self):
+		data = self.build(viewer=self.dina)
+		one, two = self.lane(data, "Team 1", "meetings_held"), self.lane(data, "Team 2", "meetings_held")
+		self.assertEqual(one["text"], "Week so far: 12 of 10 (2 a day)")
+		self.assertEqual((one["actual"], one["target"], one["per_day"], one["progress"]), (12, 10, 2, 100))
+		self.assertEqual(two["text"], "Week so far: 3 of 10 (2 a day)")
+		self.assertEqual((one["position"], two["position"], two["zone"]), (1, 2, RED))
+		# ranked on this metric alone: Team 2 has no SLA goal, so it has no place on SLAs
+		slas = self.lane(data, "Team 1", "slas_signed"), self.lane(data, "Team 2", "slas_signed")
+		self.assertEqual(slas[0]["text"], "Week so far: 3 of 5 (1 a day)")
+		self.assertEqual(slas[0]["position"], 1)
+		self.assertEqual(slas[1]["text"], "4 so far, no goal")
+		self.assertIsNone(slas[1]["position"])
+
+	def test_daily_lanes_read_of_the_days_target(self):
+		data = self.build(viewer=self.dina, period="Day")
+		self.assertEqual(self.lane(data, "Team 1", "meetings_held")["text"], "12 of 2 today")  # 10 a week is 2 a day
+		self.goal(team="Team 2", metric="meetings_held", period="Day", target_value=16)
+		data = self.build(viewer=self.dina, period="Day")
+		self.assertEqual(self.lane(data, "Team 2", "meetings_held")["text"], "3 of 16 today")
+		self.assertEqual(self.lane(data, "Team 2", "slas_signed")["text"], "4 today, no goal")
+
+	def test_the_headline_is_the_same_metric_for_the_whole_company(self):
+		data = self.build(viewer=self.dina)
+		h = data["headline"]["meetings_held"]
+		self.assertEqual((h["actual"], h["target"], h["label"]), (15, 20, "Sum of team goals"))
+		self.assertEqual(h["text"], "Week so far: 15 of 20 (4 a day)")
+		left = goals.remaining_working_days(WEDNESDAY, "Week") or 1
+		self.assertEqual(h["needed_per_day"], -(-5 // left))
+		self.assertIsNone(data["headline"]["portal_given"]["target"])  # no goal anywhere
+		self.assertEqual(data["headline"]["portal_given"]["actual"], 1)
+		# a Whole company goal wins over the sum of the teams' goals
+		frappe.get_doc({"doctype": goals.GOAL, "scope": goals.COMPANY, "metric": "slas_signed", "period": "Week",
+			"target_value": 12, "start_date": "2026-11-23"}).insert()
+		h = self.build(viewer=self.dina)["headline"]["slas_signed"]
+		self.assertEqual((h["actual"], h["target"], h["label"]), (7, 12, "Company goal"))
+
+	def test_staff_get_no_company_headline_or_other_teams_lanes(self):
+		data = self.build(viewer=self.amina)
+		self.assertNotIn("headline", standings.for_viewer(data, self.amina))
+		self.assertIn("race", self.row(data, "Team 1"))
+		self.assertNotIn("race", self.row(data, "Team 2"))
+
+
+class TestDashboardDefault(OperationsTestCase):
+	def test_the_dashboard_opens_on_today(self):
+		frappe.set_user(self.users["dina.director"])
+		try:
+			from vertex_outreach.operations import dashboard
+
+			data = dashboard.get_dashboard(date="2026-11-25")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual((data["period"], data["from_date"], data["to_date"]), ("Day", "2026-11-25", "2026-11-25"))
+
+
 class TestSettingsPatch(OperationsTestCase):
 	def test_stores_defaults_once_and_keeps_chosen_values(self):
 		from vertex_outreach.patches.v1_9 import standings_settings

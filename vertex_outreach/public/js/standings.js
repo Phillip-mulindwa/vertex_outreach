@@ -7,6 +7,10 @@
 // line where a team on pace is by today and the dotted line the goal. The last place is red, or
 // amber when that team is on pace; every rule lives on the server. Selecting a team opens its side
 // panel (figures, goals, people and recent entries).
+// With opts.metric_tabs (the dashboard) the race has a tab per metric (Meetings, New, Second, SLAs,
+// Portal): each lane then shows that metric's progress against the team's goal for the period
+// ("10 of 16 today", "Week so far: 30 of 80 (16 a day)") and its place on it, and opts.head
+// draws the headline for the same metric.
 frappe.provide("vertex_outreach");
 
 vertex_outreach.race_panel = function ($parent, opts = {}) {
@@ -14,16 +18,57 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 	const esc = ui.esc;
 	const GOAL_WORD = { Day: __("Daily goal"), Week: __("Weekly goal"), Month: __("Monthly goal") };
 	const SHORT = { meetings_held: __("Meetings"), slas_signed: __("SLAs"), portal_given: __("Portal") };
-	const state = { period: opts.period || "Week", date: opts.date || null, data: null, animated: false };
+	const state = { period: opts.period || "Week", date: opts.date || null, data: null, animated: false, metric: opts.metric || "meetings_held" };
 
 	const $race = $(`<section class="vx-race" aria-label="${__("Team race")}">
 		<div class="vx-race-head"><div class="vx-race-title"></div><div class="vx-race-meta"></div></div>
+		<div class="vx-race-tabs"></div>
 		<div class="vx-me-line"></div>
 		<div class="vx-lanes" role="list">${ui.skeleton(4, "dark")}</div>
 		<div class="vx-race-foot"></div>
 	</section>`).appendTo($parent);
 
+	// one metric's lane (the dashboard's tabs)
+	function metric_lane(r, data) {
+		const c = r.race[state.metric];
+		const name = r.label || r.team;
+		const ranked = c.target != null && !!c.position;
+		const zone = c.zone || "green";
+		const progress = ranked ? Math.max(0, Math.min(100, c.progress)) : 0;
+		const pin_left = progress >= 100 ? "calc(100% - 17px)" : progress <= 0 ? "17px" : `max(17px, ${progress}%)`;
+		const label = ranked ? __("{0}: {1}, {2}", [name, c.position_label, c.text]) : __("{0}: {1}", [name, c.text]);
+		const track = ranked
+			? `<div class="pace" style="left:${data.pace}%"></div>
+				<div class="fill ${zone === "green" ? "" : zone}" style="width:${progress}%"></div>
+				<div class="pin ${zone === "green" ? "" : zone}" style="left:${pin_left}">${c.position}</div>
+				<div class="goalline"></div>`
+			: "";
+		return `<div class="vx-lane expand ${r.mine ? "mine" : ""}" role="listitem" data-team="${esc(r.team)}"
+				tabindex="0" aria-haspopup="dialog" aria-label="${esc(label)}">
+				<div class="nm">${esc(name)}<small>${esc(c.text)}</small></div>
+				<div class="vx-track" aria-hidden="true">${track}</div>
+				<div class="sc tn">${ranked ? `${c.progress}<small>%</small>` : "—"}</div>
+			</div>`;
+	}
+
+	function draw_tabs(data) {
+		const $tabs = $race.find(".vx-race-tabs");
+		if (!opts.metric_tabs || !data.race_metrics) return $tabs.empty().hide();
+		$tabs.empty().show().append(
+			ui.segmented(
+				data.race_metrics.map((m) => [m.metric, m.label]),
+				state.metric,
+				(value) => {
+					state.metric = value;
+					render(state.data);
+				},
+				__("Race metric")
+			)
+		);
+	}
+
 	function lane(r, data) {
+		if (opts.metric_tabs && r.race) return metric_lane(r, data);
 		const ranked = !!r.position;
 		const name = r.label || r.team; // "<lead first name>'s team"
 		const zone = r.zone || "green";
@@ -52,7 +97,8 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 
 	function render(data) {
 		state.data = data;
-		if (opts.head) opts.head(data, $race);
+		draw_tabs(data);
+		if (opts.head) opts.head(data, $race, state.metric);
 		const me = data.me;
 		$race.find(".vx-me-line").html(
 			opts.show_me && me
@@ -68,7 +114,11 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		$race.find(".vx-race-foot").html(`
 			<span><i style="width:2px;height:12px;background:rgba(255,255,255,.4)"></i>${__("Where teams should be by today")}</span>
 			<span><i style="width:10px;height:2px;background:repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 5px)"></i>${esc(GOAL_WORD[data.period])}</span>
-			<span>${__("Ranked on meetings held, SLAs signed and portal given against each team's goals")}</span>`);
+			<span>${
+				opts.metric_tabs && data.race_metrics
+					? __("Ranked on {0} against each team's goal", [esc((data.race_metrics.find((m) => m.metric === state.metric) || {}).label || "")])
+					: __("Ranked on meetings held, SLAs signed and portal given against each team's goals")
+			}</span>`);
 		// one load animation (CSS skips it for prefers-reduced-motion)
 		$race.toggleClass("animate", !state.animated);
 		state.animated = true;
@@ -98,6 +148,9 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		},
 		get data() {
 			return state.data;
+		},
+		get metric() {
+			return state.metric;
 		},
 	};
 };

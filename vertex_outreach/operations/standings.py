@@ -15,8 +15,15 @@ access given, for a day, week or month.
   pace (score >= 100% by default) is amber, so a team meeting its goal never shows as failing.
   The cap, the number of red places, the on-pace level and that exception are Outreach Settings.
 
+The race (the dashboard's hero) has a tab per metric: meetings, new, second, SLAs and portal. For
+the chosen metric each lane shows the period's progress against that period's target ("10 of 16
+today", "Week so far: 30 of 80 (16 a day)"), and the headline the same metric for the whole company
+(the Whole company goal, else the sum of the teams' goals).
+
 Staff see the team standings and only their own position in their team. Individual positions of
 everyone (the people block) are only returned to managers who see everyone."""
+
+import math
 
 from dataclasses import dataclass, field
 from datetime import date
@@ -29,6 +36,10 @@ from vertex_outreach.operations import goals, metrics
 from vertex_outreach.operations.scope import sees_everyone
 
 STANDING_METRICS = ("meetings_held", "slas_signed", "portal_given")
+# the race's tabs, in order
+RACE_METRICS = ("meetings_held", "new", "second", "slas_signed", "portal_given")
+RACE_LABELS = {"meetings_held": "Meetings", "new": "New", "second": "Second", "slas_signed": "SLAs",
+	"portal_given": "Portal"}
 DEFAULT_PERIOD = "Week"
 GREEN, AMBER, RED = "green", "amber", "red"
 
@@ -155,12 +166,12 @@ def pick_goal(candidates: list, period: str):
 	return (same or candidates)[0]
 
 
-def effective(eff, owner: str, kind: str, period: str) -> dict[str, dict]:
-	"""{metric: goal} for one team or person, one goal per standing metric (the one set for this
-	period, else one scaled from another period)."""
+def effective(eff, owner: str, kind: str, period: str, wanted=STANDING_METRICS) -> dict[str, dict]:
+	"""{metric: goal} for one team or person, one goal per metric in `wanted` (the one set for
+	this period, else one scaled from another period)."""
 	by_key = (eff.teams if kind == "team" else eff.people).get(owner, {})
 	out = {}
-	for metric in STANDING_METRICS:
+	for metric in wanted:
 		goal = pick_goal([g for (m, _p), g in by_key.items() if m == metric], period)
 		if goal and cint(goal.target_value) > 0:
 			out[metric] = goal
@@ -241,12 +252,17 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 		}
 		for e in ranked
 	]
+	race_cells, headline = race(day, period, teams, team_members, by_user, eff, share, rules)
+	for r in rows:
+		r["race"] = race_cells[r["team"]]
 	out = {
 		"date": str(day),
 		"period": period,
 		"from_date": str(from_date),
 		"to_date": str(to_date),
 		"metrics": [{"metric": m, "label": _(metrics.GOAL_METRIC_LABELS[m])} for m in STANDING_METRICS],
+		"race_metrics": [{"metric": m, "label": _(RACE_LABELS[m])} for m in RACE_METRICS],
+		"headline": headline,
 		"rows": rows,
 		"pace": round(100 * share),  # where a team on pace is by today, as a share of the goal
 		"my_team": my_team,
@@ -279,6 +295,74 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 			for t in teams
 		}
 	return out
+
+
+# The race: one metric at a time
+# ------------------------------
+
+
+def _n(value):
+	value = flt(value, 1)
+	return int(value) if value == int(value) else value
+
+
+def lane_text(actual, target, period: str, per_day) -> str:
+	"""'10 of 16 today'; 'Week so far: 30 of 80 (16 a day)'; 'Month so far: ...'. The daily rate
+	makes a goal scaled from another period explicit."""
+	if target is None:
+		return _("{0} {1}, no goal").format(_n(actual), _("today") if period == "Day" else _("so far"))
+	if period == "Day":
+		return _("{0} of {1} today").format(_n(actual), _n(target))
+	so_far = _("Week so far") if period == "Week" else _("Month so far")
+	return _("{0}: {1} of {2} ({3} a day)").format(so_far, _n(actual), _n(target), _n(per_day))
+
+
+def race(day, period: str, teams, team_members, by_user, eff, share: float, rules: Rules) -> tuple[dict, dict]:
+	"""({team: {metric: lane}}, {metric: headline}) for the race's tabs. A lane is the team's
+	actual against its goal for the period (a goal of another period scaled by working days), its
+	place on that metric and the text shown; the headline is the whole company's actual against
+	the Whole company goal, else the sum of the teams' goals."""
+	from_date, to_date = metrics.period_range(day, period)
+	days = goals.working_days(from_date, to_date) or 1
+	left_days = goals.remaining_working_days(day, period) or 1
+	cells: dict[str, dict] = {t: {} for t in teams}
+	headline = {}
+	team_goals = {t: effective(eff, t, "team", period, RACE_METRICS) for t in teams}
+	for metric in RACE_METRICS:
+		key = metrics.GOAL_METRICS[metric]
+		entries = []
+		for t in teams:
+			actual = sum(by_user.get(u, {}).get(key, 0) for u in team_members[t])
+			goal = team_goals[t].get(metric)
+			target = scaled_target(goal, day, period) if goal else None
+			expected = (target or 0) * share
+			cell = {
+				"actual": actual,
+				"target": _n(target) if target else None,
+				"per_day": _n(target / days) if target else None,
+				"progress": min(100, round(100 * actual / target)) if target else None,
+				"text": lane_text(actual, target or None, period, target / days if target else None),
+			}
+			cells[t][metric] = cell
+			entries.append(Entry(t, score(actual, expected, rules.cap) if target else None, raw=actual))
+		for e in rank(entries, rules):
+			cells[e.key][metric].update(position=e.position, position_label=ordinal(e.position), zone=e.zone)
+
+		actual = sum(cells[t][metric]["actual"] for t in teams)
+		company = pick_goal([g for (m, _p), g in eff.company.items() if m == metric], period)
+		if company and cint(company.target_value) > 0:
+			target, label = scaled_target(company, day, period), _("Company goal")
+		else:
+			targets = [cells[t][metric]["target"] for t in teams if cells[t][metric]["target"]]
+			target, label = (sum(targets), _("Sum of team goals")) if targets else (None, None)
+		headline[metric] = {
+			"actual": actual,
+			"target": _n(target) if target else None,
+			"label": label,
+			"text": lane_text(actual, target or None, period, target / days if target else None),
+			"needed_per_day": math.ceil(max(target - actual, 0) / left_days) if target else None,
+		}
+	return cells, headline
 
 
 def rank_people(day, period, team, users, team_cells, by_user, share, rules, eff) -> list[Entry]:
@@ -348,6 +432,7 @@ def for_viewer(data: dict, viewer: str) -> dict:
 	if sees_everyone(viewer):
 		return data
 	data.pop("people", None)
+	data.pop("headline", None)  # the company's totals
 	data["rows"] = [
 		r if r["mine"] else {k: r[k] for k in ("team", "label", "position", "position_label", "zone", "mine")}
 		for r in data["rows"]
