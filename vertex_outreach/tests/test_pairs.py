@@ -102,8 +102,8 @@ class TestReporting(PairTestCase):
 		rows = self.report(self.gilbert)["rows"]
 		self.send(rows, self.gilbert, whatsapp_cleared="Yes")
 		rows = self.report(self.tess)["rows"]
-		signed = [self.win_row(self.lead_of("hello@kite-pr.example"), sla=True)]
-		self.send(rows, self.tess, win_rows=signed)  # the lead changes it: still one report
+		self.row(rows, "Kite School")["sla"] = True
+		self.send(rows, self.tess)  # the lead changes it: still one report
 		reports = metrics.team_reports(FRIDAY, "Day")["teams"]["Team 1"]
 		self.assertEqual((reports["in"], reports["expected"]), (1, 1))
 		self.assertEqual(metrics.per_team(FRIDAY, FRIDAY, teams=["Team 1"])["Team 1"]["report_in"], 1)
