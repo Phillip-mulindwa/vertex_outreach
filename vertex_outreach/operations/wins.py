@@ -195,7 +195,12 @@ def claim_dedupe_key(doc):
 	committed meanwhile); if there is one, a win entered by hand without a claim reason is
 	refused ("Already recorded"), any other becomes a duplicate for review."""
 	key = dedupe_key(doc)
-	if key and (doc.is_new() or doc.get_db_value("dedupe_key") != key):
+	stored = None if doc.is_new() else doc.get_db_value("dedupe_key")
+	if key and stored and not (doc.has_value_changed("partner") or doc.has_value_changed("win_type")):
+		# counted already: it keeps its key, also after its record was linked to another company
+		# (linking never changes what counts; company page, company_groups.link)
+		key = stored
+	if key and (doc.is_new() or stored != key):
 		lock_partner(doc.partner)
 		original = credited_win(doc.partner, doc.win_type, exclude=doc.name, for_update=True)
 		if original:
