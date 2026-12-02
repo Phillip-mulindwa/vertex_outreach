@@ -43,8 +43,6 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		.attr("title", __("Export to XLSX"))
 		.appendTo($ctrl);
 	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(load) }).appendTo($ctrl);
-	// find any company and open everything it has been through (operations/company.py)
-	vertex_outreach.company_search($(`<section class="vx-cs-bar"></section>`).appendTo($main));
 
 	// The team race follows the dashboard's date and period; its tabs pick the metric that both the
 	// headline and the lanes show
@@ -443,7 +441,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 							? `${esc((rec.file || "").split("/").pop() || __("Daily report"))}, ${__("row {0}", [rec.row_number])}`
 							: __("Entered by hand");
 						return `<tr>
-							<td>${rec.partner ? vertex_outreach.company_link(rec.company, rec.partner) : esc(rec.company || "")}</td>
+							<td>${esc(rec.company || "")}</td>
 							<td>${esc(rec.staff || "")}</td>
 							<td class="tn">${esc(ui.uk_date(rec.day))} ${esc(rec.time || "")}</td>
 							<td>${esc([rec.meeting_type, rec.status].filter(Boolean).join(" · "))}</td>

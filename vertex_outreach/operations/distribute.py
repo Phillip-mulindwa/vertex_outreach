@@ -16,7 +16,6 @@ import frappe
 from frappe import _
 from frappe.utils import escape_html, getdate
 
-from vertex_outreach import company_groups
 from vertex_outreach.contacts import CONTACT, CONTACTED, country_name, find_partner_records
 from vertex_outreach.identifiers import normalize_phone
 from vertex_outreach.meetings import (
@@ -205,11 +204,11 @@ def upsert_meeting_log(row, lead: str, company: str):
 
 
 def credited_win(lead: str, win_type: str, exclude: str | None = None, for_update: bool = False):
-	"""The win that counts for this partner and win type, if any, across every record linked as
-	the same company (company_groups). for_update reads the latest committed rows (a locking
-	read), not the transaction's snapshot: a win another request saved a moment ago is seen."""
+	"""The win that counts for this partner and win type, if any. for_update reads the latest
+	committed rows (a locking read), not the transaction's snapshot: a win another request saved
+	a moment ago is seen."""
 	filters = {
-		"partner": ["in", company_groups.members(lead) or [lead]],
+		"partner": lead,
 		"win_type": win_type,
 		"duplicate_of": ["is", "not set"],
 		"removed_from_source": 0,
@@ -237,24 +236,20 @@ def credited_win(lead: str, win_type: str, exclude: str | None = None, for_updat
 
 
 def dedupe_key(win) -> str | None:
-	"""company|win type while the win counts, else None. The company is the partner's group's
-	main record (the partner itself when it isn't linked), so one company counts once even when
-	it is on several records."""
+	"""partner|win type while the win counts, else None."""
 	counted = (
 		not win.get("removed_from_source")
 		and not win.get("duplicate_of")
 		and win.get("review_status") not in NOT_COUNTED
 	)
 	if counted and win.get("partner") and win.get("win_type"):
-		return f"{company_groups.main_of(win.get('partner'))}|{win.get('win_type')}"
+		return f"{win.get('partner')}|{win.get('win_type')}"
 	return None
 
 
 def lock_partner(lead: str):
-	"""Hold the company's main record until the transaction ends: wins for the company (on any of
-	its linked records) are saved one at a time."""
-	main = company_groups.main_of(lead) or lead
-	frappe.db.sql(f"select `name` from `tab{CONTACT}` where `name` = %s for update", main)  # noqa: S608
+	"""Hold the partner's row until the transaction ends: wins for it are saved one at a time."""
+	frappe.db.sql(f"select `name` from `tab{CONTACT}` where `name` = %s for update", lead)  # noqa: S608
 
 
 def remove_win(name: str):

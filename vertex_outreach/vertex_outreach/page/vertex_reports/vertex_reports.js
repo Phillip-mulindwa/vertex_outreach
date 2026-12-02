@@ -101,7 +101,7 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 			"These companies were met before and have a meeting logged on the day of their SLA or portal. If there was no meeting that day, open Correct report and move them to SLAs signed and portals given."
 		)}</p></div></div>${list
 			.map(
-				(q, i) => `<div class="i"><div><div class="a">${vertex_outreach.company_link(q.company, q.partner)} · ${esc(q.label)}, ${esc(ui.uk_date(q.date))}</div>
+				(q, i) => `<div class="i"><div><div class="a">${esc(q.company)} · ${esc(q.label)}, ${esc(ui.uk_date(q.date))}</div>
 					<div class="b">${esc(__("Logged as {0}{1} · {2}", [q.status, q.type ? ` (${q.type})` : "", q.wins]))}</div>
 					<div class="b vx-muted">${esc(__("Met before on {0}", [ui.uk_date(q.earlier)]))}</div></div>
 					<button type="button" class="vx-go vx-linkbtn" data-sla-only="${i}">${__("Correct report")}</button></div>`
