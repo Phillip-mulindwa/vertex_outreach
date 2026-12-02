@@ -138,10 +138,11 @@ class TestLeadsSeeIt(CancelTestCase):
 	def test_sending_the_report_again_never_brings_it_back(self):
 		self.booked(self.amina, "hello@kite-cw.example", "Kite School")
 		self.cancel(self.sla)
-		rows = self.report()["rows"]
-		kite = self.row(rows, "Kite School")
+		d = self.report()
+		self.assertEqual(d["win_rows"], [])  # nothing counted that day any more
+		kite = self.win_row(self.lead_of("hello@kite-cw.example"))
 		self.assertEqual((kite["sla_locked"], kite["sla_state"]["text"]), (True, "Cancelled by Operations"))
 		kite["sla"] = True  # ticked anyway
-		self.send(rows, whatsapp_cleared="Yes")
+		self.send(d["rows"], whatsapp_cleared="Yes", win_rows=[kite])
 		self.assertEqual(frappe.db.get_value(WIN, self.sla, "review_status"), "Cancelled")
 		self.assertEqual(self.slas(), 0)

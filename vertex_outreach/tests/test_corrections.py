@@ -120,19 +120,20 @@ class TestManagerCorrection(CorrectionTestCase):
 		self.assertTrue(d["editable"] and d["correction"])
 		rows = d["rows"]
 		self.row(rows, "Elm Academy")["outcome"] = "No-show"
-		self.row(rows, "Kite School")["sla"] = True
 		rows = [r for r in rows if r["company"] != "Kite School"] + [self.row(rows, "Kite School")]
+		signed = [self.win_row(self.lead_of("hello@kite-cr.example"), self.dina, sla=True)]
 		with self.assertRaises(frappe.ValidationError):
-			self.send(rows, self.dina, date=FRIDAY, team="Team 1")
+			self.send(rows, self.dina, date=FRIDAY, team="Team 1", win_rows=signed)
 		frappe.clear_messages()
-		result = self.send(rows, self.dina, date=FRIDAY, team="Team 1", reason="Tess asked: Elm didn't show")
+		result = self.send(rows, self.dina, date=FRIDAY, team="Team 1", reason="Tess asked: Elm didn't show",
+			win_rows=signed)
 		self.assertEqual(result["message"], "Report corrected for 27/11/2026")
 
 		doc = frappe.get_doc(DR.CORRECTION, {"team": "Team 1", "report_date": FRIDAY})
 		self.assertEqual((doc.status, doc.corrected_by, doc.reason), (DR.CORRECTED, self.dina,
 			"Tess asked: Elm didn't show"))
 		self.assertIn("Elm Academy: What happened changed from Held to No-show", doc.changes)
-		self.assertIn("Kite School: SLA signed ticked", doc.changes)
+		self.assertIn("Added Kite School to SLAs signed and portals given", doc.changes)
 		self.assertEqual(frappe.db.count(DR.CORRECTION), 1)  # the request was closed by it
 		elm = frappe.db.get_value(MEETING, {"company": "Elm Academy"}, "name")
 		self.assertTrue(frappe.db.exists("Version", {"ref_doctype": MEETING, "docname": elm}))
