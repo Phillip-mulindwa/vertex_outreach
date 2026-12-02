@@ -2479,3 +2479,296 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 .vertex-ui .vx-more {
 	margin-top: 14px;
 }
+
+/* Company search (Dashboard, My Work, company page) */
+.vertex-ui .vx-cs {
+	position: relative;
+	width: 100%;
+	max-width: 560px;
+}
+.vertex-ui .vx-cs.compact {
+	max-width: 340px;
+	min-width: 220px;
+}
+.vertex-ui .vx-cs-input {
+	width: 100%;
+	min-height: 44px;
+	padding: 10px 14px;
+	border: 1px solid var(--vx-line);
+	border-radius: 12px;
+	background: var(--vx-panel);
+	color: var(--vx-ink);
+	font: inherit;
+	font-family: var(--vx-font);
+}
+.vertex-ui .vx-cs-input:focus {
+	outline: 2px solid var(--vx-brand);
+	outline-offset: 1px;
+	border-color: var(--vx-brand);
+}
+.vertex-ui .vx-cs-list {
+	position: absolute;
+	z-index: 30;
+	left: 0;
+	right: 0;
+	top: calc(100% + 6px);
+	max-height: 420px;
+	overflow-y: auto;
+	background: var(--vx-panel);
+	border: 1px solid var(--vx-line);
+	border-radius: 14px;
+	box-shadow: 0 8px 24px rgba(15, 46, 33, 0.14);
+	padding: 6px;
+}
+.vertex-ui .vx-cs.compact .vx-cs-list {
+	min-width: 420px;
+	left: auto;
+}
+.vertex-ui .vx-cs-item {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	color: var(--vx-body);
+	text-decoration: none;
+}
+.vertex-ui .vx-cs-item:hover,
+.vertex-ui .vx-cs-item.on {
+	background: var(--vx-mint-2);
+	text-decoration: none;
+	color: var(--vx-body);
+}
+.vertex-ui .vx-cs-main,
+.vertex-ui .vx-cs-side {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.vertex-ui .vx-cs-side {
+	align-items: flex-end;
+	text-align: right;
+	flex: none;
+}
+.vertex-ui .vx-cs-main b {
+	color: var(--vx-ink);
+	font-weight: 600;
+}
+.vertex-ui .vx-cs-main small,
+.vertex-ui .vx-cs-side small,
+.vertex-ui .vx-cs-msg {
+	color: var(--vx-muted);
+	font-size: 12.5px;
+}
+.vertex-ui .vx-cs-main small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.vertex-ui .vx-cs-msg {
+	padding: 10px 12px;
+}
+.vertex-ui .vx-cs-bar {
+	margin-top: 18px;
+}
+.vertex-ui .vx-s-find {
+	margin: 18px 0 0;
+}
+.vertex-ui .vx-s-find .vx-cs {
+	max-width: none;
+}
+.vertex-ui a.vx-co-link {
+	color: inherit;
+	font-weight: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--vx-faint-line);
+	text-underline-offset: 2px;
+}
+.vertex-ui a.vx-co-link:hover {
+	color: var(--vx-brand-ink);
+	text-decoration-color: currentColor;
+}
+
+/* The company page */
+.vertex-ui .vx-co-head {
+	display: flex;
+	flex-direction: column;
+	gap: 22px;
+}
+.vertex-ui .vx-co-journey {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.vertex-ui .vx-co-journey li {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	color: var(--vx-muted);
+	font-size: 13px;
+	font-weight: 600;
+}
+.vertex-ui .vx-co-journey i {
+	display: block;
+	height: 8px;
+	border-radius: 999px;
+	background: var(--vx-line-2);
+}
+.vertex-ui .vx-co-journey li.done i {
+	background: var(--vx-brand);
+}
+.vertex-ui .vx-co-journey li.on i {
+	background: var(--vx-lime);
+}
+.vertex-ui .vx-co-journey li.done,
+.vertex-ui .vx-co-journey li.on {
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-co-facts {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 14px 22px;
+	margin: 0;
+}
+.vertex-ui .vx-co-facts dt {
+	color: var(--vx-muted);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+.vertex-ui .vx-co-facts dd {
+	margin: 2px 0 0;
+	color: var(--vx-ink);
+	overflow-wrap: anywhere;
+}
+.vertex-ui .vx-co-warn {
+	background: var(--vx-amber-bg);
+	border-color: var(--vx-amber-bg);
+	color: var(--vx-note-ink);
+}
+.vertex-ui .vx-co-warn h3 {
+	margin: 0 0 10px;
+	font-size: 15px;
+	font-weight: 700;
+	color: var(--vx-note-ink);
+}
+.vertex-ui .vx-co-warn ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.vertex-ui .vx-co-warn li {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+}
+.vertex-ui .vx-co-warn svg {
+	flex: none;
+	margin-top: 2px;
+}
+.vertex-ui .vx-co-side {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	min-width: 0;
+}
+.vertex-ui .vx-co-events,
+.vertex-ui .vx-co-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.vertex-ui .vx-co-ev {
+	display: grid;
+	grid-template-columns: 92px minmax(0, 1fr);
+	gap: 14px;
+	padding: 12px 0;
+	border-top: 1px solid var(--vx-line-2);
+}
+.vertex-ui .vx-co-ev:first-child {
+	border-top: 0;
+	padding-top: 0;
+}
+.vertex-ui .vx-co-ev-date {
+	color: var(--vx-muted);
+	font-size: 13px;
+}
+.vertex-ui .vx-co-ev-line {
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-co-kind {
+	font-weight: 700;
+	margin-right: 4px;
+}
+.vertex-ui .vx-co-ev-detail,
+.vertex-ui .vx-co-ev-reason {
+	margin-top: 4px;
+	font-size: 13px;
+	color: var(--vx-body);
+}
+.vertex-ui .vx-co-ev-reason {
+	color: var(--vx-muted);
+	font-style: italic;
+}
+.vertex-ui .vx-co-ev-act {
+	margin-top: 6px;
+	display: flex;
+	gap: 14px;
+}
+.vertex-ui .vx-co-ev.muted {
+	background: var(--vx-porcelain);
+	border-radius: 10px;
+	padding-left: 8px;
+	padding-right: 8px;
+}
+.vertex-ui .vx-co-ev.muted .vx-co-ev-line {
+	color: var(--vx-muted);
+	text-decoration: line-through;
+	text-decoration-color: var(--vx-faint-line);
+}
+.vertex-ui .vx-co-ev.muted .vx-co-ev-line .vx-pill {
+	text-decoration: none;
+}
+.vertex-ui .vx-co-list li {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 0;
+	border-top: 1px solid var(--vx-line-2);
+}
+.vertex-ui .vx-co-list li:first-child {
+	border-top: 0;
+	padding-top: 0;
+}
+.vertex-ui .vx-co-list li > span {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.vertex-ui .vx-co-list small {
+	color: var(--vx-muted);
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+	.vertex-ui .vx-co-journey {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.vertex-ui .vx-co-ev {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 4px;
+	}
+	.vertex-ui .vx-cs.compact,
+	.vertex-ui .vx-cs.compact .vx-cs-list {
+		min-width: 0;
+		max-width: none;
+	}
+}

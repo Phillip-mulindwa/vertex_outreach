@@ -8,6 +8,7 @@
   "company_section",
   "organization",
   "organization_key",
+  "company_group",
   "column_break_company",
   "country",
   "contact_section",
@@ -55,6 +56,15 @@
    "no_copy": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "company_group",
+   "fieldtype": "Link",
+   "options": "Outreach Contact",
+   "label": "Same company as",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The main record of this company, when several records were linked as the same company on the company page."
   },
   {
    "fieldname": "column_break_company",
@@ -218,7 +228,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-27 10:00:00.000000",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",

@@ -123,7 +123,7 @@ def report_rows(report: str | None = None, day: str | None = None) -> dict:
 	rows = frappe.get_all(
 		"Report Import Row",
 		filters=filters,
-		fields=["row_number", "status", "messages", "company", "staff", "row_date", "report_import"],
+		fields=["row_number", "status", "messages", "company", "staff", "row_date", "report_import", "partner"],
 		order_by="report_import, row_number",
 		limit=500,
 	)
@@ -133,6 +133,7 @@ def report_rows(report: str | None = None, day: str | None = None) -> dict:
 			{
 				"row": r.row_number,
 				"company": r.company or "",
+				"partner": r.partner or None,
 				"staff": names.get(r.staff) or r.staff or "",
 				"date": str(r.row_date) if r.row_date else None,
 				"needs_fixing": r.status == "Error",
@@ -190,7 +191,7 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 		filters=filters,
 		or_filters=or_filters,
 		fields=["name", "company", "win_type", "win_date", "credited_to", "review_status", "removed_from_source",
-			"duplicate_of", "source", "claim_reason", "team", "cancelled_by", "cancelled_on", "cancel_reason"],
+			"duplicate_of", "source", "claim_reason", "team", "cancelled_by", "cancelled_on", "cancel_reason", "partner"],
 		order_by="win_date desc, creation desc",
 		start=start,
 		page_length=page_length,
@@ -210,6 +211,7 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 			{
 				"id": r.name,
 				"company": r.company or "",
+				"partner": r.partner or None,
 				"what": _("SLA signed") if r.win_type == wins.SLA_SIGNED else _("Portal given"),
 				"date": str(r.win_date) if r.win_date else None,
 				"by": names.get(r.credited_to) or r.credited_to,
@@ -237,7 +239,7 @@ def pending_claims() -> dict:
 	claims = frappe.get_all(
 		"Partner Win",
 		filters=WIN_STATUS_FILTERS["review"],
-		fields=["name", "company", "win_type", "win_date", "credited_to", "duplicate_of", "claim_reason"],
+		fields=["name", "company", "win_type", "win_date", "credited_to", "duplicate_of", "claim_reason", "partner"],
 		order_by="creation",
 		limit=200,
 	)
@@ -258,6 +260,7 @@ def pending_claims() -> dict:
 			{
 				"id": c.name,
 				"company": c.company or "",
+				"partner": c.partner or None,
 				"what": _("SLA signed") if c.win_type == wins.SLA_SIGNED else _("Portal given"),
 				"date": str(c.win_date) if c.win_date else None,
 				"claimed_by": person(c.credited_to),

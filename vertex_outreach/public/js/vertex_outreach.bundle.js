@@ -15,3 +15,4 @@ import "./wins";
 import "./standings";
 import "./manage";
 import "./daily_report";
+import "./company";
