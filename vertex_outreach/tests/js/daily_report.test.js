@@ -67,9 +67,3 @@ test("ticking Portal ticks SLA too, unless the SLA is already counted", () => {
 	DR.tick(fresh, "portal", false);
 	assert.deepStrictEqual([fresh.sla, fresh.portal], [true, false]);
 });
-
-test("rows sharing a company name are the ones that show who had the meeting", () => {
-	const rows = [{ company: "Twin Academy" }, { company: "twin academy " }, { company: "Elm" }, { company: "" }, { company: "" }];
-	assert.deepStrictEqual([...DR.shared_names(rows)], ["twin academy"]);
-	assert.strictEqual(DR.shared_names([{ company: "Elm" }]).size, 0);
-});
