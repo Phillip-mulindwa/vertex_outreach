@@ -9,9 +9,21 @@
 // panel (figures, goals, people and recent entries).
 // With opts.metric_tabs (the dashboard) the race has a tab per metric (Meetings, New, Second, SLAs,
 // Portal): each lane then shows that metric's progress against the team's goal for the period
-// ("10 of 16 today", "Week so far: 30 of 80 (16 a day)") and its place on it, and opts.head
-// draws the headline for the same metric.
+// ("10 of 16 today", "Week so far: 30 of 80 (16 a day)") and its place on it, the lanes are in
+// the order of that place (race_order), and opts.head draws the headline for the same metric.
 frappe.provide("vertex_outreach");
+
+// The lanes in the order of the selected metric's ranking: 1st at the top, teams without a place
+// on it (no goal) last. Teams on the same place keep the overall order (the server's); without a
+// metric (no tabs) the overall order is kept as it is.
+vertex_outreach.race_order = function (rows, metric) {
+	if (!metric) return rows.slice();
+	const place = (r) => {
+		const c = r.race && r.race[metric];
+		return c && c.target != null && c.position ? c.position : Infinity;
+	};
+	return rows.map((r, i) => ({ r, i })).sort((a, b) => place(a.r) - place(b.r) || a.i - b.i).map((x) => x.r);
+};
 
 vertex_outreach.race_panel = function ($parent, opts = {}) {
 	const ui = vertex_outreach.ui;
@@ -108,7 +120,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		).toggle(!!(opts.show_me && me));
 		$race.find(".vx-lanes").html(
 			data.rows.length
-				? data.rows.map((r) => lane(r, data)).join("")
+				? vertex_outreach.race_order(data.rows, opts.metric_tabs ? state.metric : null).map((r) => lane(r, data)).join("")
 				: `<div class="vx-race-empty">${__("No active teams.")}</div>`
 		);
 		$race.find(".vx-race-foot").html(`

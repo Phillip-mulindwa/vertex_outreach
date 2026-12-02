@@ -6,7 +6,8 @@
 The screen has two separate sections:
 
 - Today's meetings: the team's meetings already booked for the report date, and more companies
-  from a pasted list. One row per company: what happened (Held, No-show, Rescheduled), the meeting
+  from a pasted list. One row per Meeting Log (two meetings with one company, or two companies
+  with the same name, are two rows, never merged): what happened (Held, No-show, Rescheduled), the meeting
   type (set from the company's history) and the day's tasks. Only this section makes Meeting Logs
   and counts toward meetings held, new, second, follow-up and no-shows.
 - SLAs signed and portals given: its own pasted list (and the wins recorded during the day). Each
@@ -162,6 +163,12 @@ def row_key(team: str, day, company_key: str) -> str:
 	return hashlib.sha256(f"my-work|{team}|{day}|{company_key}".encode()).hexdigest()[:32]
 
 
+def meeting_key(team: str, day, meeting: str) -> str:
+	"""The key of a meeting row for a company that already has a row in Today's meetings (another
+	Meeting Log with it that day, e.g. a second person's meeting): one row per Meeting Log."""
+	return row_key(team, day, f"meeting|{meeting}")
+
+
 def win_key(team: str, day, company_key: str) -> str:
 	"""The key of a company's row in SLAs signed and portals given (its Partner Wins carry it).
 	Never the meeting row's key, so a company may be in both sections."""
@@ -289,6 +296,8 @@ def blank_row(company: str, contact: str, staff: str, earlier: int, **values) ->
 		"company": company,
 		"contact": contact,
 		"staff": staff,
+		# who had the meeting (shown when a company has more than one row)
+		"person": "",
 		"meeting": None,
 		"outcome": N.HELD,
 		"new_date": None,
@@ -370,9 +379,10 @@ def fill_win_states(rows: list[dict], team: str, day) -> list[dict]:
 
 
 def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
-	"""The team's day, one row per company in each section: its meetings on `day` (booked,
-	logged or sent before) for Today's meetings, and its SLAs and portals that day for SLAs signed
-	and portals given. A company may be in both (met today and signed today)."""
+	"""The team's day: one row per Meeting Log on `day` (booked, logged, uploaded or sent before)
+	for Today's meetings, never merged, so two meetings with one company (two people, or two
+	records with the same name) are two rows; and one row per company with SLAs and portals that
+	day for SLAs signed and portals given. A company may be in both (met today and signed today)."""
 	meetings = frappe.get_all(
 		MEETING_LOG,
 		filters={"team": team, "meeting_date": getdate(day), "removed_from_source": 0,
@@ -396,18 +406,31 @@ def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
 	}
 	earlier = history_counts(sorted({m.lead for m in meetings}), day)
 	sent = sent_rows(team, day)
-	rows: dict[str, dict] = {}
+	from vertex_outreach.operations.setup import full_names_of
+
+	people = full_names_of({m.staff for m in meetings if m.staff})
+	# keys already sent stay with their meeting; a company's first other meeting takes the
+	# company's key, any further one its own (meeting_key)
+	reserved = {m.import_row_key for m in meetings if m.import_row_key in sent}
+	used: set[str] = set()
+	rows = []
 	for m in meetings:
-		if m.lead in rows:
-			continue
+		if m.import_row_key in sent and m.import_row_key not in used:
+			key = m.import_row_key
+		elif (lead_key := row_key(team, day, m.lead)) not in reserved and lead_key not in used:
+			key = lead_key
+		else:
+			key = meeting_key(team, day, m.name)
+		used.add(key)
 		c = contacts.get(m.lead) or frappe._dict()
 		raw = sent.get(m.import_row_key) or {}
-		rows[m.lead] = blank_row(
+		rows.append(blank_row(
 			c.organization or m.company or "",
 			c.email or c.whatsapp or m.email or m.number or "",
 			m.staff,
 			earlier.get(m.lead, 0),
-			key=m.import_row_key if m.import_row_key in sent else row_key(team, day, m.lead),
+			key=key,
+			person=people.get(m.staff) or m.staff or "",
 			lead=m.lead,
 			meeting=m.name,
 			outcome=STATUS_OF.get(m.status, N.HELD),
@@ -415,7 +438,7 @@ def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
 			new_date=raw.get("new_date"),
 			wa_group=bool(m.whatsapp_group_created),
 			email_sla=bool(m.follow_up_email_sent),
-		)
+		))
 	won: dict[str, dict] = {}
 	for w in day_wins:
 		if w.partner in won:
@@ -423,7 +446,7 @@ def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
 		c = contacts.get(w.partner) or frappe._dict()
 		won[w.partner] = blank_win_row(c.organization or w.company or "", c.email or c.whatsapp or "", w.credited_to,
 			key=win_key(team, day, w.partner), lead=w.partner)
-	return list(rows.values()), fill_win_states(list(won.values()), team, day)
+	return rows, fill_win_states(list(won.values()), team, day)
 
 
 def sent_rows(team: str, day) -> dict[str, dict]:
@@ -716,9 +739,11 @@ def check_row(raw: dict, team: str, day, members: set[str], staff: str) -> frapp
 	if row.lead and not frappe.db.exists(CONTACT, row.lead):
 		frappe.throw(_("That company is no longer in the system. Add it again."))
 	expected = row_key(team, day, company_key_of(row))
-	# a row sent before keeps its key (a signed partner's or new company's is kept on its meeting)
+	# a row sent before keeps its key (a signed partner's or new company's is kept on its meeting);
+	# a company's second meeting of the day has its own (meeting_key, see team_rows)
 	sent_key = row.meeting and frappe.db.get_value(MEETING_LOG, row.meeting, "import_row_key")
-	row.key = row.key if row.key and row.key == sent_key else expected
+	allowed = {sent_key, meeting_key(team, day, row.meeting)} if row.meeting else set()
+	row.key = row.key if row.key and row.key in allowed else expected
 	if row.outcome == N.RESCHEDULED:
 		row.new_date = getdate(row.new_date) if row.new_date else None
 		if not row.new_date:
@@ -1086,7 +1111,7 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 
 	checked, checked_wins, problems = [], [], []
 	failed_leads: set[str] = set()
-	seen = set()
+	seen, seen_meetings = set(), set()
 	for section, raws, check, out in ((MEETINGS, raw_rows, check_row, checked), (WINS, raw_wins, check_win_row,
 		checked_wins)):
 		for raw in raws:
@@ -1100,6 +1125,12 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 				if section == WINS and raw.get("lead"):
 					failed_leads.add(raw["lead"])
 				continue
+			if row.meeting:
+				if row.meeting in seen_meetings:  # the same meeting twice: once is enough
+					continue
+				seen_meetings.add(row.meeting)
+				if row.key in seen:  # another meeting with the same company: a row of its own
+					row.key = meeting_key(team, day, row.meeting)
 			if row.key in seen:  # the same company twice in a section: once is enough
 				continue
 			seen.add(row.key)
