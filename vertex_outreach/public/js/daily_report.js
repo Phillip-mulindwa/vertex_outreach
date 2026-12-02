@@ -65,6 +65,17 @@ frappe.provide("vertex_outreach");
 		return __("SLAs signed: {0} · Portals given: {1}", [c.slas, c.portal]);
 	}
 
+	// Today's meetings has one row per meeting: the rows whose company name is on another row too
+	// (two people's meetings, or two records with the same name) show who had each meeting
+	function shared_names(rows) {
+		const seen = new Map();
+		for (const r of rows) {
+			const name = String(r.company || "").trim().toLowerCase();
+			if (name) seen.set(name, (seen.get(name) || 0) + 1);
+		}
+		return new Set([...seen].filter(([, n]) => n > 1).map(([name]) => name));
+	}
+
 	// Ticking Portal ticks SLA too, unless the company's SLA is already counted
 	function tick(row, box, on) {
 		row[box] = on;
@@ -323,8 +334,9 @@ frappe.provide("vertex_outreach");
 				<span>${esc(label)}</span></label>`;
 		}
 
-		function company_html(r) {
-			return `<td class="vx-dr-co" data-label="${__("Company")}"><b>${esc(r.company)}</b>${r.contact ? `<small>${esc(r.contact)}</small>` : ""}`;
+		function company_html(r, with_person) {
+			const details = [r.contact, with_person && r.person ? __("Met by {0}", [r.person]) : ""].filter(Boolean).join(" · ");
+			return `<td class="vx-dr-co" data-label="${__("Company")}"><b>${esc(r.company)}</b>${details ? `<small>${esc(details)}</small>` : ""}`;
 		}
 
 		function draw_rows(section) {
@@ -337,12 +349,13 @@ frappe.provide("vertex_outreach");
 				return;
 			}
 			const editable = state.data.editable;
+			const shared = shared_names(rows);
 			$rows.html(`<table class="vx-dr-table">
 				<thead><tr><th>${__("Company")}</th><th>${__("What happened")}</th><th>${__("Type")}</th><th>${__("WhatsApp group created")}</th><th>${__("Email and draft SLA sent")}</th><th><span class="sr-only">${__("Change")}</span></th></tr></thead>
 				<tbody>${rows
 					.map(
 						(r, i) => `<tr class="vx-dr-row" data-i="${i}">
-						${company_html(r)}</td>
+						${company_html(r, shared.has(String(r.company || "").trim().toLowerCase()))}</td>
 						<td data-label="${__("What happened")}"><div class="vx-dr-outcome"></div>${r.outcome === RESCHEDULED ? `<label class="vx-s-field vx-dr-new-date"><span>${__("New date")}</span></label>` : ""}</td>
 						<td data-label="${__("Type")}">${
 							r.outcome === NO_SHOW
@@ -707,4 +720,5 @@ frappe.provide("vertex_outreach");
 	vertex_outreach.daily_report.wins_text = wins_text;
 	vertex_outreach.daily_report.tick = tick;
 	vertex_outreach.daily_report.unticked = unticked;
+	vertex_outreach.daily_report.shared_names = shared_names;
 })();
