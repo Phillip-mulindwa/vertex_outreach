@@ -19,10 +19,9 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from vertex_outreach import company_groups
 from vertex_outreach.contacts import CONTACT
 from vertex_outreach.meetings import only_for
-from vertex_outreach.operations import company, goals, metrics, paste, targets, wins
+from vertex_outreach.operations import goals, metrics, paste, targets, wins
 from vertex_outreach.operations.distribute import NOT_COUNTED, STAGES
 
 QUICK, BULK = "Quick", "Bulk"
@@ -134,8 +133,6 @@ def get_home() -> dict:
 			"log_meeting": user == "Administrator" or not set(_meeting_roles()).isdisjoint(frappe.get_roles(user)),
 			# the Team standings card (standings.my_work_standings): team leads
 			"standings": "Team Lead" in frappe.get_roles(user),
-			# company search (operations.company): managers, and anyone in a team for its companies
-			"search": company.may_search(user),
 		},
 	}
 
@@ -415,11 +412,10 @@ def credits_for(leads: list[str]) -> dict[tuple[str, str], dict]:
 	distribute.credited_win: the earliest that isn't a duplicate, rejected, replaced or removed)."""
 	if not leads:
 		return {}
-	groups = company_groups.groups_of(leads)  # a company linked on several records counts once
 	rows = frappe.get_all(
 		wins.PARTNER_WIN,
 		filters={
-			"partner": ["in", sorted({m for g in groups.values() for m in g} | set(leads))],
+			"partner": ["in", leads],
 			"duplicate_of": ["is", "not set"],
 			"removed_from_source": 0,
 			"review_status": ["not in", list(NOT_COUNTED)],
@@ -427,15 +423,9 @@ def credits_for(leads: list[str]) -> dict[tuple[str, str], dict]:
 		fields=["partner", "win_type", "credited_to", "win_date", "creation", "team"],
 		order_by="win_date asc, creation asc",
 	)
-	first = {}
-	for r in rows:
-		first.setdefault((r.partner, r.win_type), r)
 	out = {}
-	for lead in leads:
-		for win_type in wins.WIN_TYPES:
-			found = [first[(m, win_type)] for m in groups.get(lead, [lead]) if (m, win_type) in first]
-			if found:
-				out[(lead, win_type)] = min(found, key=lambda r: (r.win_date, r.creation))
+	for r in rows:
+		out.setdefault((r.partner, r.win_type), r)
 	return out
 
 

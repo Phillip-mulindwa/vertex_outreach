@@ -24,7 +24,7 @@ frappe.provide("vertex_outreach");
 						? `<ul class="vx-side-list">${d.claims
 								.map(
 									(c, i) => `<li class="vx-claim" data-i="${i}">
-										<div><b>${vertex_outreach.company_link(c.company, c.partner)}</b> · ${esc(c.what)} <small>${esc(day_text(c.date))}</small></div>
+										<div><b>${esc(c.company)}</b> · ${esc(c.what)} <small>${esc(day_text(c.date))}</small></div>
 										<p class="vx-small">${__("Claimed by {0} ({1})", [esc(c.claimed_by.name), esc(c.claimed_by.team)])}${
 											c.counted_for ? ` · ${__("counted for {0} ({1}) on {2}", [esc(c.counted_for.name), esc(c.counted_for.team), esc(day_text(c.counted_on))])}` : ""
 										}</p>
@@ -75,7 +75,7 @@ frappe.provide("vertex_outreach");
 				d.rows.length
 					? `<ul class="vx-side-list">${d.rows
 							.map(
-								(r) => `<li><div><b>${__("Row {0}", [r.row])}</b> ${vertex_outreach.company_link(r.company, r.partner)} <span class="vx-pill ${r.needs_fixing ? "miss" : "warn"}">${
+								(r) => `<li><div><b>${__("Row {0}", [r.row])}</b> ${esc(r.company)} <span class="vx-pill ${r.needs_fixing ? "miss" : "warn"}">${
 									r.needs_fixing ? __("Needs fixing") : __("Worth a look")
 								}</span></div><p class="vx-small">${esc(r.reason)}</p><small class="vx-muted">${esc(r.staff)} · ${esc(day_text(r.date))}</small></li>`
 							)

@@ -47,7 +47,6 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
 					${report_line(d, sent)}</p>
 			</section>
-			${d.can.search ? `<section class="vx-s-find" aria-label="${__("Find a company")}"></section>` : ""}
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
 				${
 					d.can.report
@@ -69,7 +68,6 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${recent_html(d.recent)}
 			</section>
 			<input type="file" class="vx-s-file" accept=".xlsx,.csv" hidden>`);
-		if (d.can.search) vertex_outreach.company_search($main.find(".vx-s-find"), { placeholder: __("Find one of your team's companies") });
 	}
 
 	// Today's targets: the team's daily checklist (operations/targets.py), each item ticked when
@@ -397,7 +395,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		function company_row(c, i, date, d) {
 			const others = [c.sla, c.portal].filter((x) => x && x.state === "other");
 			return `<li class="vx-s-co">
-				<div class="vx-s-what"><b>${vertex_outreach.company_link(c.company, c.lead)}</b>
+				<div class="vx-s-what"><b>${esc(c.company)}</b>
 					<small>${c.last_meeting ? __("Last met {0}", [ui.uk_date(c.last_meeting)]) : ""} · ${esc(c.stage)}</small>
 					${others
 						.map(
