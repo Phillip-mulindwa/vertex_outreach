@@ -71,11 +71,14 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 	leads = team_leads()
 	names = full_names_of({r.uploaded_by for r in rows})
 	teams = metrics.user_teams()
-	from vertex_outreach.operations.daily_report import correction_requests
+	from vertex_outreach.operations.daily_report import correction_requests, sla_only_meetings
 
 	return {
 		# team leads' requests to correct a report (Correct report opens it in place)
 		"requests": correction_requests([team] if team else None),
+		# a meeting logged on the day of an SLA or portal, for a company met before: likely added
+		# only for the SLA, to move to SLAs signed and portals given with Correct report
+		"sla_only": sla_only_meetings([team] if team else None),
 		"total": total,
 		"start": start,
 		"page_length": page_length,

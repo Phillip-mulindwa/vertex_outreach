@@ -2117,6 +2117,36 @@
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 }
+/* the two sections: Today's meetings, and SLAs signed and portals given */
+.vertex-ui .vx-dr-sums {
+	margin: 0 0 14px;
+}
+.vertex-ui .vx-dr-sums .vx-dr-summary {
+	margin: 0;
+}
+.vertex-ui .vx-dr-sums .vx-dr-summary + .vx-dr-summary {
+	margin-top: 6px;
+}
+.vertex-ui .vx-dr-section {
+	margin: 0 0 18px;
+	padding: 16px;
+	border: 1px solid var(--vx-line);
+	border-radius: 14px;
+}
+.vertex-ui .vx-dr-section h2 {
+	margin: 0 0 4px;
+	font-size: 18px;
+	font-weight: 700;
+}
+.vertex-ui .vx-dr-help {
+	margin: 0 0 12px;
+}
+.vertex-ui .vx-dr-acts .vx-s-btn + .vx-s-btn {
+	margin-left: 6px;
+}
+.vertex-ui .vx-dr-table tr.vx-dr-unticked td {
+	background: var(--vx-amber-bg);
+}
 .vertex-ui .vx-dr-note {
 	padding: 10px 12px;
 	border-radius: 10px;

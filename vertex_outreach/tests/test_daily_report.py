@@ -37,10 +37,19 @@ class ReportTestCase(GoalsTestCase):
 	def report(self, user=None, **kwargs) -> dict:
 		return self.as_user(user or self.tess, DR.get_report, **kwargs)
 
-	def send(self, rows, user=None, **kwargs) -> dict:
+	def send(self, rows, user=None, win_rows=None, **kwargs) -> dict:
+		if win_rows is not None:
+			kwargs["win_rows"] = json.dumps(win_rows)
 		result = self.as_user(user or self.tess, DR.send_report, json.dumps(rows), **kwargs)
 		metrics.clear_cache()
 		return result
+
+	def win_row(self, lead, user=None, day=FRIDAY, team="Team 1", **ticks) -> dict:
+		"""The company's row of SLAs signed and portals given, as the screen gets it."""
+		row = self.as_user(user or self.tess, DR.lead_row, lead, team, day, user or self.tess, DR.WINS)
+		for box, on in ticks.items():
+			row[box] = on
+		return row
 
 	def row(self, rows, company) -> dict:
 		return next(r for r in rows if r["company"] == company)
@@ -56,8 +65,10 @@ class TestRows(ReportTestCase):
 		self.assertEqual((d["date"], d["team"], d["sent"], d["editable"]), (FRIDAY, "Team 1", None, True))
 		self.assertEqual(sorted(r["company"] for r in d["rows"]), ["Elm Academy", "Kite School"])
 		kite = self.row(d["rows"], "Kite School")
-		self.assertEqual((kite["staff"], kite["outcome"], kite["type"], kite["sla"], kite["portal"]),
-			(self.amina, "Held", "New", False, False))
+		self.assertEqual((kite["staff"], kite["outcome"], kite["type"], kite["section"]), (self.amina, "Held", "New",
+			"meetings"))
+		self.assertNotIn("sla", kite)  # SLA and Portal are in their own section
+		self.assertEqual(d["win_rows"], [])
 		self.assertTrue(kite["meeting"])
 		self.assertEqual(self.row(d["rows"], "Elm Academy")["outcome"], "No-show")
 
@@ -68,10 +79,11 @@ class TestRows(ReportTestCase):
 		lone = self.lead(company="Birch School", email="hi@birch-dr.example")
 		self.as_user(self.brian, quick.mark, lone, SLA)
 		d = self.report()
-		row = self.row(d["rows"], "Kite School")
+		row = self.row(d["win_rows"], "Kite School")
 		self.assertEqual((row["sla"], row["sla_locked"], row["sla_state"]["text"]), (True, True, "Recorded today"))
-		self.assertTrue(self.row(d["rows"], "Birch School")["sla"])  # a win with no meeting still shows
-		self.send(d["rows"])
+		self.assertTrue(self.row(d["win_rows"], "Birch School")["sla"])  # a win with no meeting still shows
+		self.assertEqual([r["company"] for r in d["rows"]], ["Kite School"])  # Birch had no meeting
+		self.send(d["rows"], win_rows=d["win_rows"])
 		self.assertEqual(frappe.db.count(WIN, {"partner": kite, "win_type": SLA}), 1)  # never twice
 
 	def test_the_type_comes_from_the_company_s_history_and_can_be_changed(self):
@@ -148,18 +160,19 @@ class TestSending(ReportTestCase):
 		self.booked(self.brian, "info@elm-dr.example", "Elm Academy")
 		self.booked(self.amina, "info@ash-dr.example", "Ash School")
 		rows = self.report()["rows"]
-		self.row(rows, "Kite School").update(sla=True, portal=True)
 		self.row(rows, "Elm Academy").update(outcome="No-show")
 		self.row(rows, "Ash School").update(outcome="Rescheduled", new_date="2026-12-02")
+		# Kite was met today and signed today: in both sections
+		self.wins = [self.win_row(self.lead_of("hello@kite-dr.example"), sla=True, portal=True, staff=self.amina)]
 		return rows
 
 	def test_sending_creates_meetings_wins_and_report_in_exactly_once(self):
 		rows = self.day_rows()
 		before = frappe.db.count(MEETING)
-		result = self.send(rows)
+		result = self.send(rows, win_rows=self.wins)
 		self.assertTrue(result["ok"])
-		self.assertEqual(result["summary"], "1 meeting: 1 new, 0 second, 0 follow-up · 1 no-show · 1 rescheduled · "
-			"1 SLA signed · 1 portal given")
+		self.assertEqual(result["summary"], "Meetings today: 1 (1 new, 0 second, 0 follow-up) · 1 no-show · 1 rescheduled")
+		self.assertEqual(result["wins_summary"], "SLAs signed: 1 · Portals given: 1")
 		self.assertEqual(result["message"], "Report sent for 27/11/2026")
 		self.assertEqual(frappe.db.count(MEETING), before)  # booked meetings updated, none added
 		kite = self.lead_of("hello@kite-dr.example")
@@ -177,27 +190,29 @@ class TestSending(ReportTestCase):
 		self.assertEqual(str(frappe.db.get_value("ToDo", ash, "date")), "2026-12-02")
 
 	def test_only_held_meetings_count(self):
-		self.send(self.day_rows())
+		self.send(self.day_rows(), win_rows=self.wins)
 		team = metrics.per_team(FRIDAY, FRIDAY)["Team 1"]
 		self.assertEqual((team["meetings_held"], team["new"], team["no_shows"], team["rescheduled"]), (1, 1, 1, 1))
 		self.assertEqual(frappe.db.get_value(MEETING, {"company": "Elm Academy"}, "status"), "No-show")
 
 	def test_sending_again_the_same_day_changes_and_never_duplicates(self):
 		rows = self.day_rows()
-		self.send(rows)
+		self.send(rows, win_rows=self.wins)
 		counts = (frappe.db.count(MEETING), frappe.db.count(WIN), frappe.db.count(ROW), frappe.db.count(IMPORT))
 		again = self.report()
 		self.assertTrue(again["sent"] and again["editable"])
 		self.assertEqual(self.row(again["rows"], "Ash School")["new_date"], "2026-12-02")  # what was sent
-		kite = self.row(again["rows"], "Kite School")
+		kite = self.row(again["win_rows"], "Kite School")
 		self.assertTrue(kite["sla"] and kite["portal"] and not kite["sla_locked"])
-		self.send(again["rows"])  # the same report twice: nothing new
+		self.send(again["rows"], win_rows=again["win_rows"])  # the same report twice: nothing new
 		self.assertEqual((frappe.db.count(MEETING), frappe.db.count(WIN), frappe.db.count(ROW), frappe.db.count(IMPORT)),
 			counts)
 		# now change it: Kite becomes a Second meeting without portal, Elm is taken out
-		rows = [r for r in self.report()["rows"] if r["company"] != "Elm Academy"]
-		self.row(rows, "Kite School").update(type="Second", portal=False)
-		result = self.send(rows)
+		again = self.report()
+		rows = [r for r in again["rows"] if r["company"] != "Elm Academy"]
+		self.row(rows, "Kite School").update(type="Second")
+		self.row(again["win_rows"], "Kite School").update(portal=False)
+		result = self.send(rows, win_rows=again["win_rows"])
 		self.assertEqual(result["counts"]["removed"], 1)
 		kite_meeting = frappe.get_doc(MEETING, {"company": "Kite School", "meeting_date": FRIDAY})
 		self.assertEqual(kite_meeting.meeting_type, "Second")
@@ -214,10 +229,11 @@ class TestSending(ReportTestCase):
 		self.record(self.chloe, SLA, lead=oak)
 		self.booked(self.amina, "info@oak-dr.example", "Oak College")
 		rows = self.report()["rows"]
-		row = self.row(rows, "Oak College")
+		row = self.win_row(oak)
 		self.assertEqual(row["sla_state"], {"state": "other", "text": "Counted for Team 2"})
 		row["sla"] = True
-		result = self.send(rows)
+		row["staff"] = self.amina
+		result = self.send(rows, win_rows=[row])
 		self.assertEqual(result["notes"], ["1 sent to Operations to check"])
 		claim = frappe.get_doc(WIN, {"partner": oak, "credited_to": self.amina})
 		self.assertEqual((claim.review_status, claim.source), ("Pending review", wins.DAILY_REPORT))
@@ -227,8 +243,8 @@ class TestSending(ReportTestCase):
 	def test_portal_only_after_an_sla(self):
 		self.booked(self.amina, "hello@kite-dr.example", "Kite School")
 		rows = self.report()["rows"]
-		rows[0]["portal"] = True  # the screen ticks SLA too; sent without it, it is refused
-		result = self.send(rows)
+		# the screen ticks SLA too; sent without it, it is refused
+		result = self.send(rows, win_rows=[self.win_row(self.lead_of("hello@kite-dr.example"), portal=True)])
 		self.assertFalse(result["ok"])
 		self.assertIn("portal access comes after the SLA", result["problems"][0]["reason"])
 		self.assertEqual(frappe.db.count(WIN, {"partner": self.lead_of("hello@kite-dr.example")}), 0)
@@ -243,8 +259,8 @@ class TestSending(ReportTestCase):
 		self.assertIsNone(self.as_user(self.brian, quick.get_home)["report_at"])
 		dashboard.get_dashboard(date=FRIDAY)  # cached before the report
 		rows = self.report()["rows"]
-		rows[0]["sla"] = True
-		self.as_user(self.tess, DR.send_report, json.dumps(rows))  # no clearing here: the send does it
+		win_rows = json.dumps([self.win_row(self.lead_of("hello@kite-dr.example"), sla=True)])
+		self.as_user(self.tess, DR.send_report, json.dumps(rows), win_rows=win_rows)  # the send clears the numbers
 		self.assertRegex(self.as_user(self.brian, quick.get_home)["report_at"], r"^\d\d:\d\d$")  # the team's report
 		data = dashboard.get_dashboard(date=FRIDAY)
 		self.assertEqual(next(c for c in data["team_cards"] if c["team"] == "Team 1")["slas_signed"], 1)
@@ -314,7 +330,9 @@ class TestScreen(ReportTestCase):
 			"SLA signed", "Portal given", "Remove", "Which one?", "Goes to Operations to check", "Back to My Work",
 			"Change the report", "Add companies: one per line, with their name, email or WhatsApp number in any order",
 			"Add all not found", "Read as", "{0} duplicate lines merged", "All partner WhatsApp chats answered?",
-			"WhatsApp group created", "Email and draft SLA sent"):
+			"WhatsApp group created", "Email and draft SLA sent", "Today's meetings", "SLAs signed and portals given today",
+			"Move to SLAs and portals", "Tick SLA signed or Portal given, or remove this company", "Meetings today",
+			"SLAs signed: {0} · Portals given: {1}"):
 			self.assertIn(f'__("{words}', js, words)
 		# "2 duplicate lines merged" (a paste) is plain words; a duplicate win is not
 		shown = re.sub(r"[Dd]uplicate lines? merged", "", js.split("frappe.provide")[1])
