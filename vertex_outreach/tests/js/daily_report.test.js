@@ -1,8 +1,7 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Send today's report (public/js/daily_report.js): the live summary of both sections, the empty-ticks
-// check and the Portal → SLA tick.
+// Send today's report (public/js/daily_report.js): the live summary line and the Portal → SLA tick.
 //
 //	node --test vertex_outreach/tests/js/daily_report.test.js
 
@@ -22,33 +21,24 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "../../public/js/daily_repo
 const DR = context.vertex_outreach.daily_report;
 
 const row = (outcome, type, sla = false, portal = false) => ({ outcome, type, sla, portal });
-const win = (sla = false, portal = false) => ({ sla, portal });
 
-test("the summary shows meetings and SLAs separately", () => {
+test("the summary line counts only held meetings as meetings", () => {
 	const rows = [
-		...Array.from({ length: 10 }, () => row("Held", "New")),
+		...Array.from({ length: 9 }, () => row("Held", "New")),
 		...Array.from({ length: 4 }, () => row("Held", "Second")),
+		...Array.from({ length: 3 }, () => row("Held", "Follow-up")),
 		row("No-show", "New"),
 		row("No-show", "Second"),
+		row("Rescheduled", "New"),
 	];
-	const wins = [win(true, true), win(true), win(true), win(false, true)];
-	const c = DR.counts(rows, wins);
-	assert.strictEqual(DR.meetings_text(c), "Meetings today: 14 (10 new, 4 second, 0 follow-up) · 2 no-shows");
-	assert.strictEqual(DR.wins_text(c), "SLAs signed: 3 · Portals given: 2");
-	assert.strictEqual(DR.meetings_text(DR.counts([row("Held", "New"), row("Rescheduled", "New")]), false), "Meetings: 1 (1 new, 0 second, 0 follow-up) · 1 rescheduled");
-	assert.strictEqual(DR.wins_text(DR.counts([])), "SLAs signed: 0 · Portals given: 0");
-});
-
-test("only Today's meetings count as meetings, only SLAs and portals as wins", () => {
-	// a meeting row's leftover ticks never count; a win row never counts as a meeting
-	const c = DR.counts([row("Held", "New", true, true)], [{ outcome: "Held", type: "New", sla: true }]);
-	assert.deepStrictEqual([c.held, c.slas, c.portal], [1, 1, 0]);
-});
-
-test("a row of SLAs and portals needs a tick", () => {
-	assert.strictEqual(DR.unticked(win()), true);
-	assert.strictEqual(DR.unticked(win(true)), false);
-	assert.strictEqual(DR.unticked(win(false, true)), false);
+	rows[0].sla = rows[1].sla = rows[2].sla = true;
+	rows[0].portal = true;
+	assert.strictEqual(
+		DR.summary_text(DR.counts(rows)),
+		"16 meetings: 9 new, 4 second, 3 follow-up · 2 no-shows · 1 rescheduled · 3 SLAs signed · 1 portal given"
+	);
+	assert.strictEqual(DR.summary_text(DR.counts([row("Held", "New", true)])), "1 meeting: 1 new, 0 second, 0 follow-up · 1 SLA signed · 0 portal given");
+	assert.strictEqual(DR.summary_text(DR.counts([])), "0 meetings: 0 new, 0 second, 0 follow-up · 0 SLAs signed · 0 portal given");
 });
 
 test("ticking Portal ticks SLA too, unless the SLA is already counted", () => {

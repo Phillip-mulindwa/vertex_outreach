@@ -7,9 +7,6 @@
 // Correct report opens any team's report for any day in the daily report editor
 // (public/js/daily_report.js), with a reason; team leads' requests to correct a report are listed
 // on top, and the dashboard's Needs attention links here with the team and date.
-// "Meeting or only an SLA?" lists companies with an SLA or portal and a meeting logged the same
-// day, met before: likely added only for the SLA, to move to SLAs signed and portals given with
-// Correct report. Nothing is changed by itself.
 
 frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Reports"), single_column: true });
@@ -41,7 +38,6 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(reload) }).appendTo($ctrl);
 
 	const $requests = $(`<section class="vx-row" hidden><div class="vx-panel vx-att vx-requests"></div></section>`).appendTo($main);
-	const $sla_only = $(`<section class="vx-row" hidden><div class="vx-panel vx-att vx-sla-only"></div></section>`).appendTo($main);
 	const $list = $(`<section class="vx-row"><div class="vx-panel">${ui.skeleton(8)}</div></section>`).appendTo($main);
 	const $panel = $list.find(".vx-panel");
 	const $editor = $(`<section class="vx-row vx-correct" hidden></section>`).appendTo($main);
@@ -49,7 +45,6 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	// the daily report editor for one team and day, in place of the list
 	function correct(team, date) {
 		$requests.prop("hidden", true);
-		$sla_only.prop("hidden", true);
 		$list.prop("hidden", true);
 		$main.find(".vx-top").prop("hidden", true);
 		$editor.prop("hidden", false);
@@ -93,26 +88,9 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 			.join("")}`);
 	}
 
-	// likely "added only for the SLA": a meeting the same day as the SLA or portal, met before
-	function render_sla_only() {
-		const list = (state.data && state.data.sla_only) || [];
-		$sla_only.prop("hidden", !list.length || !$editor.prop("hidden"));
-		$sla_only.find(".vx-sla-only").html(`<div class="vx-ph"><div><h3>${__("Meeting or only an SLA?")}</h3><p>${__(
-			"These companies were met before and have a meeting logged on the day of their SLA or portal. If there was no meeting that day, open Correct report and move them to SLAs signed and portals given."
-		)}</p></div></div>${list
-			.map(
-				(q, i) => `<div class="i"><div><div class="a">${esc(q.company)} · ${esc(q.label)}, ${esc(ui.uk_date(q.date))}</div>
-					<div class="b">${esc(__("Logged as {0}{1} · {2}", [q.status, q.type ? ` (${q.type})` : "", q.wins]))}</div>
-					<div class="b vx-muted">${esc(__("Met before on {0}", [ui.uk_date(q.earlier)]))}</div></div>
-					<button type="button" class="vx-go vx-linkbtn" data-sla-only="${i}">${__("Correct report")}</button></div>`
-			)
-			.join("")}`);
-	}
-
 	function render() {
 		const d = state.data;
 		render_requests();
-		render_sla_only();
 		if ($team.children().length === 1) for (const t of d.teams) $team.append(`<option value="${esc(t.value)}">${esc(t.label)}</option>`);
 		$when.text(d.total === 1 ? __("1 report") : __("{0} reports", [d.total]));
 		const rows = state.rows
@@ -169,10 +147,6 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 	$panel.on("click", "[data-correct]", function () {
 		const r = state.rows[Number(this.dataset.correct)];
 		correct(r.correct.team, r.correct.date);
-	});
-	$sla_only.on("click", "[data-sla-only]", function () {
-		const q = state.data.sla_only[Number(this.dataset.slaOnly)];
-		correct(q.team, q.date);
 	});
 	$requests.on("click", "[data-request]", function () {
 		const q = state.data.requests[Number(this.dataset.request)];
