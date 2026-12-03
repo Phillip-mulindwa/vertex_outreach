@@ -133,7 +133,7 @@ class TestManagerPages(NavigationTestCase):
 		nav = rail[rail.index("const NAV = ["):rail.index("];", rail.index("const NAV = ["))]
 		keys = re.findall(r'key: "([a-z-]+)"', nav)
 		self.assertEqual(keys, ["ops-dashboard", "my-work", "vertex-goals", "check-leads", "vertex-reports", "vertex-wins",
-			"vertex-teams"])
+			"vertex-teams", "vertex-ops-lists", "vertex-import"])
 		self.assertNotIn("doctype:", nav)
 		for key in ("vertex-reports", "vertex-wins", "vertex-teams", "ops-dashboard", "vertex-goals"):
 			page = frappe.get_doc("Page", key)
@@ -146,7 +146,7 @@ class TestManagerPages(NavigationTestCase):
 			self.assertNotIn("new_doc", text, path.name)
 			self.assertNotRegex(text, r'set_route\("(List|Form)', path.name)
 			for link in re.findall(r"/app/([a-z-]+)", text):
-				self.assertIn(link, ("ops-dashboard", "my-work", "vertex-goals", "vertex-reports", "vertex-wins",
+				self.assertIn(link, ("ops-dashboard", "my-work", "vertex-goals", "vertex-reports", "vertex-wins", "vertex-ops-lists",
 					"vertex-teams"), path.name)
 
 	def test_reports_page(self):

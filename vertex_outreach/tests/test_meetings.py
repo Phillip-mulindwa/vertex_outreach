@@ -92,7 +92,12 @@ class TestDocType(MeetingTestCase):
 		self.assertEqual(
 			[f.fieldname for f in data_fields],
 			[*MEETING_FIELDS, "lead", "staff", "team", "meeting_type", "whatsapp_group_created", "follow_up_email_sent",
-				"source_import_row", "notes", "removed_from_source", "import_row_key"],
+				"source_import_row", "notes", "removed_from_source", "import_row_key",
+				# the central database's fields: shown only on saved meetings
+				"vertex_id", "booked_by", "held_by_va", "operations_meeting", "meeting_time_uk", "slot_text",
+				"meeting_number", "held_number", "label_in_sheet", "participants", "follow_up_requested",
+				"original_outcome", "outcome_confidence", "outcome_basis", "sequence_check", "outcome_confirmed_by",
+				"outcome_confirmed_on", "is_imported", "import_source"],
 		)
 		self.assertEqual(
 			[f.label for f in data_fields if not f.hidden and not f.depends_on],
@@ -116,7 +121,7 @@ class TestDocType(MeetingTestCase):
 				for f in ("status", "follow_up", "outcome")
 			},
 			{
-				"status": ("Done\nNo-show\nRescheduled\nCancelled", "Done"),
+				"status": ("Done\nNo-show\nRescheduled\nCancelled\nUpcoming\nNot recorded", "Done"),
 				"follow_up": ("Pending\nSent\nReplied\nNot needed", "Pending"),
 				"outcome": ("Undecided\nInterested\nNot interested\nSigned", "Undecided"),
 			},

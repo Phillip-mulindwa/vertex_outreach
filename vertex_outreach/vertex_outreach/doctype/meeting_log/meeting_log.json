@@ -283,7 +283,8 @@
   {
    "fieldname": "vertex_section",
    "fieldtype": "Section Break",
-   "label": "Vertex record"
+   "label": "Vertex record",
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "vertex_id",
@@ -295,39 +296,45 @@
    "in_standard_filter": 1,
    "search_index": 1,
    "no_copy": 1,
-   "description": "Permanent meeting ID (MTG-xxxxx)"
+   "description": "Permanent meeting ID (MTG-xxxxx)",
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "booked_by",
    "fieldtype": "Link",
    "label": "Booked by",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "held_by_va",
    "fieldtype": "Data",
    "label": "Held by (VA)",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "operations_meeting",
    "fieldtype": "Check",
    "label": "Operations meeting",
    "read_only": 1,
-   "default": "0"
+   "default": "0",
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "meeting_time_uk",
    "fieldtype": "Time",
    "label": "Meeting time (UK)",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "slot_text",
    "fieldtype": "Data",
    "label": "Time as written",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "column_break_vertex",
@@ -337,60 +344,70 @@
    "fieldname": "meeting_number",
    "fieldtype": "Int",
    "label": "Meeting number (booked)",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "held_number",
    "fieldtype": "Int",
    "label": "Meeting number (held)",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "label_in_sheet",
    "fieldtype": "Data",
    "label": "Label in the sheet",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "participants",
    "fieldtype": "Data",
    "label": "Partner participants",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "follow_up_requested",
    "fieldtype": "Small Text",
    "label": "Follow-up requested",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.__islocal"
   },
   {
    "fieldname": "outcome_section",
    "fieldtype": "Section Break",
-   "label": "Outcome evidence"
+   "label": "Outcome evidence",
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   },
   {
    "fieldname": "original_outcome",
    "fieldtype": "Data",
    "label": "Outcome in the export",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   },
   {
    "fieldname": "outcome_confidence",
    "fieldtype": "Data",
    "label": "Outcome confidence",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   },
   {
    "fieldname": "outcome_basis",
    "fieldtype": "Small Text",
    "label": "Outcome basis",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   },
   {
    "fieldname": "sequence_check",
    "fieldtype": "Small Text",
    "label": "Sequence check",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   },
   {
    "fieldname": "column_break_outcome",
@@ -401,13 +418,15 @@
    "fieldtype": "Link",
    "label": "Outcome confirmed by",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.outcome_confirmed_by"
   },
   {
    "fieldname": "outcome_confirmed_on",
    "fieldtype": "Datetime",
    "label": "Outcome confirmed on",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.outcome_confirmed_by"
   },
   {
    "fieldname": "is_imported",
@@ -415,13 +434,15 @@
    "label": "From the partner data export",
    "read_only": 1,
    "default": "0",
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   },
   {
    "fieldname": "import_source",
    "fieldtype": "Small Text",
    "label": "Export source",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.is_imported || doc.outcome_confirmed_by"
   }
  ],
  "index_web_pages_for_search": 0,
