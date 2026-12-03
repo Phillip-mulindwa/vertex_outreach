@@ -596,13 +596,13 @@ def recent_entries(users: list[str], limit: int = RECENT_ENTRIES) -> list[dict]:
 	from vertex_outreach.operations.setup import full_names_of
 
 	entries = []
-	for m in frappe.get_all("Meeting Log", filters={"staff": ["in", users], "removed_from_source": 0},
+	for m in frappe.get_all("Meeting Log", filters={"staff": ["in", users], "removed_from_source": 0, "is_imported": 0},
 		fields=["company", "meeting_type", "status", "meeting_date", "staff", "creation"],
 		order_by="creation desc", limit=limit):
 		what = _("{0} meeting").format(_(m.meeting_type)) if m.meeting_type else _("Meeting")
 		entries.append({"at": m.creation, "date": str(m.meeting_date or ""), "who": m.staff,
 			"text": ", ".join(filter(None, [m.company, what, _(m.status) if m.status else None]))})
-	for w in frappe.get_all("Partner Win", filters={"credited_to": ["in", users], "removed_from_source": 0},
+	for w in frappe.get_all("Partner Win", filters={"credited_to": ["in", users], "removed_from_source": 0, "is_imported": 0},
 		fields=["company", "win_type", "win_date", "credited_to", "creation", "review_status"],
 		order_by="creation desc", limit=limit):
 		label = _("SLA signed") if w.win_type == "SLA signed" else _("Portal given")

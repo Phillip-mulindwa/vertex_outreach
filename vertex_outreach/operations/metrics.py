@@ -42,9 +42,11 @@ SOURCES = {
 	# the team's answers for the day, on its report sent from My Work
 	DAY: {"table": "tabReport Import", "user": "reported_for", "date": "report_date", "doctype": "Report Import"},
 }
+# Meetings and wins from the partner data export (is_imported) are history: they show on company
+# pages but never count towards goals, standings, the race or Today's targets.
 BASE = {
-	MEETING: "`removed_from_source` = 0",
-	WIN: "`removed_from_source` = 0 and ifnull(`duplicate_of`, '') = '' "
+	MEETING: "`removed_from_source` = 0 and `is_imported` = 0",
+	WIN: "`removed_from_source` = 0 and `is_imported` = 0 and ifnull(`duplicate_of`, '') = '' "
 	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded', 'Cancelled')",
 	REPORT: "`status` in ('Imported', 'Updated', 'Warning', 'Duplicate')",
 	DAY: f"`template` = '{MY_WORK_TEMPLATE}' and ifnull(`whatsapp_cleared`, '') != ''",

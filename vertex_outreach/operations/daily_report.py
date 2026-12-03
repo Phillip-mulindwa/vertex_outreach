@@ -341,7 +341,7 @@ def fill_win_states(rows: list[dict], team: str, day) -> list[dict]:
 	today_wins = {}
 	for w in frappe.get_all(
 		PARTNER_WIN,
-		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0, "partner": ["in", leads],
+		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0, "is_imported": 0, "partner": ["in", leads],
 			"review_status": ["not in", list(NOT_COUNTED)]},
 		fields=["name", "partner", "win_type", "source", "review_status"],
 		order_by="creation",
@@ -385,7 +385,7 @@ def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
 	day for SLAs signed and portals given. A company may be in both (met today and signed today)."""
 	meetings = frappe.get_all(
 		MEETING_LOG,
-		filters={"team": team, "meeting_date": getdate(day), "removed_from_source": 0,
+		filters={"team": team, "meeting_date": getdate(day), "removed_from_source": 0, "is_imported": 0,
 			"status": ["!=", N.CANCELLED], "lead": ["is", "set"]},
 		fields=["name", "lead", "company", "email", "number", "staff", "status", "meeting_type", "import_row_key",
 			"whatsapp_group_created", "follow_up_email_sent"],
@@ -393,7 +393,7 @@ def team_rows(team: str, day) -> tuple[list[dict], list[dict]]:
 	)
 	day_wins = frappe.get_all(
 		PARTNER_WIN,
-		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0,
+		filters={"team": team, "win_date": getdate(day), "removed_from_source": 0, "is_imported": 0,
 			"review_status": ["not in", list(NOT_COUNTED)], "partner": ["is", "set"]},
 		fields=["name", "partner", "company", "credited_to"],
 		order_by="creation",
@@ -805,7 +805,7 @@ def report_win(p, lead: str, company: str, win_type: str, claimed: bool, team: s
 		for w in frappe.get_all(
 			PARTNER_WIN,
 			filters={"partner": lead, "win_type": win_type, "win_date": p.date, "team": team,
-				"removed_from_source": 0, "review_status": ["not in", list(NOT_COUNTED)]},
+				"removed_from_source": 0, "is_imported": 0, "review_status": ["not in", list(NOT_COUNTED)]},
 			fields=["name", "import_row_key"],
 		)
 	)
@@ -972,7 +972,7 @@ def drop_unlisted_wins(team: str, day, keep: set[str], failed_leads: set[str]) -
 	gone = [
 		w.name
 		for w in frappe.get_all(PARTNER_WIN, filters={"team": team, "win_date": getdate(day), "source": wins.DAILY_REPORT,
-			"removed_from_source": 0, "review_status": ["not in", [CANCELLED]]},
+			"removed_from_source": 0, "is_imported": 0, "review_status": ["not in", [CANCELLED]]},
 			fields=["name", "import_row_key", "partner"])
 		if w.import_row_key not in keep and w.partner not in failed_leads
 	]
@@ -1505,8 +1505,8 @@ def sla_only_meetings(teams: list[str] | None = None, days: int = REVIEW_DAYS) -
 		join `tab{PARTNER_WIN}` w on w.`partner` = m.`lead` and w.`win_date` = m.`meeting_date`
 			and w.`removed_from_source` = 0 and ifnull(w.`duplicate_of`, '') = ''
 			and ifnull(w.`review_status`, '') not in %(not_counted)s
-		where m.`removed_from_source` = 0 and m.`status` != %(cancelled)s and m.`meeting_date` >= %(since)s
-			and ifnull(m.`team`, '') != '' {team_filter}
+		where m.`removed_from_source` = 0 and m.`is_imported` = 0 and m.`status` != %(cancelled)s
+			and m.`meeting_date` >= %(since)s and ifnull(m.`team`, '') != '' {team_filter}
 		group by m.`name`
 		having earlier is not null
 		order by m.`meeting_date` desc, m.`team`, m.`company`
@@ -1521,8 +1521,12 @@ def sla_only_meetings(teams: list[str] | None = None, days: int = REVIEW_DAYS) -
 		for c in frappe.get_all(CONTACT, filters={"name": ["in", [r.partner for r in rows] or [""]]},
 			fields=["name", "organization"])
 	}
+	from vertex_outreach.central.ids import company_ids
+
+	cids = company_ids([r.partner for r in rows])
 	return [
 		{"team": r.team, "label": display_team(r.team), "date": str(r.day), "partner": r.partner, "meeting": r.meeting,
+			"company_vertex_id": cids.get(r.partner) or "",
 			"company": contacts.get(r.partner) or r.company or "", "status": _(STATUS_OF.get(r.status, r.status)),
 			"type": _(r.meeting_type) if r.meeting_type else "",
 			"wins": ", ".join(_("Portal given") if t == PORTAL_GIVEN else _(t) for t in (r.win_types or "").split("|") if t),
