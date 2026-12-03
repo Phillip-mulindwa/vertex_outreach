@@ -254,6 +254,19 @@ class TestImporter(CentralTestCase):
 		self.assertTrue(doc.ownership_check)
 		self.assertEqual(report["owner_conflicts"][0]["company"], "CMP-90004")
 
+	def test_a_live_event_on_an_export_id_is_renumbered_not_overwritten(self):
+		lead = self.lead(company="Elsewhere Ltd", email="x@elsewhere-vo.example")
+		live = frappe.get_doc({"doctype": EVENT, "lead": lead, "event_type": "Note", "description": "Ours",
+			"is_imported": 0})
+		live.update({"name": "INT-990001", "creation": "2026-11-26 09:00:00", "modified": "2026-11-26 09:00:00"})
+		live.db_insert()
+		report = self.run_import()
+		self.assertEqual(report["tables"]["interactions"]["live events renumbered"], 1)
+		self.assertEqual(frappe.db.get_value(EVENT, "INT-990001", "is_imported"), 1)
+		ours = frappe.db.get_value(EVENT, {"description": "Ours"}, ["name", "lead"])
+		self.assertEqual(ours[1], lead)
+		self.assertGreater(int(ours[0].split("-")[1]), 990001)
+
 	def test_archive_emails_are_caught_by_the_dedupe(self):
 		self.run_import()
 		[row] = classify_rows([LeadInput(input="junk@junk-vo.example", email="junk@junk-vo.example")])

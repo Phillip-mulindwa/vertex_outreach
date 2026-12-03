@@ -733,6 +733,7 @@ class Importer:
 	def import_events(self):
 		t = self.table("interactions")
 		existing = set(frappe.get_all(EVENT, filters={"is_imported": 1}, pluck="name"))
+		live = set(frappe.get_all(EVENT, filters={"is_imported": 0}, pluck="name"))
 		for e in self.data["interactions"]:
 			t["rows"] += 1
 			iid = e["interaction_id"]
@@ -765,12 +766,22 @@ class Importer:
 				"also_recorded_in": clean(e.get("also_recorded_in")) or None,
 				"is_imported": 1,
 			})
+			if iid in live:  # a live event took this number before the import: renumber it
+				self.renumber_live_event(iid)
 			# plain rows (no hooks to run): 7,000+ events in seconds
 			now = now_datetime()
 			doc.update({"name": iid, "owner": frappe.session.user, "modified_by": frappe.session.user, "creation": now,
 				"modified": now})
 			doc.db_insert()
 			t["new"] += 1
+
+	def renumber_live_event(self, iid):
+		"""Give a live timeline event that holds an export interaction ID the next free number."""
+		from vertex_outreach.central.ids import next_ids
+
+		new = next_ids(EVENT_SERIES)[0]
+		frappe.db.sql(f"update `tab{EVENT}` set name = %s where name = %s", (new, iid))  # noqa: S608
+		self.table("interactions")["live events renumbered"] += 1
 
 	# SLA and portal
 	# --------------
