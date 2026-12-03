@@ -11,7 +11,9 @@
   "team_lead",
   "it_partner",
   "active",
-  "country"
+  "country",
+  "va_team",
+  "export_team_id"
  ],
  "fields": [
   {
@@ -63,11 +65,24 @@
    "options": "Country",
    "label": "Default country",
    "description": "Last resort only: a number without a country code is read in the partner's own country when it can be found. Leave blank to be asked."
+  },
+  {
+   "fieldname": "va_team",
+   "fieldtype": "Data",
+   "label": "VA team",
+   "description": "The two VAs who hold this team's meetings (names only: VAs are tracked elsewhere)"
+  },
+  {
+   "fieldname": "export_team_id",
+   "fieldtype": "Data",
+   "label": "Export team code",
+   "description": "The team's code in the partner data export, e.g. TEAM-RE",
+   "unique": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 18:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Team",

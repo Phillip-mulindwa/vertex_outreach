@@ -7,6 +7,55 @@
  "field_order": [
   "company_section",
   "organization",
+  "vertex_id",
+  "previous_vertex_ids",
+  "owner_section",
+  "owner_type",
+  "owner_team",
+  "owner_basis",
+  "owner_evidence",
+  "owner_since",
+  "column_break_owner",
+  "company_status",
+  "export_status",
+  "pool_assigned_on",
+  "pool_assigned_by",
+  "returned_to_pool_on",
+  "pool_reason",
+  "ownership_check",
+  "ownership_check_reason",
+  "profile_section",
+  "alternative_names",
+  "partner_type",
+  "excluded_country",
+  "country_as_written",
+  "main_contact",
+  "column_break_profile",
+  "legacy_cc_no",
+  "whatsapp_group_note",
+  "first_contact_date",
+  "last_activity_date",
+  "agreements_section",
+  "sla_status",
+  "sla_sub_status",
+  "sla_record_id",
+  "sla_sent_by",
+  "sla_first_sent",
+  "sla_last_sent",
+  "sla_source",
+  "column_break_agreements",
+  "portal_status",
+  "portal_record_id",
+  "portal_evidence",
+  "portal_source",
+  "contact_points_section",
+  "contact_points",
+  "provenance_section",
+  "is_imported",
+  "import_source",
+  "column_break_provenance",
+  "name_source",
+  "verification_status",
   "organization_key",
   "company_group",
   "column_break_company",
@@ -224,11 +273,315 @@
    "label": "Email Domain",
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "vertex_id",
+   "fieldtype": "Data",
+   "label": "Vertex ID",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "no_copy": 1,
+   "description": "Permanent company ID (CMP-xxxxx)"
+  },
+  {
+   "fieldname": "previous_vertex_ids",
+   "fieldtype": "Small Text",
+   "label": "Previous Vertex IDs",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "owner_section",
+   "fieldtype": "Section Break",
+   "label": "Owner"
+  },
+  {
+   "fieldname": "owner_type",
+   "fieldtype": "Select",
+   "label": "Owner",
+   "options": "Team\nOperations\nUnassigned",
+   "default": "Unassigned",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "owner_team",
+   "fieldtype": "Link",
+   "label": "Owner team",
+   "options": "Team",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "owner_basis",
+   "fieldtype": "Select",
+   "label": "Owner basis",
+   "options": "Met\nAssigned\nOperations\nUnassigned\nChanged by manager",
+   "default": "Unassigned",
+   "read_only": 1
+  },
+  {
+   "fieldname": "owner_evidence",
+   "fieldtype": "Small Text",
+   "label": "Owner evidence",
+   "read_only": 1
+  },
+  {
+   "fieldname": "owner_since",
+   "fieldtype": "Date",
+   "label": "Owner since",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_owner",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "company_status",
+   "fieldtype": "Select",
+   "label": "Company status",
+   "options": "New\nContacted\nReplied\nMeeting booked\nMet\nSLA sent\nSLA signed\nPortal active\nActive partner\nNo response\nDeclined\nNeeds follow-up",
+   "default": "New",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "export_status",
+   "fieldtype": "Data",
+   "label": "Status in the export",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pool_assigned_on",
+   "fieldtype": "Date",
+   "label": "Assigned from the pool on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pool_assigned_by",
+   "fieldtype": "Link",
+   "label": "Assigned from the pool by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "returned_to_pool_on",
+   "fieldtype": "Date",
+   "label": "Returned to the pool on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pool_reason",
+   "fieldtype": "Small Text",
+   "label": "Why unassigned",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ownership_check",
+   "fieldtype": "Check",
+   "label": "On the ownership check list",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "ownership_check_reason",
+   "fieldtype": "Small Text",
+   "label": "Ownership check reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "profile_section",
+   "fieldtype": "Section Break",
+   "label": "Company profile"
+  },
+  {
+   "fieldname": "alternative_names",
+   "fieldtype": "Small Text",
+   "label": "Alternative names"
+  },
+  {
+   "fieldname": "partner_type",
+   "fieldtype": "Select",
+   "label": "Partner type",
+   "options": "\nAgency\nIndividual\nUnidentified"
+  },
+  {
+   "fieldname": "excluded_country",
+   "fieldtype": "Check",
+   "label": "Excluded country",
+   "default": "0"
+  },
+  {
+   "fieldname": "main_contact",
+   "fieldtype": "Data",
+   "label": "Main contact person"
+  },
+  {
+   "fieldname": "column_break_profile",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "legacy_cc_no",
+   "fieldtype": "Data",
+   "label": "Contracted Clients register no.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "whatsapp_group_note",
+   "fieldtype": "Small Text",
+   "label": "WhatsApp group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "first_contact_date",
+   "fieldtype": "Date",
+   "label": "First contact",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_activity_date",
+   "fieldtype": "Date",
+   "label": "Last activity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "agreements_section",
+   "fieldtype": "Section Break",
+   "label": "SLA and portal"
+  },
+  {
+   "fieldname": "sla_status",
+   "fieldtype": "Select",
+   "label": "SLA status",
+   "options": "\nNot started\nSent\nSigned\nRejected\nUnclear / requires verification",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "sla_sub_status",
+   "fieldtype": "Data",
+   "label": "SLA detail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sla_record_id",
+   "fieldtype": "Data",
+   "label": "SLA record ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sla_sent_by",
+   "fieldtype": "Data",
+   "label": "SLA sent by",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sla_first_sent",
+   "fieldtype": "Date",
+   "label": "SLA first sent",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sla_last_sent",
+   "fieldtype": "Date",
+   "label": "SLA last sent",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sla_source",
+   "fieldtype": "Small Text",
+   "label": "SLA source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_agreements",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "portal_status",
+   "fieldtype": "Select",
+   "label": "Portal status",
+   "options": "\nNot invited\nInvitation sent\nAccount activated\nAccess issue\nUnknown / requires verification",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "portal_record_id",
+   "fieldtype": "Data",
+   "label": "Portal record ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "portal_evidence",
+   "fieldtype": "Small Text",
+   "label": "Portal evidence",
+   "read_only": 1
+  },
+  {
+   "fieldname": "portal_source",
+   "fieldtype": "Small Text",
+   "label": "Portal source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "contact_points_section",
+   "fieldtype": "Section Break",
+   "label": "All emails, phones and people"
+  },
+  {
+   "fieldname": "contact_points",
+   "fieldtype": "Table",
+   "label": "Contact points",
+   "options": "Company Contact Point"
+  },
+  {
+   "fieldname": "provenance_section",
+   "fieldtype": "Section Break",
+   "label": "Where this record came from"
+  },
+  {
+   "fieldname": "is_imported",
+   "fieldtype": "Check",
+   "label": "From the partner data export",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "import_source",
+   "fieldtype": "Small Text",
+   "label": "Export sources",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_provenance",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "name_source",
+   "fieldtype": "Data",
+   "label": "Name taken from",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_status",
+   "fieldtype": "Data",
+   "label": "Evidence behind the record",
+   "read_only": 1
+  },
+  {
+   "fieldname": "country_as_written",
+   "fieldtype": "Data",
+   "label": "Country as written",
+   "read_only": 1,
+   "description": "The export's country text when it isn't a country name the system knows"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 18:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",
@@ -275,11 +628,11 @@
   }
  ],
  "row_format": "Dynamic",
- "search_fields": "email,whatsapp,organization",
+ "search_fields": "vertex_id,email,whatsapp,organization,domain",
  "show_title_field_in_link": 0,
  "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "title_field": "organization",
- "track_changes": 0
+ "track_changes": 1
 }

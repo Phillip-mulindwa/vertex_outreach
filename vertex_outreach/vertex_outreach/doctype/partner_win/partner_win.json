@@ -34,7 +34,13 @@
   "column_break_manual",
   "claim_reason",
   "portal_override_by",
-  "portal_override_reason"
+  "portal_override_reason",
+  "vertex_section",
+  "vertex_id",
+  "company_vertex_id",
+  "column_break_vertex",
+  "is_imported",
+  "import_source"
  ],
  "fields": [
   {
@@ -176,7 +182,7 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "Import\nManual\nQuick\nBulk\nDaily report",
+   "options": "Import\nManual\nQuick\nBulk\nDaily report\nVertex export",
    "read_only": 1,
    "in_standard_filter": 1,
    "description": "Import: from a daily report. Manual: the single form. Quick: My Work's companies list. Bulk: a pasted list."
@@ -247,11 +253,53 @@
    "label": "Portal without an SLA: why",
    "read_only": 1,
    "depends_on": "portal_override_by"
+  },
+  {
+   "fieldname": "vertex_section",
+   "fieldtype": "Section Break",
+   "label": "Vertex record"
+  },
+  {
+   "fieldname": "vertex_id",
+   "fieldtype": "Data",
+   "label": "Vertex ID",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "search_index": 1,
+   "no_copy": 1,
+   "description": "SLA-xxxxx or PRT-xxxxx for wins from the partner data export"
+  },
+  {
+   "fieldname": "company_vertex_id",
+   "fieldtype": "Data",
+   "label": "Company ID",
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_vertex",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "is_imported",
+   "fieldtype": "Check",
+   "label": "From the partner data export",
+   "read_only": 1,
+   "default": "0",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "import_source",
+   "fieldtype": "Small Text",
+   "label": "Export source",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 18:10:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Partner Win",
@@ -315,5 +363,6 @@
  "sort_order": "DESC",
  "states": [],
  "title_field": "company",
- "track_changes": 1
+ "track_changes": 1,
+ "search_fields": "vertex_id,company_vertex_id,company"
 }

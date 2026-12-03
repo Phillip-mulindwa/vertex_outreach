@@ -36,7 +36,30 @@
   "column_break_report",
   "notes",
   "removed_from_source",
-  "import_row_key"
+  "import_row_key",
+  "vertex_section",
+  "vertex_id",
+  "booked_by",
+  "held_by_va",
+  "operations_meeting",
+  "meeting_time_uk",
+  "slot_text",
+  "column_break_vertex",
+  "meeting_number",
+  "held_number",
+  "label_in_sheet",
+  "participants",
+  "follow_up_requested",
+  "outcome_section",
+  "original_outcome",
+  "outcome_confidence",
+  "outcome_basis",
+  "sequence_check",
+  "column_break_outcome",
+  "outcome_confirmed_by",
+  "outcome_confirmed_on",
+  "is_imported",
+  "import_source"
  ],
  "fields": [
   {
@@ -139,7 +162,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Done\nNo-show\nRescheduled\nCancelled",
+   "options": "Done\nNo-show\nRescheduled\nCancelled\nUpcoming\nNot recorded",
    "default": "Done",
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -192,7 +215,7 @@
    "fieldname": "team",
    "fieldtype": "Link",
    "options": "Team",
-   "label": "Team",
+   "label": "Booking team",
    "read_only": 1,
    "search_index": 1,
    "description": "The team this was recorded for. It stays with this team when people change teams.",
@@ -256,11 +279,154 @@
    "default": "0",
    "description": "Ticked in Send today's report: the follow-up email with the draft SLA went out.",
    "depends_on": "eval:doc.import_row_key"
+  },
+  {
+   "fieldname": "vertex_section",
+   "fieldtype": "Section Break",
+   "label": "Vertex record"
+  },
+  {
+   "fieldname": "vertex_id",
+   "fieldtype": "Data",
+   "label": "Vertex ID",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "no_copy": 1,
+   "description": "Permanent meeting ID (MTG-xxxxx)"
+  },
+  {
+   "fieldname": "booked_by",
+   "fieldtype": "Link",
+   "label": "Booked by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "held_by_va",
+   "fieldtype": "Data",
+   "label": "Held by (VA)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operations_meeting",
+   "fieldtype": "Check",
+   "label": "Operations meeting",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "meeting_time_uk",
+   "fieldtype": "Time",
+   "label": "Meeting time (UK)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "slot_text",
+   "fieldtype": "Data",
+   "label": "Time as written",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_vertex",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "meeting_number",
+   "fieldtype": "Int",
+   "label": "Meeting number (booked)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "held_number",
+   "fieldtype": "Int",
+   "label": "Meeting number (held)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "label_in_sheet",
+   "fieldtype": "Data",
+   "label": "Label in the sheet",
+   "read_only": 1
+  },
+  {
+   "fieldname": "participants",
+   "fieldtype": "Data",
+   "label": "Partner participants",
+   "read_only": 1
+  },
+  {
+   "fieldname": "follow_up_requested",
+   "fieldtype": "Small Text",
+   "label": "Follow-up requested",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_section",
+   "fieldtype": "Section Break",
+   "label": "Outcome evidence"
+  },
+  {
+   "fieldname": "original_outcome",
+   "fieldtype": "Data",
+   "label": "Outcome in the export",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_confidence",
+   "fieldtype": "Data",
+   "label": "Outcome confidence",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_basis",
+   "fieldtype": "Small Text",
+   "label": "Outcome basis",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sequence_check",
+   "fieldtype": "Small Text",
+   "label": "Sequence check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_outcome",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "outcome_confirmed_by",
+   "fieldtype": "Link",
+   "label": "Outcome confirmed by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_confirmed_on",
+   "fieldtype": "Datetime",
+   "label": "Outcome confirmed on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_imported",
+   "fieldtype": "Check",
+   "label": "From the partner data export",
+   "read_only": 1,
+   "default": "0",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "import_source",
+   "fieldtype": "Small Text",
+   "label": "Export source",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 18:20:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Meeting Log",
@@ -331,7 +497,7 @@
  ],
  "quick_entry": 1,
  "row_format": "Dynamic",
- "search_fields": "company,email,number",
+ "search_fields": "vertex_id,company,email,number",
  "show_title_field_in_link": 0,
  "sort_field": "meeting_date",
  "sort_order": "DESC",

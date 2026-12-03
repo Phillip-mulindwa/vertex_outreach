@@ -24,3 +24,4 @@ vertex_outreach.patches.v1_9.vertex_logo
 vertex_outreach.patches.v1_10.team_lead_roles
 vertex_outreach.patches.v1_11.dedupe_partner_wins
 vertex_outreach.patches.v1_12.stamp_record_teams
+vertex_outreach.patches.v1_13.central_database
