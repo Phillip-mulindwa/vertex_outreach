@@ -408,11 +408,16 @@ class TestOwners(TeamSheetTestCase):
 		frappe.db.set_value(CONTACT, lead, {"sla_status": "Signed", "sla_ref": "VIRL/FTB-2026/00645"})
 
 	def test_fly_talent_bridge_another_teams_tab_and_mcl_team_go_on_the_check_list_and_it_is_not_moved(self):
-		# tab Enari & Danielle (Team 3), MCL team Channe & Paige (Team 4), live SLA credited to Team 3
+		# tab Enari & Danielle (Team 3), MCL team Channe & Paige (Team 4), live SLA credited to Team 3.
+		# Owned by Team 4: a real ownership question when Team 3 held a meeting first. Owned by Team 3: the
+		# Master Client List team is not the owner.
 		for owner in ("Team 4", "Team 3"):
 			with self.subTest(owner=owner):
 				lead = self.company("Fly Talent Bridge", f"info@fly-{owner[-1]}-ts.example", OWNER_TEAM, owner)
 				self.credited_sla(lead, "Team 3")
+				if owner == "Team 4":
+					self.held(lead, "Team 3", "2026-10-01")
+					self.held(lead, "Team 4", "2026-10-20")
 				self.tabs["Enari & Danielle"] = [{**row("Fly Talent Bridge", f"info@fly-{owner[-1]}-ts.example",
 					sent="Yes", signed="Yes", portal="Yes", ref="VIRL/FTB-2026/00645", mcl="645"),
 					"Team in Master Client List": "Channe & Paige"}]
@@ -424,19 +429,65 @@ class TestOwners(TeamSheetTestCase):
 				self.assertEqual(frappe.db.count(WIN, {"partner": lead, "win_type": "SLA signed"}), 1)
 				self.assertEqual(frappe.db.get_value(WIN, {"partner": lead, "win_type": "SLA signed"}, "team"), "Team 3")
 
-	def test_owned_companies_keep_their_owner_and_record_who_else_met_them(self):
+	def held(self, lead, team, day, operations=0):
+		n = frappe.db.count("Meeting Log") + 1
+		frappe.get_doc({"doctype": "Meeting Log", "name": f"MTG-TS-{n:04d}-{team[-1]}", "lead": lead, "team": team,
+			"status": "Done", "meeting_date": day, "removed_from_source": 0, "operations_meeting": operations,
+			"vertex_id": f"MTG-TS{n:04d}", "company": "x", "is_imported": 1}).db_insert()
+
+	def test_also_met_by_is_information_and_not_an_ownership_check(self):
 		ops = self.company("Yew", "y@yew-ts.example", OPERATIONS, ownership_check=1,
 			ownership_check_reason="From the export.")
 		team1 = self.company("Teak", "t@teak-ts.example", OWNER_TEAM, "Team 1")
+		self.held(team1, "Team 1", "2026-10-01")
+		self.held(team1, "Team 2", "2026-10-15")  # after the owner's first held meeting
 		self.tabs["Ange & Sarah"] += [row("Yew", "y@yew-ts.example"), row("Teak", "t@teak-ts.example")]
 		self.tabs["Rienette & Elisabeth"].append(row("Teak", "t@teak-ts.example"))
-		self.sheet()
+		report = self.sheet()
 		y = self.get(ops, "owner_type", "also_met_by", "ownership_check", "ownership_check_reason")
 		self.assertEqual((y.owner_type, y.also_met_by, y.ownership_check), (OPERATIONS, "Team 2", 1))
-		self.assertTrue(y.ownership_check_reason.startswith("From the export."))  # kept, not replaced
-		self.assertIn("also met by", y.ownership_check_reason)
+		self.assertEqual(y.ownership_check_reason, "From the export.")  # an existing check is kept as it is
 		t = self.get(team1, "owner_team", "also_met_by", "ownership_check")
-		self.assertEqual((t.owner_team, t.also_met_by, t.ownership_check), ("Team 1", "Team 2", 1))
+		self.assertEqual((t.owner_team, t.also_met_by, t.ownership_check), ("Team 1", "Team 2", 0))
+		self.assertNotIn(team1, [r["name"] for r in lists.get_ownership_check()["rows"]])
+		self.assertTrue(frappe.db.exists(EVENT, {"lead": team1, "event_type": "Also met by"}))
+		self.assertFalse(self.team(report, "Team 2")["ownership_checks"])
+		self.assertEqual({x["company"] for x in self.team(report, "Team 2")["also_met"]}, {"Yew", "Teak"})
+		self.assertEqual(self.sheet()["totals"]["also_met"], 0)  # recorded once
+
+	def test_another_team_holding_a_meeting_before_the_owner_is_an_ownership_check(self):
+		before = self.company("Teak", "t@teak-ts.example", OWNER_TEAM, "Team 1")
+		self.held(before, "Team 2", "2026-09-30")
+		self.held(before, "Team 1", "2026-10-01")
+		never = self.company("Cedar", "c@cedar-ts.example", OWNER_TEAM, "Team 1")  # the owner has held none
+		self.held(never, "Team 2", "2026-10-05")
+		ops = self.company("Yew", "y@yew-ts.example", OPERATIONS)
+		self.held(ops, "Team 2", "2026-10-05")
+		self.held(ops, "Team 2", "2026-10-04", operations=1)  # Operations held first: no question
+		self.tabs["Ange & Sarah"] += [row("Teak", "t@teak-ts.example"), row("Cedar", "c@cedar-ts.example"),
+			row("Yew", "y@yew-ts.example")]
+		self.sheet()
+		t = self.get(before, "owner_team", "ownership_check", "ownership_check_reason")
+		self.assertEqual((t.owner_team, t.ownership_check), ("Team 1", 1))
+		self.assertIn("held a meeting with it on 30/09/2026", t.ownership_check_reason)
+		self.assertIn("before the owner's first held meeting on 01/10/2026", t.ownership_check_reason)
+		self.assertEqual(self.get(never, "ownership_check").ownership_check, 1)
+		self.assertEqual(self.get(ops, "ownership_check").ownership_check, 0)
+
+	def test_also_met_by_shows_on_the_company_page_in_search_and_on_the_teams_list(self):
+		from vertex_outreach.operations import company, quick
+
+		lead = self.company("Teak Staffing", "t@teak-ts.example", OWNER_TEAM, "Team 1", also_met_by="Team 2, Team 1")
+		self.booked(self.tess, "t@teak-ts.example", "Teak Staffing")
+		from vertex_outreach.operations.setup import team_labels
+
+		label = team_labels()["Team 2"]
+		page = company.get_company(lead)
+		self.assertEqual(page["also_met_by"], [label])  # the owner itself is never listed
+		found = company.search("Teak Staffing")["results"]
+		self.assertEqual(found[0]["also_met_by"], [label])
+		listed = self.as_user(self.tess, quick.team_companies)["companies"]
+		self.assertEqual(next(c for c in listed if c["lead"] == lead)["also_met_by"], [label])
 
 
 class TestRunning(TeamSheetTestCase):
