@@ -9,15 +9,18 @@ and logged; a dry run saves nothing; applying twice changes nothing; sheet wins 
 
 Every workbook here is made up in a temporary folder: no real partner data."""
 
+import json
 import os
 import shutil
 import tempfile
 from datetime import date
+from unittest.mock import patch
 
 import frappe
 import openpyxl
+from frappe.utils import add_to_date, now_datetime
 
-from vertex_outreach.central import team_sheet, upload
+from vertex_outreach.central import lists, team_sheet, upload
 from vertex_outreach.central.constants import BASIS_MET, OPERATIONS, OWNER_TEAM, UNASSIGNED
 from vertex_outreach.operations import metrics
 from vertex_outreach.tests.test_daily_report import FRIDAY, ReportTestCase
@@ -43,6 +46,10 @@ def row(company, email, phone="", meetings=1, sent=None, signed=None, portal=Non
 class TeamSheetTestCase(ReportTestCase):
 	def setUp(self):
 		super().setUp()
+		# applying commits every batch: here the test's transaction is rolled back instead
+		no_commit = patch.object(frappe.db, "commit", lambda *a, **k: None)
+		no_commit.start()
+		self.addCleanup(no_commit.stop)
 		self.set_today(FRIDAY)
 		self.dir = tempfile.mkdtemp(prefix="vo-sheet-")
 		self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
@@ -127,8 +134,62 @@ class TestReading(TeamSheetTestCase):
 			sent="Yes", ref="VIRL/X/1"))
 		report = self.sheet()
 		self.assertIn("more than one company", self.team(report)["conflicts"][0]["detail"])
-		self.assertFalse(self.get(one, "sla_status").sla_status)
-		self.assertFalse(self.get(two, "sla_status").sla_status)
+		for lead in (one, two):
+			c = self.get(lead, "sla_status", "owner_type", "ownership_check", "ownership_check_reason")
+			self.assertFalse(c.sla_status)
+			self.assertEqual(c.owner_type, UNASSIGNED)
+			# on the ownership check list, so Operations can link the real duplicates
+			self.assertEqual(c.ownership_check, 1)
+			self.assertIn("row 3 of the Rienette & Elisabeth tab", c.ownership_check_reason)
+			self.assertIn("Link the real duplicates", c.ownership_check_reason)
+		self.assertIn(one, [r["name"] for r in lists.get_ownership_check()["rows"]])
+		self.assertFalse(frappe.db.count(WIN, {"partner": ["in", [one, two]]}))
+		# once linked as the same company, the next upload applies the row
+		frappe.db.set_value(CONTACT, two, "company_group", one)
+		report = self.sheet()
+		self.assertFalse(self.team(report)["conflicts"])
+		self.assertEqual(self.get(one, "sla_status").sla_status, "Signed")
+		self.assertEqual(frappe.db.count(WIN, {"partner": ["in", [one, two]], "win_type": "SLA signed"}), 1)
+
+	def test_an_email_in_the_company_or_contact_cell_matches_when_the_email_cell_has_none(self):
+		uim = self.company("UIM", "steve@uim-ts.example")
+		ridwan = self.company("Ridwan", "nene@ridwan-ts.example")
+		self.company("Specs Link", "info@specs-ts.example")
+		named = row("UIM: steve@uim-ts.example — Steve", "")
+		contact = {**row("Ridwan Group", "see contact"), "Contact": "Néné <NENE@ridwan-ts.example>"}
+		# an email in the Email cell wins: the Company cell is not read then
+		both = row("Other: steve@uim-ts.example", "nobody@cypress-ts.example")
+		# never a name match
+		name_only = row("Specs Link", "")
+		self.tabs["Ange & Sarah"] += [named, contact, both, name_only]
+		report = self.sheet()
+		t = self.team(report, "Team 2")
+		self.assertEqual(self.get(uim, "owner_team").owner_team, "Team 2")
+		self.assertEqual(self.get(ridwan, "owner_team").owner_team, "Team 2")
+		notes = {x["company"]: x["detail"] for x in t["match_notes"]}
+		self.assertEqual(notes, {"UIM": "email taken from the Company/Contact cell: steve@uim-ts.example",
+			"Ridwan": "email taken from the Company/Contact cell: nene@ridwan-ts.example"})
+		not_found = {x["company"]: x["detail"] for x in t["not_found"]}
+		self.assertEqual(set(not_found), {"Other: steve@uim-ts.example", "Specs Link"})
+		self.assertEqual(not_found["Specs Link"], "no email or phone on the row")
+		event = frappe.get_all(EVENT, filters={"lead": uim, "event_type": "Assigned from team sheet"}, pluck="name")
+		self.assertTrue(event)
+
+	def test_phone_only_matches_are_flagged_with_a_needs_checking_item(self):
+		lead = self.company("Baobab", "desk@baobab-ts.example", OWNER_TEAM, "Team 1", whatsapp="+254711222333")
+		self.tabs["Rienette & Elisabeth"].append(row("Baobab", "other@elsewhere-ts.example",
+			phone="+254 711 222 333", meetings=2))
+		report = self.sheet()
+		t = self.team(report)
+		self.assertEqual([x["detail"] for x in t["match_notes"]], ["matched by phone only: +254711222333"])
+		self.assertEqual([x["detail"] for x in t["needs_checking"]], ["matched by phone only"])
+		check = frappe.get_all(CHECK, filters={"lead": lead}, fields=["kind", "category", "for_whom", "source",
+			"vertex_id"])
+		self.assertEqual([(c.kind, c.category, c.for_whom, c.source) for c in check], [("Data problem",
+			"Matched by phone only", "Operations", SOURCE)])
+		self.assertEqual(self.get(lead, "sheet_meetings").sheet_meetings, 2)  # still applied
+		self.sheet()
+		self.assertEqual(frappe.db.count(CHECK, {"lead": lead}), 1)  # one item, however often it is uploaded
 
 	def test_rows_of_linked_records_apply_to_their_company(self):
 		main = self.company("Linked", "a@linked-ts.example")
@@ -139,6 +200,84 @@ class TestReading(TeamSheetTestCase):
 		report = self.sheet()
 		self.assertFalse(self.team(report)["conflicts"])
 		self.assertEqual(self.get(main, "sla_status").sla_status, "Sent")
+
+
+class TestOneSla(TeamSheetTestCase):
+	def test_one_company_on_several_tabs_gives_one_company_and_one_win(self):
+		lead = self.company("Fern", "f@fern-ts.example", OWNER_TEAM, "Team 1")
+		for pair in ("Rienette & Elisabeth", "Ange & Sarah", "Enari & Danielle"):
+			self.tabs[pair].append(row("Fern", "f@fern-ts.example", sent="Yes", signed="Yes", portal="Yes",
+				ref="VIRL/FRN-2026/00001"))
+		before = frappe.db.count(CONTACT)
+		self.sheet()
+		self.assertEqual(frappe.db.count(CONTACT), before)
+		self.assertEqual(frappe.db.count(WIN, {"partner": lead, "win_type": "SLA signed"}), 1)
+		self.assertEqual(frappe.db.count(WIN, {"partner": lead, "win_type": "Portal access given"}), 1)
+
+	def test_rows_sharing_an_sla_ref_give_one_company_and_one_win(self):
+		# the same company under two names on two tabs, sharing an email: one company, one win
+		same = self.company("Agrijobs Africa", "a@agri-ts.example")
+		self.tabs["Ange & Sarah"].append(row("Agrijobs Africa", "a@agri-ts.example", sent="Yes", signed="Yes",
+			portal="Yes", ref="VIRL/GRJ-2026/00519"))
+		self.tabs["Rienette & Elisabeth"].append(row("Agrijobs Careers", "jobs@agri-ts.example, a@agri-ts.example",
+			sent="Yes", signed="Yes", portal="Yes", ref="VIRL/GRJ-2026/00519"))
+		# one ref on two companies not linked as the same company: neither gets the SLA until they are
+		first = self.company("First Manpower", "x@first-ts.example")
+		second = self.company("First International Manpower", "y@firstintl-ts.example")
+		self.tabs["Ange & Sarah"].append(row("First Manpower", "x@first-ts.example", sent="Yes", signed="Yes",
+			portal="Yes", ref="VIRL/FRS-2026/00540"))
+		self.tabs["Rienette & Elisabeth"].append(row("First International Manpower", "y@firstintl-ts.example",
+			sent="Yes", signed="Yes", portal="Yes", ref="VIRL/FRS-2026/00540"))
+		# a ref another company holds already
+		holder = self.company("Holder", "h@holder-ts.example", OWNER_TEAM, "Team 4", sla_status="Signed",
+			sla_ref="VIRL/HLD-2026/00001")
+		late = self.company("Late", "l@late-ts.example")
+		self.tabs["Enari & Danielle"].append(row("Late", "l@late-ts.example", sent="Yes", signed="Yes",
+			ref="virl/hld-2026/00001"))
+		report = self.sheet()
+		self.assertEqual(frappe.db.count(WIN, {"partner": same, "win_type": "SLA signed"}), 1)
+		self.assertEqual(frappe.db.count(WIN, {"partner": same, "win_type": "Portal access given"}), 1)
+		for lead in (first, second, late):
+			c = self.get(lead, "sla_status", "sla_ref", "portal_status", "ownership_check", "ownership_check_reason")
+			self.assertEqual((c.sla_status or None, c.sla_ref or None, c.portal_status or None), (None, None, None), lead)
+			self.assertEqual(c.ownership_check, 1)
+			self.assertIn("Link them as the same company", c.ownership_check_reason)
+			self.assertFalse(frappe.db.count(WIN, {"partner": lead}))
+		self.assertIn("VIRL/FRS-2026/00540 is also on First", " ".join(x["detail"] for x in
+			self.team(report, "Team 2")["conflicts"]))
+		self.assertEqual(self.get(holder, "ownership_check").ownership_check, 1)
+		self.assertFalse(frappe.db.count(WIN, {"partner": holder}))
+
+	def test_portal_without_a_signed_sla_gives_a_check_and_no_portal_win(self):
+		lead = self.company("Pems", "p@pems-ts.example", OWNER_TEAM, "Team 4")
+		self.tabs["Channe & Paige"].append(row("Pems", "p@pems-ts.example", sent="Yes", signed="No", portal="Yes"))
+		report = self.sheet()
+		c = self.get(lead, "sla_status", "portal_status", "company_status")
+		self.assertEqual((c.sla_status, c.portal_status or None, c.company_status), ("Sent", None, "SLA sent"))
+		self.assertFalse(frappe.db.count(WIN, {"partner": lead}))
+		check = frappe.get_all(CHECK, filters={"lead": lead}, fields=["kind", "category", "for_whom"])
+		self.assertEqual([(x.kind, x.category) for x in check], [("SLA unclear", "Portal with no signed SLA")])
+		t = self.team(report, "Team 4")
+		self.assertFalse(t["portal_given"])
+		self.assertEqual(len(t["needs_checking"]), 1)
+		self.assertIn("no signed SLA", t["conflicts"][0]["detail"])
+		# with the SLA signed in the system, the portal applies
+		frappe.db.set_value(CONTACT, lead, "sla_status", "Signed")
+		self.sheet()
+		self.assertEqual(self.get(lead, "portal_status").portal_status, "Account activated")
+		self.assertEqual(frappe.db.count(WIN, {"partner": lead, "win_type": "Portal access given"}), 1)
+
+	def test_no_meeting_logs_are_made_from_the_meeting_columns(self):
+		lead = self.company("Ash", "a@ash-ts.example", OWNER_TEAM, "Team 1")
+		self.company("Box", "b@box-ts.example")
+		self.tabs["Rienette & Elisabeth"] += [row("Ash", "a@ash-ts.example", meetings=4, no_shows=2,
+			next_meeting=date(2026, 12, 9)), row("Box", "b@box-ts.example", meetings=1)]
+		self.tabs["Ange & Sarah"].append(row("Ash", "a@ash-ts.example", meetings=3, no_shows=1))
+		before = frappe.db.count("Meeting Log")
+		self.sheet()
+		self.assertEqual(frappe.db.count("Meeting Log"), before)
+		c = self.get(lead, "sheet_meetings", "sheet_no_shows")
+		self.assertEqual((c.sheet_meetings, c.sheet_no_shows), (7, 3))  # figures only
 
 
 class TestStatus(TeamSheetTestCase):
@@ -261,6 +400,30 @@ class TestOwners(TeamSheetTestCase):
 		self.assertEqual(len(self.team(report, "Team 3")["ownership_checks"]), 1)
 		self.assertFalse(self.team(report, "Team 2")["assigned"])
 
+	def credited_sla(self, lead, team):
+		doc = frappe.get_doc({"doctype": WIN, "partner": lead, "company": "Fly Talent Bridge", "win_type": "SLA signed",
+			"win_date": "2026-11-20", "team": team, "source": "Manual", "review_status": ""})
+		doc.flags.vo_import = doc.flags.ignore_permissions = doc.flags.ignore_mandatory = True
+		doc.insert()
+		frappe.db.set_value(CONTACT, lead, {"sla_status": "Signed", "sla_ref": "VIRL/FTB-2026/00645"})
+
+	def test_fly_talent_bridge_another_teams_tab_and_mcl_team_go_on_the_check_list_and_it_is_not_moved(self):
+		# tab Enari & Danielle (Team 3), MCL team Channe & Paige (Team 4), live SLA credited to Team 3
+		for owner in ("Team 4", "Team 3"):
+			with self.subTest(owner=owner):
+				lead = self.company("Fly Talent Bridge", f"info@fly-{owner[-1]}-ts.example", OWNER_TEAM, owner)
+				self.credited_sla(lead, "Team 3")
+				self.tabs["Enari & Danielle"] = [{**row("Fly Talent Bridge", f"info@fly-{owner[-1]}-ts.example",
+					sent="Yes", signed="Yes", portal="Yes", ref="VIRL/FTB-2026/00645", mcl="645"),
+					"Team in Master Client List": "Channe & Paige"}]
+				self.sheet()
+				c = self.get(lead, "owner_type", "owner_team", "ownership_check", "ownership_check_reason")
+				self.assertEqual((c.owner_type, c.owner_team, c.ownership_check), (OWNER_TEAM, owner, 1))
+				self.assertIn("Master Client List team: Channe & Paige", c.ownership_check_reason)
+				self.assertIn(lead, [r["name"] for r in lists.get_ownership_check()["rows"]])
+				self.assertEqual(frappe.db.count(WIN, {"partner": lead, "win_type": "SLA signed"}), 1)
+				self.assertEqual(frappe.db.get_value(WIN, {"partner": lead, "win_type": "SLA signed"}, "team"), "Team 3")
+
 	def test_owned_companies_keep_their_owner_and_record_who_else_met_them(self):
 		ops = self.company("Yew", "y@yew-ts.example", OPERATIONS, ownership_check=1,
 			ownership_check_reason="From the export.")
@@ -328,3 +491,92 @@ class TestRunning(TeamSheetTestCase):
 		doc = frappe.get_doc("Vertex Data Import", name)
 		self.assertEqual((doc.status, doc.file_deleted), ("Imported", 1))
 		self.assertEqual(frappe.db.get_value(CONTACT, {"email": "k@kite-ts.example"}, "sla_status"), "Signed")
+
+	def upload_sheet(self) -> str:
+		name = self.as_user(self.dina, upload.new_import, "Team sheet update")["name"]
+		with open(self.write(), "rb") as f:
+			file = frappe.get_doc({"doctype": "File", "file_name": "sheet.xlsx", "content": f.read(), "is_private": 1,
+				"attached_to_doctype": "Vertex Data Import", "attached_to_name": name}).insert(ignore_permissions=True)
+		frappe.db.set_value("Vertex Data Import", name, "file", file.file_url)
+		return name
+
+	def test_dry_run_and_apply_run_on_the_long_queue_with_at_least_an_hour(self):
+		self.fill()
+		name = self.upload_sheet()
+		jobs = []
+		with patch.object(frappe, "enqueue", lambda method, **kw: jobs.append((method, kw))):
+			self.as_user(self.dina, upload.start, name, 1)
+			frappe.db.set_value("Vertex Data Import", name, {"status": "Dry run done", "dry_run_report": "{}"})
+			self.as_user(self.dina, upload.start, name, 0)
+		self.assertEqual([(m, kw["queue"], kw["dry_run"]) for m, kw in jobs], [
+			("vertex_outreach.central.upload.run_job", "long", True), ("vertex_outreach.central.upload.run_job", "long",
+			False)])
+		self.assertTrue(all(kw["timeout"] >= 3600 for _m, kw in jobs))
+
+	def test_apply_commits_in_batches_shows_progress_and_resumes_after_an_interruption(self):
+		names = [f"C{i}" for i in range(1, 6)]
+		leads = [self.company(n, f"{n.lower()}@batch-ts.example") for n in names]
+		self.tabs["Ange & Sarah"] = [row(n, f"{n.lower()}@batch-ts.example", sent="Yes") for n in names]
+		name = self.upload_sheet()
+		db = frappe.db
+		commits = []
+
+		def commit(*a, **k):  # a commit is a savepoint here; the test's transaction is rolled back after
+			commits.append(1)
+			db.sql("savepoint vo_batch")
+
+		def interrupted(*a, **k):
+			db.sql("rollback to savepoint vo_batch")
+
+		original_apply = team_sheet.TeamSheet.apply
+
+		def worker_stops_at_c4(update, main, rows):
+			if rows[0]["Company"] == "C4":
+				raise RuntimeError("the worker stopped")
+			return original_apply(update, main, rows)
+
+		try:
+			with patch.object(db, "commit", commit), patch.object(db, "rollback", interrupted), \
+				patch.object(team_sheet, "BATCH", 2):
+				upload.run_job(name, True, self.dina)
+				self.assertEqual(frappe.db.get_value("Vertex Data Import", name, "status"), "Dry run done")
+				with patch.object(team_sheet.TeamSheet, "apply", worker_stops_at_c4):
+					upload.run_job(name, False, self.dina)
+				doc = frappe.get_doc("Vertex Data Import", name)
+				self.assertEqual(doc.status, "Failed")
+				# C1 and C2 were committed with the first batch; C3 was rolled back with the stop
+				self.assertEqual([self.get(x, "sla_status").sla_status or None for x in leads], ["Sent", "Sent", None,
+					None, None])
+				self.assertEqual(frappe.cache.get_value(upload.progress_key(name), expires=True), {"done": 2,
+					"total": 5})
+				partial = json.loads(doc.import_report)
+				self.assertTrue(partial["partial"])
+				self.assertEqual([x["company"] for x in partial["teams"]["Team 2"]["assigned"]], ["C1", "C2"])
+				listed = next(r for r in self.as_user(self.dina, upload.list_imports) if r["name"] == name)
+				self.assertTrue(listed["can_apply"] and listed["resume"])
+				before = len(commits)
+				upload.run_job(name, False, self.dina)  # resume
+		finally:
+			frappe.set_user("Administrator")
+		self.assertGreaterEqual(len(commits) - before, 3)  # batches of two, then the end
+		doc = frappe.get_doc("Vertex Data Import", name)
+		self.assertEqual(doc.status, "Imported", doc.error_log)
+		self.assertEqual([self.get(x, "sla_status").sla_status for x in leads], ["Sent"] * 5)
+		report = json.loads(doc.import_report)
+		self.assertNotIn("partial", report)
+		self.assertEqual(sorted(x["company"] for x in report["teams"]["Team 2"]["assigned"]), names)
+		self.assertEqual(report["totals"]["assigned"], 5)
+		self.assertIn("Resumed", " ".join(report["notes"]))
+		self.assertEqual(frappe.db.count(EVENT, {"lead": ["in", leads], "event_type": "Assigned from team sheet"}), 5)
+		self.assertIsNone(frappe.cache.get_value(upload.progress_key(name), expires=True))
+
+	def test_a_stopped_apply_can_be_started_again(self):
+		self.fill()
+		name = self.upload_sheet()
+		frappe.db.set_value("Vertex Data Import", name, {"status": "Importing", "dry_run_report": "{}"})
+		with patch.object(frappe, "enqueue", lambda method, **kw: None):
+			self.assertRaises(frappe.ValidationError, self.as_user, self.dina, upload.start, name, 0)  # still running
+			frappe.db.set_value("Vertex Data Import", name, "modified", add_to_date(now_datetime(), hours=-2),
+				update_modified=False)  # no sign of life for longer than a job may run
+			self.as_user(self.dina, upload.start, name, 0)
+		self.assertEqual(frappe.db.get_value("Vertex Data Import", name, "status"), "Import queued")
