@@ -47,6 +47,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
 					${report_line(d, sent)}</p>
 			</section>
+			${d.portfolio ? portfolio_html(d.portfolio) : ""}
 			${d.can.search ? `<section class="vx-s-find" aria-label="${__("Find a company")}"></section>` : ""}
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
 				${
@@ -72,6 +73,50 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			<input type="file" class="vx-s-file" accept=".xlsx,.csv" hidden>`);
 		if (d.can.search) vertex_outreach.company_search($main.find(".vx-s-find"), { placeholder: __("Find one of your team's companies") });
 	}
+
+	// Our portfolio (team leads and IT partners): the team's companies in one card each, "+n today",
+	// each number opening the companies behind it, and the to-do list
+	// (vertex_outreach.operations.portfolio.my_portfolio, the same numbers as the Team portfolio page)
+	function portfolio_html(p) {
+		const lines = p.card_order
+			.map((k) => {
+				const plus = p.card.today[k] ? `<span class="vx-pill in vx-pf-today">${__("+{0} today", [p.card.today[k]])}</span>` : "";
+				return `<li class="vx-pf-line vx-pf-${k}"><div><b>${esc(p.card_labels[k])}</b><small class="vx-muted">${esc(p.definitions[k])}</small></div>
+					<div class="vx-pf-n"><button type="button" class="vx-linkbtn tn vo-pf-card" data-owner="${esc(p.owner)}" data-bucket="${k}">${p.card[k]}</button>${plus}</div></li>`;
+			})
+			.join("");
+		const todo = p.todo.length
+			? `<ul class="vx-s-list">${p.todo
+					.slice(0, 50)
+					.map((t) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(t.vertex_id)}</span> ${vertex_outreach.company_link(t.company, t.id)}
+						<small>${esc(t.text)}</small></span></li>`)
+					.join("")}</ul>${p.todo.length > 50 ? `<p class="vx-s-small">${esc(__("{0} more on the Team portfolio page.", [p.todo.length - 50]))}</p>` : ""}`
+			: `<p class="vx-s-empty vx-muted">${__("Nothing to do right now.")}</p>`;
+		return `<section class="vx-s-portfolio" aria-label="${__("Our portfolio")}">
+			<h2>${__("Our portfolio")} <small>${esc(p.label)} · ${__("Updated {0}", [esc(p.updated)])}</small></h2>
+			<div class="vx-pf-card"><ul class="vx-pf-lines">${lines}</ul></div>
+			<h2>${__("To do")}</h2>${todo}
+			<p class="vx-s-small"><a href="/app/vertex-portfolio">${__("Open the Team portfolio")}</a></p>
+		</section>`;
+	}
+	$main.on("click", ".vo-pf-card", function () {
+		const p = state.home && state.home.portfolio;
+		if (!p) return;
+		const panel = ui.side_panel(`${p.label}: ${p.card_labels[this.dataset.bucket]}`);
+		frappe
+			.call({ method: "vertex_outreach.operations.portfolio.portfolio_list", args: { owner: this.dataset.owner, bucket: this.dataset.bucket }, type: "GET" })
+			.then((r) => {
+				const rows = (r && r.message && r.message.rows) || [];
+				panel.$body.html(
+					rows.length
+						? `<ul class="vx-s-list">${rows
+								.map((c) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(c.vertex_id)}</span> ${vertex_outreach.company_link(c.company, c.id)}
+									<small>${esc([c.status, c.next_action].filter(Boolean).join(" · "))}${c.over_wait ? ` · <span class="vx-warn">${esc(__("Signed {0} days ago", [c.days_since_signed]))}</span>` : ""}</small></span></li>`)
+								.join("")}</ul>`
+						: `<p class="vx-s-empty vx-muted">${__("No companies.")}</p>`
+				);
+			});
+	});
 
 	// Today's targets: the team's daily checklist (operations/targets.py), each item ticked when
 	// met, crossed when missed and left open when it has no target yet

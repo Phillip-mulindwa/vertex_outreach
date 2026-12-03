@@ -52,6 +52,8 @@ BASE = {
 	DAY: f"`template` = '{MY_WORK_TEMPLATE}' and ifnull(`whatsapp_cleared`, '') != ''",
 }
 HELD = f"`status` = '{DONE}'"
+# the same, with the export's history (Team portfolio's "include imported")
+BASE_WITH_IMPORTED = {source: where.replace(" and `is_imported` = 0", "") for source, where in BASE.items()}
 
 # metric -> (source, condition), in the dashboard's column order
 METRICS = {
@@ -118,11 +120,13 @@ def empty() -> dict:
 	return {m: 0 for m in METRICS}
 
 
-def _where(source: str, from_date, to_date, users: list[str] | None, teams: list[str] | None = None) -> tuple[str, dict]:
+def _where(source: str, from_date, to_date, users: list[str] | None, teams: list[str] | None = None,
+	include_imported: bool = False) -> tuple[str, dict]:
 	s = SOURCES[source]
 	where = [
-		BASE[source],
-		f"`{s['user']}` is not null",
+		(BASE_WITH_IMPORTED if include_imported else BASE)[source],
+		# the export's history names no person: with it, records count by their team
+		"1 = 1" if include_imported else f"`{s['user']}` is not null",
 		f"`{s['date']}` between %(from_date)s and %(to_date)s",
 	]
 	values = {"from_date": getdate(from_date), "to_date": getdate(to_date)}
@@ -173,7 +177,7 @@ def per_user_date(from_date, to_date, users: list[str] | None = None) -> dict[tu
 
 
 def _per_user_date(from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None,
-	by_team: bool = False) -> dict[tuple[str, date], dict]:
+	by_team: bool = False, include_imported: bool = False) -> dict[tuple[str, date], dict]:
 	"""by_team: keyed by the team each record was recorded for instead of its person ('' for a
 	record without one), so a team's report counts once a day whoever of the pair sent it."""
 	out: dict[tuple[str, date], dict] = defaultdict(empty)
@@ -187,7 +191,7 @@ def _per_user_date(from_date, to_date, users: list[str] | None = None, teams: li
 			selects = ", ".join(
 				f"sum(case when {METRICS[m][1]} then {METRIC_VALUES.get(m, 1)} else 0 end) as `{m}`" for m in metrics
 			)
-		where, values = _where(source, from_date, to_date, users, teams)
+		where, values = _where(source, from_date, to_date, users, teams, include_imported)
 		rows = frappe.db.sql(
 			f"""select {key} as user, `{s['date']}` as day, {selects}
 			from `{s['table']}` where {where}
@@ -211,26 +215,29 @@ def per_user(from_date, to_date, users: list[str] | None = None) -> dict[str, di
 	return dict(out)
 
 
-def per_team_date(from_date, to_date, teams: list[str] | None = None, users: list[str] | None = None) -> dict:
+def per_team_date(from_date, to_date, teams: list[str] | None = None, users: list[str] | None = None,
+	include_imported: bool = False) -> dict:
 	"""{(team, date): metrics} by the team each record was recorded for (records without a team
-	under ''). Moving a person to another team never moves what they recorded before."""
+	under ''). Moving a person to another team never moves what they recorded before.
+	include_imported: with the export's history too (the Team portfolio only)."""
 	reads = getattr(frappe.local, "vo_metrics_reads", None)
 	key = ("team", getdate(from_date), getdate(to_date), None if teams is None else tuple(sorted(teams)),
-		None if users is None else tuple(sorted(users)))
+		None if users is None else tuple(sorted(users)), bool(include_imported))
 	if reads is not None and key in reads:
 		return reads[key]
-	out = _per_user_date(from_date, to_date, users, teams, by_team=True)
+	out = _per_user_date(from_date, to_date, users, teams, by_team=True, include_imported=include_imported)
 	if reads is not None:
 		reads[key] = out
 	return out
 
 
-def per_team(from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None) -> dict[str, dict]:
+def per_team(from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None,
+	include_imported: bool = False) -> dict[str, dict]:
 	"""{team: metrics} summed over the dates, by the team each record was recorded for; report_in
 	is the number of days the team reported (once a day, whoever sent it). Records without a team
 	are under ''."""
 	out: dict[str, dict] = defaultdict(empty)
-	for (team, _day), metrics in per_team_date(from_date, to_date, teams, users).items():
+	for (team, _day), metrics in per_team_date(from_date, to_date, teams, users, include_imported).items():
 		for m, v in metrics.items():
 			out[team][m] += v
 	return dict(out)
@@ -357,11 +364,12 @@ def team_reports(day, period: str = "Day", users: list[str] | None = None) -> di
 	}
 
 
-def records(metric: str, from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None) -> list[dict]:
+def records(metric: str, from_date, to_date, users: list[str] | None = None, teams: list[str] | None = None,
+	include_imported: bool = False) -> list[dict]:
 	"""The records behind one number, built from the same definition as the number (`teams`: the
 	records recorded for those teams)."""
 	source, condition = METRICS[metric]
-	where, values = _where(source, from_date, to_date, users, teams)
+	where, values = _where(source, from_date, to_date, users, teams, include_imported)
 	where = f"{where} and ({condition})"
 	if source == MEETING:
 		sql = f"""select m.name, 'Meeting Log' as doctype, m.company, m.meeting_date as day,
@@ -435,3 +443,304 @@ def cached(key: str, compute):
 def clear_cache(*args, **kwargs):
 	"""After every import, and when a meeting or win is saved by hand."""
 	frappe.cache.delete_keys(CACHE_PREFIX)
+
+
+# Team portfolio: every company by its owner, in exactly one bucket
+# -----------------------------------------------------------------
+# Current state, so the export's history counts here (unlike the activity numbers above). Each
+# company counts once, under its owner: records linked as the same company are read together.
+
+SIGNED_PORTAL, SIGNED_PENDING, RESPONDING, NOT_RESPONDING, DECLINED = (
+	"signed_portal", "signed_pending", "responding", "not_responding", "declined")
+BUCKETS = (SIGNED_PORTAL, SIGNED_PENDING, RESPONDING, NOT_RESPONDING, DECLINED)
+OWNED = "owned"
+TOTAL_KEY = "total"
+OPERATIONS_OWNER = "Operations"
+RESPONDING_DAYS = 14  # Outreach Settings' "Responding: heard from within (days)" when it is blank
+PORTAL_WAIT_DAYS = 3  # a signed SLA with no portal for longer than this is highlighted
+SIGNED_STATUSES = ("SLA signed", "Portal active", "Active partner")
+PORTAL_STATUSES = ("Portal active", "Active partner")
+PORTAL_ACTIVATED = "Account activated"
+FROM_PARTNER = "Partner to Vertex"
+ASSIGN_EVENTS = ("Assigned from the pool", "Assigned from team sheet", "Owner changed", "Owner set")
+STATUS_EVENT = "Status changed"
+NOT_COUNTED_WIN = "ifnull(`review_status`, '') not in ('Rejected', 'Superseded', 'Cancelled')"
+CARD_LABELS = {
+	OWNED: "Companies owned",
+	SIGNED_PORTAL: "Signed SLA + portal created",
+	SIGNED_PENDING: "Signed SLA, portal pending",
+	RESPONDING: "Responding, no signed SLA",
+	NOT_RESPONDING: "Not responding",
+	DECLINED: "Declined",
+}
+# activity metrics beyond METRICS: counted from the company timeline
+ACTIVITY_EVENTS = {"assigned": "Companies assigned", "status_forward": "Statuses moved forward"}
+ACTIVITY_METRICS = ("meetings_held", "no_shows", "rescheduled", "new", "second", "follow_up", "slas_signed",
+	"portal_given", *ACTIVITY_EVENTS)
+
+
+def responding_days() -> int:
+	value = frappe.get_cached_doc("Outreach Settings").get("responding_days")
+	return int(value) if value not in (None, "") else RESPONDING_DAYS
+
+
+def card_definitions(days: int | None = None) -> dict[str, str]:
+	"""One plain-English line per card, shown under it."""
+	days = responding_days() if days is None else days
+	return {
+		OWNED: "Every company this team owns, counted once (linked records together).",
+		SIGNED_PORTAL: "SLA signed and portal account activated.",
+		SIGNED_PENDING: f"SLA signed, portal not activated yet. Over {PORTAL_WAIT_DAYS} days is highlighted.",
+		RESPONDING: f"No signed SLA, and they replied, met us or contacted us in the last {days} days, "
+		"or have a meeting booked.",
+		NOT_RESPONDING: f"No signed SLA, and nothing heard from them in the last {days} days.",
+		DECLINED: "They said no.",
+	}
+
+
+def owner_key(row) -> str | None:
+	"""The portfolio column a company counts in: its team, Operations, or None (unassigned)."""
+	if row.get("owner_type") == "Team" and row.get("owner_team"):
+		return row.owner_team
+	if row.get("owner_type") == OPERATIONS_OWNER:
+		return OPERATIONS_OWNER
+	return None
+
+
+def bucket_of(c: dict, day, days: int) -> str:
+	"""Which of the five buckets a company is in on `day` (a company row from portfolio_companies)."""
+	if c["signed"]:
+		return SIGNED_PORTAL if c["portal"] else SIGNED_PENDING
+	if c["status"] == "Declined":
+		return DECLINED
+	heard = c["last_heard"]
+	if (heard and heard > day - timedelta(days=days)) or c.get("next_meeting"):
+		return RESPONDING
+	return NOT_RESPONDING
+
+
+def _max_date(*values):
+	found = [getdate(v) for v in values if v]
+	return max(found) if found else None
+
+
+def portfolio_companies(owners: list[str] | None = None, day=None, mains: list[str] | None = None) -> list[dict]:
+	"""One row per owned company (owners: team names and/or "Operations"; None for all), with its
+	bucket, the dates behind it and what it moved into today. mains: only these companies."""
+	from vertex_outreach.operations.goals import london_today
+
+	day = getdate(day) if day else london_today()
+	days = responding_days()
+	filters = [["owner_type", "in", ["Team", OPERATIONS_OWNER]], ["ifnull(company_group, '')", "=", ""]]
+	fields = ["name", "vertex_id", "organization", "email", "country", "whatsapp_country", "owner_type", "owner_team",
+		"owner_since", "company_status", "sla_status", "portal_status", "replied_on", "last_contacted_on",
+		"last_activity_date", "sla_first_sent", "sla_last_sent", "sheet_next_meeting", "pool_assigned_on", "creation"]
+	heads = frappe.db.sql(
+		f"""select {', '.join(f'`{f}`' for f in fields)} from `tabOutreach Contact`
+		where `owner_type` in ('Team', %(ops)s) and ifnull(`company_group`, '') = ''
+		{'and `name` in %(mains)s' if mains is not None else ''}""",  # noqa: S608 - fixed column names only
+		{"ops": OPERATIONS_OWNER, "mains": tuple(mains or [""])},
+		as_dict=True,
+	)
+	if owners is not None:
+		wanted = set(owners)
+		heads = [h for h in heads if owner_key(h) in wanted]
+	if not heads:
+		return []
+	head_of = {h.name: h.name for h in heads}
+	members = frappe.db.sql(
+		"""select `name`, `company_group`, `replied_on`, `last_contacted_on`, `last_activity_date`
+		from `tabOutreach Contact` where `company_group` in %(mains)s""",
+		{"mains": tuple(head_of)},
+		as_dict=True,
+	)
+	for m in members:
+		head_of[m.name] = m.company_group
+	records = list(head_of)
+	extra_dates = defaultdict(list)
+	for m in members:
+		extra_dates[m.company_group].append(m)
+
+	wins = defaultdict(lambda: {"sla": None, "portal": None, "sla_today": False, "portal_today": False})
+	for w in frappe.db.sql(
+		f"""select `partner`, `win_type`, min(`win_date`) as first_date, max(`win_date`) as last_date
+		from `tabPartner Win` where `partner` in %(records)s and `removed_from_source` = 0
+		and ifnull(`duplicate_of`, '') = '' and {NOT_COUNTED_WIN}
+		group by `partner`, `win_type`""",  # noqa: S608 - fixed condition only
+		{"records": tuple(records)},
+		as_dict=True,
+	):
+		bucket = wins[head_of[w.partner]]
+		key = "sla" if w.win_type == "SLA signed" else "portal" if w.win_type == "Portal access given" else None
+		if key:
+			first = getdate(w.first_date)
+			bucket[key] = min(bucket[key], first) if bucket[key] else first
+			bucket[f"{key}_today"] = bucket[f"{key}_today"] or getdate(w.last_date) == day
+
+	meetings = defaultdict(dict)
+	for m in frappe.db.sql(
+		f"""select `lead`, max(`meeting_date`) as last_any,
+			max(case when `status` = '{DONE}' then `meeting_date` end) as last_held,
+			max(case when `status` = '{DONE}' and `follow_up_email_sent` = 1 then `meeting_date` end) as sla_sent,
+			min(case when `status` = 'Upcoming' and `meeting_date` >= %(day)s then `meeting_date` end) as next_meeting
+		from `tabMeeting Log` where `lead` in %(records)s and `removed_from_source` = 0
+		group by `lead`""",  # noqa: S608 - fixed condition only
+		{"records": tuple(records), "day": day},
+		as_dict=True,
+	):
+		got = meetings[head_of[m.lead]]
+		for k in ("last_any", "last_held", "sla_sent"):
+			got[k] = _max_date(got.get(k), m[k])
+		if m.next_meeting:
+			got["next_meeting"] = min(filter(None, [got.get("next_meeting"), getdate(m.next_meeting)]))
+
+	events = defaultdict(dict)
+	for e in frappe.db.sql(
+		f"""select `lead`, max(`event_date`) as last_any,
+			max(case when `direction` = %(inbound)s then `event_date` end) as last_heard,
+			max(case when `event_type` = %(status)s and `event_date` = %(day)s and `description` like %(declined)s
+				then 1 else 0 end) as declined_today
+		from `tabCompany Event` where `lead` in %(records)s group by `lead`""",  # noqa: S608
+		{"records": tuple(records), "inbound": FROM_PARTNER, "status": STATUS_EVENT, "day": day,
+			"declined": "%→ Declined"},
+		as_dict=True,
+	):
+		got = events[head_of[e.lead]]
+		got["last_any"] = _max_date(got.get("last_any"), e.last_any)
+		got["last_heard"] = _max_date(got.get("last_heard"), e.last_heard)
+		got["declined_today"] = got.get("declined_today") or bool(e.declined_today)
+
+	out = []
+	for h in heads:
+		w, m, e, more = wins[h.name], meetings[h.name], events[h.name], extra_dates[h.name]
+		signed = h.sla_status == "Signed" or h.company_status in SIGNED_STATUSES or bool(w["sla"])
+		portal = h.portal_status == PORTAL_ACTIVATED or h.company_status in PORTAL_STATUSES or bool(w["portal"])
+		last_heard = _max_date(e.get("last_heard"), m.get("last_held"), h.replied_on, *[x.replied_on for x in more])
+		c = {
+			"id": h.name,
+			"vertex_id": h.vertex_id or "",
+			"company": h.organization or h.email or "",
+			"country": h.country or h.whatsapp_country or "",
+			"owner": owner_key(h),
+			"status": h.company_status or "New",
+			"signed": signed,
+			"portal": portal,
+			"signed_on": w["sla"],
+			"days_since_signed": (day - w["sla"]).days if w["sla"] else None,
+			"last_heard": last_heard,
+			"last_activity": _max_date(last_heard, e.get("last_any"), m.get("last_any"), w["sla"], w["portal"],
+				h.last_contacted_on, h.last_activity_date, *[x.last_contacted_on for x in more],
+				*[x.last_activity_date for x in more]),
+			"sla_sent_on": _max_date(h.sla_last_sent, h.sla_first_sent, m.get("sla_sent")),
+			"sla_status": h.sla_status or "",
+			"next_meeting": _max_date(m.get("next_meeting")) or (getdate(h.sheet_next_meeting)
+				if h.sheet_next_meeting and getdate(h.sheet_next_meeting) >= day else None),
+			"pool_assigned_on": h.pool_assigned_on,
+		}
+		c["bucket"] = bucket_of(c, day, days)
+		c["over_wait"] = c["bucket"] == SIGNED_PENDING and (c["days_since_signed"] or 0) > PORTAL_WAIT_DAYS
+		c["next_action"] = next_action(c)
+		# what moved into each card today: "+2 today"
+		c["today"] = {
+			OWNED: getdate(h.owner_since) == day if h.owner_since else getdate(h.creation) == day,
+			SIGNED_PORTAL: c["bucket"] == SIGNED_PORTAL and (w["portal_today"] or w["sla_today"]),
+			SIGNED_PENDING: c["bucket"] == SIGNED_PENDING and w["sla_today"],
+			RESPONDING: c["bucket"] == RESPONDING and last_heard == day,
+			NOT_RESPONDING: c["bucket"] == NOT_RESPONDING and last_heard == day - timedelta(days=days),
+			DECLINED: c["bucket"] == DECLINED and bool(e.get("declined_today")),
+		}
+		out.append(c)
+	return out
+
+
+def next_action(c: dict) -> str:
+	from frappe import _
+
+	if c["bucket"] == SIGNED_PORTAL:
+		return _("Keep in touch")
+	if c["bucket"] == SIGNED_PENDING:
+		return _("Give portal access")
+	if c["bucket"] == DECLINED:
+		return _("None: they declined")
+	if c.get("next_meeting"):
+		return _("Meeting on {0}").format(c["next_meeting"].strftime("%d/%m/%Y"))
+	if c["sla_status"] == "Sent" or c["status"] == "SLA sent":
+		return _("Chase the signed SLA")
+	if c["bucket"] == RESPONDING:
+		return _("Send the SLA")
+	return _("Follow up")
+
+
+def portfolio(owners: list[str] | None = None, day=None) -> dict:
+	"""{owner: {card: count, "today": {card: count}}} for every owner with a company (and the
+	given owners even without one), plus "total"."""
+	rows = portfolio_companies(owners, day)
+	cards = (OWNED, *BUCKETS)
+
+	def blank():
+		return {**{k: 0 for k in cards}, "today": {k: 0 for k in cards}}
+
+	out = defaultdict(blank)
+	for o in owners or []:
+		out[o]
+	for c in rows:
+		for target in (out[c["owner"]], out[TOTAL_KEY]):
+			target[OWNED] += 1
+			target[c["bucket"]] += 1
+			for k, moved in c["today"].items():
+				target["today"][k] += int(bool(moved))
+	out[TOTAL_KEY]
+	return dict(out)
+
+
+def activity_events(kind: str, from_date, to_date, teams: list[str] | None = None,
+	include_imported: bool = False) -> list[dict]:
+	"""The timeline entries behind "Companies assigned" and "Statuses moved forward": one per
+	company and day, by the team the event names (else the company's owner)."""
+	types = ASSIGN_EVENTS if kind == "assigned" else (STATUS_EVENT,)
+	rows = frappe.db.sql(
+		f"""select e.`name`, e.`lead`, e.`event_date` as day, e.`event_type`, e.`description`, e.`is_imported`,
+			case when ifnull(e.`team`, '') != '' then e.`team`
+				when c.`owner_type` = 'Team' then c.`owner_team`
+				when c.`owner_type` = %(ops)s then %(ops)s else '' end as team,
+			c.`vertex_id`, c.`organization` as company
+		from `tabCompany Event` e join `tabOutreach Contact` c on c.`name` = e.`lead`
+		where e.`event_type` in %(types)s and e.`event_date` between %(from)s and %(to)s
+		{'' if include_imported else 'and e.`is_imported` = 0'}
+		order by e.`event_date`, e.`creation`""",  # noqa: S608 - fixed condition only
+		{"types": types, "from": getdate(from_date), "to": getdate(to_date), "ops": OPERATIONS_OWNER},
+		as_dict=True,
+	)
+	if kind == "assigned":
+		# assigned to a team or to Operations, not returned to the pool
+		rows = [r for r in rows if r.team]
+	seen, out = set(), []
+	for r in rows:
+		if teams is not None and r.team not in teams:
+			continue
+		key = (r.lead, getdate(r.day), r.team)
+		if key in seen:
+			continue
+		seen.add(key)
+		out.append(r)
+	return out
+
+
+def activity(from_date, to_date, owners: list[str] | None = None, include_imported: bool = False) -> dict:
+	"""{owner: {metric: count}} for the Team portfolio's Activity, from the same definitions as the
+	dashboard (METRICS) and the company timeline (ACTIVITY_EVENTS)."""
+	teams = None if owners is None else [o for o in owners if o != OPERATIONS_OWNER]
+	by_team = per_team(from_date, to_date, teams=teams, include_imported=include_imported)
+	out = defaultdict(lambda: {m: 0 for m in ACTIVITY_METRICS})
+	for o in owners or []:
+		out[o]
+	for team, values in by_team.items():
+		if not team:
+			continue
+		for m in ACTIVITY_METRICS:
+			if m in values:
+				out[team][m] += values[m]
+	for kind in ACTIVITY_EVENTS:
+		for r in activity_events(kind, from_date, to_date, owners, include_imported):
+			out[r.team][kind] += 1
+	return dict(out)

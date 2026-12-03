@@ -22,7 +22,7 @@ from frappe.utils import cint
 from vertex_outreach import company_groups
 from vertex_outreach.contacts import CONTACT
 from vertex_outreach.meetings import only_for
-from vertex_outreach.operations import company, goals, metrics, paste, targets, wins
+from vertex_outreach.operations import company, goals, metrics, paste, portfolio, targets, wins
 from vertex_outreach.operations.distribute import NOT_COUNTED, STAGES
 
 QUICK, BULK = "Quick", "Bulk"
@@ -128,6 +128,8 @@ def get_home() -> dict:
 		"recent": recently_added(user, day),
 		# follow-up work for the team: meetings needing an outcome, companies from the pool, checks
 		"work": team_work(user),
+		# Our portfolio (team leads and IT partners): their own team's cards and to-do list
+		"portfolio": portfolio.my_portfolio(),
 		"can": {
 			"upload": bool(frappe.has_permission("Report Import", "create")),
 			# Send today's report: the team's day on one screen (operations.daily_report)

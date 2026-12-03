@@ -90,6 +90,7 @@ frappe.provide("vertex_outreach.ui");
 		{ key: "vertex-reports", label: __("Reports"), icon: "reports", page: true },
 		{ key: "vertex-wins", label: __("Partner wins"), icon: "wins", page: true },
 		{ key: "vertex-teams", label: __("Teams"), icon: "teams", page: true },
+		{ key: "vertex-portfolio", label: __("Team portfolio"), icon: "reports", page: true },
 		{ key: "vertex-ops-lists", label: __("Company lists"), icon: "reports", page: true },
 		{ key: "vertex-import", label: __("Import data"), icon: "leads", page: true },
 	];

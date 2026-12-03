@@ -348,7 +348,9 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				return `<tr>
 					<td><div class="vx-tm"><div class="vx-av ${missing ? "bad" : ""}" aria-hidden="true">${esc(ui.initials(name))}</div><div>${
 						card ? `<button type="button" class="n vx-linkbtn vo-team" data-team="${esc(card.team)}">${esc(name)}</button>` : `<div class="n">${esc(name)}</div>`
-					}<div class="s">${lead}</div></div></div></td>
+					}<div class="s">${lead}${
+						card ? ` · <a class="vx-link" href="/app/vertex-portfolio?team=${encodeURIComponent(card.team)}">${__("Portfolio")}</a>` : ""
+					}</div></div></div></td>
 					<td>${mix(s, { team })}</td>
 					<td class="r tn">${num("meetings_held", s.meetings_held, { team })}</td>
 					<td class="r tn">${num("slas_signed", s.slas_signed, { team })}</td>

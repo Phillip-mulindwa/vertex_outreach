@@ -13,6 +13,8 @@
   "operations_section",
   "default_sla_target",
   "default_sla_period",
+  "portfolio_section",
+  "responding_days",
   "standings_section",
   "standings_score_cap",
   "standings_red_places",
@@ -76,6 +78,19 @@
    "options": "Day\nWeek\nMonth"
   },
   {
+   "fieldname": "portfolio_section",
+   "fieldtype": "Section Break",
+   "label": "Team portfolio"
+  },
+  {
+   "fieldname": "responding_days",
+   "fieldtype": "Int",
+   "label": "Responding: heard from within (days)",
+   "default": "14",
+   "non_negative": 1,
+   "description": "On the Team portfolio, a company not signed yet counts as responding when it replied, had a meeting held or contacted us within this many days; otherwise it is not responding."
+  },
+  {
    "fieldname": "standings_section",
    "fieldtype": "Section Break",
    "label": "Team standings"
@@ -119,7 +134,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-12-04 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Settings",
