@@ -106,8 +106,19 @@ class OutreachContact(Document):
 		else:
 			self.whatsapp = None
 
-		if not self.email and not self.whatsapp and not (self.flags.vo_import and self.vertex_id):
+		if not self.email and not self.whatsapp and not self._may_lack_identifier():
 			frappe.throw(_("Enter an email, a WhatsApp number, or both."), title=_("Missing identifier"))
+
+	def _may_lack_identifier(self) -> bool:
+		"""An imported company may have no email or WhatsApp of its own (its emails and phones are
+		kept as contact points), and stays saveable after the import, e.g. for an owner change.
+		A new company, or an edit that clears the last identifier, still needs one."""
+		if not self.vertex_id:
+			return False
+		if self.flags.vo_import:
+			return True
+		before = None if self.is_new() else self.get_doc_before_save()
+		return bool(before and not before.email and not before.whatsapp)
 
 	def _check_duplicates(self):
 		by_email, by_whatsapp = find_leads([self.email], [self.whatsapp])
