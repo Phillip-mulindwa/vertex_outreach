@@ -417,7 +417,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 		"status_path": list(STATUS_PATH),
 		"side_statuses": list(SIDE_STATUSES),
 		**{k: summary[k] for k in ("owner_type", "owner_team", "owner_label", "owner_basis", "owner_kind",
-			"owner_line")},
+			"owner_line", "also_met_by")},
 		"profile": profile(head, records),
 		"contact_points": contact_points(records),
 		"checks": [check_row(c) for c in lists.checks_for(groups[main])],

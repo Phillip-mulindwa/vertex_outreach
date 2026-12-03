@@ -500,9 +500,10 @@ def team_companies(search: str | None = None, stage: str | None = None, start: i
 	total = frappe.db.sql(f"select count(distinct ml.`lead`) {join} where {where}", values)[0][0]  # noqa: S608
 	rows = frappe.db.sql(
 		f"""select ml.`lead`, max(ml.`meeting_date`) as last_meeting, c.`organization`, c.`email`,
-			c.`whatsapp`, ifnull(c.`partner_stage`, '') as stage
+			c.`whatsapp`, ifnull(c.`partner_stage`, '') as stage, c.`also_met_by`, c.`owner_type`, c.`owner_team`
 		{join} where {where}
-		group by ml.`lead`, c.`organization`, c.`email`, c.`whatsapp`, c.`partner_stage`
+		group by ml.`lead`, c.`organization`, c.`email`, c.`whatsapp`, c.`partner_stage`, c.`also_met_by`,
+			c.`owner_type`, c.`owner_team`
 		order by last_meeting desc, c.`organization`
 		limit %(length)s offset %(start)s""",  # noqa: S608 - fixed column names only
 		values,
@@ -510,6 +511,10 @@ def team_companies(search: str | None = None, stage: str | None = None, start: i
 	)
 	credits = credits_for([r.lead for r in rows])
 	team = my_team(user)
+	from vertex_outreach.central.owner import also_met_by
+	from vertex_outreach.operations.setup import team_labels
+
+	labels = team_labels()
 	teams = team_of({c.credited_to for c in credits.values()})
 	companies = []
 	for r in rows:
@@ -522,6 +527,8 @@ def team_companies(search: str | None = None, stage: str | None = None, start: i
 				"contact": r.email or r.whatsapp or "",
 				"last_meeting": str(r.last_meeting) if r.last_meeting else None,
 				"stage": _(r.stage) if r.stage else _("Meeting booked"),
+				# the other teams that met it (team sheet): information only
+				"also_met_by": [t for t in also_met_by(r, labels) if t != labels.get(team, team)],
 				"sla": sla,
 				"portal": portal or ({"state": "needs_sla", "text": _("SLA first")} if not sla else None),
 			}

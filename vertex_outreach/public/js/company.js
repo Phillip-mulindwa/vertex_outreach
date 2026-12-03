@@ -71,7 +71,7 @@ frappe.provide("vertex_outreach");
 							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
 							<span class="vx-cs-side"><span class="vx-pill ${r.owner_kind === "assigned" ? "warn" : r.owner_kind === "unassigned" ? "miss" : "in"}">${esc(__(r.company_status || r.stage || "New"))}</span>
-								<small>${esc([r.owner_line, r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
+								<small>${esc([r.owner_line, (r.also_met_by || []).length ? __("Also met by: {0}", [r.also_met_by.join(", ")]) : "", r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
 						</a>`
 					)
 					.join("")

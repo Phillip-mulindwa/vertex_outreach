@@ -111,7 +111,19 @@ def owner_info(row, labels: dict | None = None) -> dict:
 		"owner_basis": row.get("owner_basis") or BASIS_UNASSIGNED,
 		"owner_kind": owner_kind(row),
 		"owner_line": owner_line(row, labels),
+		"also_met_by": also_met_by(row, labels),
 	}
+
+
+def also_met_by(row, labels: dict | None = None) -> list[str]:
+	"""The other teams that met the company (from the team sheet): information, not ownership."""
+	if labels is None:
+		from vertex_outreach.operations.setup import team_labels
+
+		labels = team_labels()
+	owner = row.get("owner_team") if row.get("owner_type") == OWNER_TEAM else None
+	return [labels.get(t, t) for t in dict.fromkeys(x.strip() for x in (row.get("also_met_by") or "").split(","))
+		if t and t != owner]
 
 
 # Events: the company's own timeline entries

@@ -440,6 +440,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			return `<li class="vx-s-co">
 				<div class="vx-s-what"><b>${vertex_outreach.company_link(c.company, c.lead)}</b>
 					<small>${c.last_meeting ? __("Last met {0}", [ui.uk_date(c.last_meeting)]) : ""} · ${esc(c.stage)}</small>
+					${(c.also_met_by || []).length ? `<small class="vx-s-also">${esc(__("Also met by: {0}", [c.also_met_by.join(", ")]))}</small>` : ""}
 					${others
 						.map(
 							(o) => `<small class="vx-s-other">${esc(o.text)} ·

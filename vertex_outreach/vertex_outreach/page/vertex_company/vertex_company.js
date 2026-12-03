@@ -36,7 +36,8 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 	function owner_html(d) {
 		const kind = d.owner_kind || "unassigned";
 		const tag = { met: __("Met"), assigned: __("Assigned, not met yet"), operations: __("Operations"), unassigned: __("Unassigned"), manager: __("Changed by manager") }[kind];
-		return `<div class="vx-owner vx-owner-${esc(kind)}"><span class="vx-pill ${OWNER_PILL[kind] || "off"}">${esc(tag)}</span> <span>${esc(d.owner_line || "")}</span>
+		const also = (d.also_met_by || []).length ? ` <span class="vx-muted vx-also-met">${esc(__("Also met by: {0}", [d.also_met_by.join(", ")]))}</span>` : "";
+		return `<div class="vx-owner vx-owner-${esc(kind)}"><span class="vx-pill ${OWNER_PILL[kind] || "off"}">${esc(tag)}</span> <span>${esc(d.owner_line || "")}</span>${also}
 			${d.can.change_owner ? ` <button type="button" class="vx-link vx-change-owner">${__("Change owner")}</button>` : ""}</div>`;
 	}
 

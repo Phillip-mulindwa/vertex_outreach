@@ -16,9 +16,11 @@ sheet's SLA sent / Signed / Portal, SLA ref, MCL No., meeting figures, next meet
 note, only ever moving forward: a sheet that says less than the system is a conflict, never a
 change. Signed with no SLA ref is accepted, marked "Confirmed by team, no SLA ref" and checked by
 Legal. Portal = Yes with no signed SLA gives a Needs Checking item, not a portal win. Owners: an
-unassigned company on exactly one tab goes to that tab's team; any other company keeps its owner,
-and the other teams are recorded as "also met by" with an ownership check for Operations, as is a
-company whose Master Client List team is not its owner. The sheet's meeting figures are kept as
+unassigned company on exactly one tab goes to that tab's team (on several tabs, Operations
+chooses); any other company keeps its owner, and the other teams are recorded as "also met by":
+information, not a decision. It goes on the ownership check list only when one of those teams held
+a meeting with it before the owner's first held meeting, or when its Master Client List team is
+not its owner. The sheet's meeting figures are kept as
 figures on the company: no Meeting Log is ever made from them.
 
 Every change is stamped "Team sheet <date>" and logged on the company's timeline. Signed and
@@ -42,6 +44,8 @@ from vertex_outreach.central.constants import (
 	BASIS_MET,
 	CHECK,
 	CONTACT,
+	HELD,
+	MEETING_LOG,
 	MET,
 	OPERATIONS,
 	OWNER_TEAM,
@@ -64,10 +68,10 @@ DATE_RE = re.compile(r"updated\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})", re.IGNORECASE)
 EMAIL_RE = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE_RE = re.compile(r"\+?\(?\+?\d[\d\s().-]{5,}\d")
 CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "conflicts", "not_found", "ownership_checks",
-	"legal_checks", "needs_checking", "match_notes")
+	"legal_checks", "needs_checking", "match_notes", "also_met")
 # what a run changed (merged when an interrupted apply is resumed); the rest is worked out afresh
 CHANGE_CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "ownership_checks", "legal_checks",
-	"needs_checking")
+	"needs_checking", "also_met")
 FROM_CELL = "email taken from the Company/Contact cell"
 PHONE_ONLY = "matched by phone only"
 BATCH = 50
@@ -694,12 +698,47 @@ class TeamSheet:
 		owner_team = c.owner_team if c.owner_type == OWNER_TEAM else None
 		others = [t for t in teams if t != owner_team]
 		if others:
-			self.flag(main, c, teams, _("Owned by {0}; also met by {1} on the team sheet ({2}).").format(
-				owner_label(c, self.labels), ", ".join(self.team_label(t) for t in others), sheet_label(self.date))
-				+ mcl, where, also=others)
-		elif [t for t in mcl_teams if t != owner_team]:
+			self.also_met(main, c, others, where)
+			if earlier := self.held_first(main, owner_team, others):
+				m, owner_first = earlier
+				self.check_list(main, c, teams, _("Owned by {0}, but {1} held a meeting with it on {2} ({3}), before "
+					"{4} (team sheet {5}).").format(owner_label(c, self.labels), self.team_label(m.team),
+					m.meeting_date.strftime("%d/%m/%Y"), m.vertex_id or m.name, _("the owner's first held meeting on "
+					"{0}").format(owner_first.meeting_date.strftime("%d/%m/%Y")) if owner_first else _(
+					"any meeting held by the owner"), sheet_label(self.date)) + mcl, where)
+		if [t for t in mcl_teams if t != owner_team]:
 			self.check_list(main, c, teams, _("Owned by {0}; the Master Client List has another team (team sheet "
 				"{1}).").format(owner_label(c, self.labels), sheet_label(self.date)) + mcl, where)
+
+	def also_met(self, main, c, others, where):
+		"""Record the other teams as "also met by": information on the company, not a decision."""
+		c = frappe.db.get_value(CONTACT, main, COMPANY_FIELDS, as_dict=True)
+		current = [t.strip() for t in (c.also_met_by or "").split(",") if t.strip()]
+		merged = list(dict.fromkeys([*current, *others]))
+		if merged == current:
+			return
+		frappe.db.set_value(CONTACT, main, {"also_met_by": ", ".join(merged), "team_sheet_source": self.source})
+		added = ", ".join(self.team_label(t) for t in merged if t not in current)
+		log_event(main, "Also met by", _("Also met by {0}, from the team sheet.").format(added), source=self.source)
+		self.add(others, "also_met", c, _("Owned by {0}; also met by {1}").format(owner_label(c, self.labels), added),
+			where)
+
+	def held_first(self, main, owner_team, others):
+		"""(the other team's held meeting, the owner's first held meeting or None) when one of `others`
+		held a meeting with the company before the owner's first held meeting; else None."""
+		held = frappe.get_all(MEETING_LOG, filters={"lead": ["in", company_groups.members(main) or [main]],
+			"status": HELD, "removed_from_source": 0}, fields=["name", "vertex_id", "meeting_date", "team",
+			"operations_meeting"], order_by="meeting_date asc, creation asc")
+
+		def the_owners(m):  # a team owner's own meetings; for Operations, its operations meetings
+			return (m.team == owner_team and not m.operations_meeting) if owner_team else bool(m.operations_meeting)
+
+		owner_first = next((m for m in held if the_owners(m)), None)
+		for m in held:
+			if m.team in others and not m.operations_meeting and (not owner_first or m.meeting_date <
+				owner_first.meeting_date):
+				return m, owner_first
+		return None
 
 	def check_list(self, main, c, teams, reason, where):
 		"""Put the company on the ownership check list with this reason, owner unchanged."""
