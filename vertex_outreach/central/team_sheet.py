@@ -404,7 +404,8 @@ class TeamSheet:
 				touched.add("MCL No.")
 			elif c.mcl_no != mcl:
 				conflict(_("MCL No.: the sheet has {0}, the system {1}. Kept.").format(mcl, c.mcl_no))
-			if c.legacy_cc_no and text(c.legacy_cc_no) != mcl:
+			# the export's CC number may hold several, e.g. "36 | 87": one of them is enough
+			if c.legacy_cc_no and mcl not in re.split(r"\s*[|,;/]\s*", text(c.legacy_cc_no)):
 				conflict(_("MCL No. {0} differs from the export's CC number {1} (both kept).").format(mcl,
 					c.legacy_cc_no))
 		elif len(s["mcls"]) > 1:

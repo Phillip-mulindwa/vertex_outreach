@@ -179,6 +179,16 @@ class TestStatus(TeamSheetTestCase):
 		self.assertEqual(len(self.team(report)["legal_checks"]), 1)
 		self.assertEqual(len(self.team(report)["newly_signed"]), 1)
 
+	def test_an_mcl_number_among_the_exports_cc_numbers_is_no_conflict(self):
+		same = self.company("Ash", "a@ash-ts.example", legacy_cc_no="36 | 87")
+		other = self.company("Elm", "e@elm-ts.example", legacy_cc_no="40")
+		self.tabs["Ange & Sarah"] += [row("Ash", "a@ash-ts.example", mcl="36"), row("Elm", "e@elm-ts.example",
+			mcl="41")]
+		report = self.sheet()
+		self.assertEqual(self.get(same, "mcl_no").mcl_no, "36")
+		self.assertEqual(self.get(other, "mcl_no").mcl_no, "41")
+		self.assertEqual([x["company"] for x in self.team(report, "Team 2")["conflicts"]], ["Elm"])
+
 	def test_never_downgrades_a_lower_sheet_is_a_conflict(self):
 		lead = self.company("Oak", "o@oak-ts.example", OWNER_TEAM, "Team 1", sla_status="Signed",
 			portal_status="Account activated", company_status="Active partner", sheet_meetings=3,
@@ -217,6 +227,25 @@ class TestOwners(TeamSheetTestCase):
 		self.assertIn("assigned from team sheet 3 Dec 2026", c.owner_evidence)
 		self.assertTrue(frappe.db.exists(EVENT, {"lead": lead, "event_type": "Assigned from team sheet"}))
 		self.assertEqual([x["company"] for x in self.team(report, "Team 2")["assigned"]], ["Pine"])
+
+	def test_an_imported_company_with_only_contact_points_can_be_assigned(self):
+		lead = self.company("Larch", "l@larch-ts.example", pool_assigned_on=None)
+		doc = frappe.get_doc(CONTACT, lead)
+		doc.append("contact_points", {"contact_type": "Email", "value": "office@larch-ts.example",
+			"normalized": "office@larch-ts.example"})
+		doc.save(ignore_permissions=True)
+		frappe.db.set_value(CONTACT, lead, {"email": None, "whatsapp": None})
+		self.tabs["Ange & Sarah"].append(row("Larch", "office@larch-ts.example"))
+		self.sheet()
+		c = self.get(lead, "owner_type", "owner_team")
+		self.assertEqual((c.owner_type, c.owner_team), (OWNER_TEAM, "Team 2"))
+		doc = frappe.get_doc(CONTACT, lead)
+		doc.whatsapp = None
+		doc.save(ignore_permissions=True)  # still no identifier of its own: allowed
+		doc.email = "l@larch-ts.example"
+		doc.save(ignore_permissions=True)
+		doc.email = None
+		self.assertRaises(frappe.ValidationError, doc.save)  # clearing the last one is not
 
 	def test_unassigned_on_two_tabs_waits_for_operations(self):
 		lead = self.company("Fir", "f@fir-ts.example")
