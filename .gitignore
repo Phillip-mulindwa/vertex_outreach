@@ -11,3 +11,11 @@ vertex_outreach/public/dist
 
 # Test fixtures (generated locally, may contain sample addresses)
 test_fixtures/
+
+# Partner data exports and import files: real data, never committed
+vertex_data/
+data/
+exports/
+export/
+*.zip
+**/v2/*.csv
