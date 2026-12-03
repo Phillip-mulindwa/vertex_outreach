@@ -175,7 +175,11 @@ has_permission = {
 # ---------------
 
 scheduler_events = {
-	"daily": ["vertex_outreach.contacts.release_stale_claims"],
+	"daily": [
+		"vertex_outreach.contacts.release_stale_claims",
+		# companies assigned from the follow-up pool with no contact in 7 days go back to it
+		"vertex_outreach.central.pool.daily",
+	],
 }
 
 # scheduler_events = {

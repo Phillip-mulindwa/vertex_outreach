@@ -22,7 +22,11 @@ class PartnerWin(Document):
 	def validate(self):
 		from vertex_outreach.operations import wins
 
-		if self.source in wins.HAND:
+		if self.is_imported:
+			from vertex_outreach.central import company
+
+			company.validate_imported_win(self)
+		elif self.source in wins.HAND:
 			wins.validate_manual(self)
 		else:
 			wins.guard_import_wins(self)
@@ -39,11 +43,16 @@ class PartnerWin(Document):
 
 	def on_update(self):
 		metrics.clear_cache()
+		from vertex_outreach.central.owner import on_live_win
+
+		on_live_win(self)
 
 	def on_trash(self):
 		from vertex_outreach.operations import wins
 
-		if self.source in wins.HAND:
+		if self.is_imported:
+			pass
+		elif self.source in wins.HAND:
 			wins.check_can_change(self)
 		else:
 			wins.guard_import_wins(self)

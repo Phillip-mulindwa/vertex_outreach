@@ -39,10 +39,19 @@ STATUS_DATES = {
 
 class OutreachContact(Document):
 	def before_insert(self):
+		from vertex_outreach.central.ids import stamp_company
+
 		self.uploaded_by = self.uploaded_by or frappe.session.user
-		drop_inherited_countries(self)
+		if not self.flags.vo_import:
+			# the export's country is the company's own, never a filled-in default
+			drop_inherited_countries(self)
+		stamp_company(self)
 
 	def validate(self):
+		from vertex_outreach.central import company
+
+		company.guard_owner(self)
+		company.normalize_contact_points(self)
 		# The same normalization uploads and Check Leads use, so the unique indexes see one form
 		self._normalize_identifiers()
 		self._check_duplicates()
@@ -97,7 +106,7 @@ class OutreachContact(Document):
 		else:
 			self.whatsapp = None
 
-		if not self.email and not self.whatsapp:
+		if not self.email and not self.whatsapp and not (self.flags.vo_import and self.vertex_id):
 			frappe.throw(_("Enter an email, a WhatsApp number, or both."), title=_("Missing identifier"))
 
 	def _check_duplicates(self):

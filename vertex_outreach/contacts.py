@@ -61,6 +61,7 @@ CONTACT_FIELDS = [
 	"modified_by",
 	"creation",
 	"modified",
+	"vertex_id",
 ]
 LEAD_FIELDS = [
 	"name",
@@ -169,6 +170,13 @@ def find_leads(emails, whatsapps, fields: list[str] = LEAD_FIELDS) -> tuple[dict
 			for row in frappe.get_all(CONTACT, filters={field: ["in", chunk]}, fields=fields):
 				if row[field] in wanted:
 					found[row[field]] = row
+		# every email and phone kept on a company (its contact points) matches it too
+		missing = wanted - set(found)
+		if missing:
+			from vertex_outreach.central.company import find_by_points
+
+			for value, row in find_by_points(missing, "Email" if field == "email" else "Phone", fields).items():
+				found[value] = row
 	return by_email, by_whatsapp
 
 
@@ -185,6 +193,9 @@ def classify_rows(items: list[LeadInput]) -> list[dict]:
 	by_email, by_whatsapp = find_leads([i.email for i in leads], [i.whatsapp for i in leads])
 	names = full_names({r.uploaded_by or r.owner for r in (*by_email.values(), *by_whatsapp.values())})
 	excluded = excluded_regions()
+	from vertex_outreach.central.company import do_not_contact
+
+	blocked = do_not_contact([i.email for i in leads if i.email and i.email not in by_email])
 
 	results, fresh = [], []
 	for item in items:
@@ -231,6 +242,13 @@ def classify_rows(items: list[LeadInput]) -> list[dict]:
 				info["note"] = _("The lead has a different email: {0}").format(lead.email)
 			elif item.whatsapp and lead.whatsapp and lead.whatsapp != item.whatsapp:
 				info["note"] = _("The lead has a different WhatsApp number: {0}").format(lead.whatsapp)
+		elif item.email and (dnc := blocked.get(item.email)):
+			# archived on the do-not-contact list (bounced, junk, not a partner)
+			info = {
+				"verdict": DO_NOT_CONTACT,
+				"matched_on": EMAIL,
+				"note": _("On the do-not-contact list ({0}): {1}").format(dnc.vertex_id or dnc.name, dnc.reason or ""),
+			}
 		elif in_excluded := sorted(item.regions & excluded):
 			info = {
 				"verdict": EXCLUDED_COUNTRY,
@@ -385,6 +403,10 @@ def insert_leads(
 		return []
 	ts = timestamp or now()
 	names = new_lead_names(len(items))
+	from vertex_outreach.central.constants import COMPANY_SERIES
+
+	# every record gets its permanent company ID (a skipped row leaves a gap, never a reuse)
+	vertex_ids = new_names(COMPANY_SERIES, len(items))
 	rows = (
 		(
 			name,
@@ -406,8 +428,9 @@ def insert_leads(
 			user,
 			ts,
 			ts,
+			vertex_id,
 		)
-		for name, item in zip(names, items, strict=True)
+		for name, vertex_id, item in zip(names, vertex_ids, items, strict=True)
 	)
 	bulk_insert_ignore(CONTACT, CONTACT_FIELDS, rows)
 

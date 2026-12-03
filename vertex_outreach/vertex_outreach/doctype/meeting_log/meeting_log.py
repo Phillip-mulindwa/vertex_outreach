@@ -26,9 +26,16 @@ class MeetingLog(Document):
 		from vertex_outreach.vertex_outreach.doctype.team.team import stamp_team
 
 		# the team it is recorded for stays with it (Team: stamp_team)
-		stamp_team(self, "staff")
+		if not self.is_imported:
+			stamp_team(self, "staff")
+		from vertex_outreach.central import company
+
+		company.stamp_meeting_va(self)
 
 	def before_insert(self):
+		from vertex_outreach.central import company
+
+		company.stamp_new_meeting(self)
 		# keep a country the number is from, even when it is the system default
 		region = normalize_phone(self.number).region if self.number else None
 		if not (region and country_region(self.country) == region):
@@ -36,10 +43,15 @@ class MeetingLog(Document):
 
 	def before_validate(self):
 		# a daily-report row without a time keeps an empty slot
-		if self.is_new() and not self.time_slot and not self.import_row_key:
+		if self.is_new() and not self.time_slot and not self.import_row_key and not self.is_imported:
 			self.time_slot = current_time_slot()
 
 	def validate(self):
+		if self.is_imported:
+			from vertex_outreach.central import company
+
+			# from the partner data export: linked to its company by ID, no lead matching
+			return company.validate_imported_meeting(self)
 		self._validate_time_slot()
 		self.company = (self.company or "").strip() or None
 		self.contacted_by = (self.contacted_by or "").strip() or None
@@ -67,7 +79,11 @@ class MeetingLog(Document):
 		self.lead = lead.name if lead else create_lead(self, whatsapp)
 
 	def on_update(self):
-		apply_to_lead(self)
+		if not self.is_imported:
+			apply_to_lead(self)
+			from vertex_outreach.central.owner import on_live_meeting
+
+			on_live_meeting(self)
 		clear_metrics_cache()
 
 	def on_trash(self):
