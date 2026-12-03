@@ -442,6 +442,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 		"warnings": warnings(meetings, won, counted, summary, likely, labels, user_teams, names),
 		"likely": likely,
 		"can": {"manage": manage, "link": manage, "cancel": manage, "change_owner": is_manager(),
+			"add_sla_ref": can_add_sla_ref(records[0]),
 			"record_contact": True, "resolve": [c["name"] for c in lists.checks_for(groups[main])
 				if lists.can_resolve(c)]},
 	}
@@ -460,7 +461,8 @@ def profile(head, records) -> dict:
 		"export_status": head.export_status or "",
 		"sla": {"status": head.sla_status or "", "detail": head.sla_sub_status or "", "id": head.sla_record_id or "",
 			"sent_by": head.sla_sent_by or "", "first_sent": str(head.sla_first_sent or "") or None,
-			"last_sent": str(head.sla_last_sent or "") or None, "source": head.sla_source or ""},
+			"last_sent": str(head.sla_last_sent or "") or None, "source": head.sla_source or "",
+			"ref": head.sla_ref or "", "confirmation": head.sla_confirmation or ""},
 		"portal": {"status": head.portal_status or "", "id": head.portal_record_id or "",
 			"evidence": head.portal_evidence or "", "source": head.portal_source or ""},
 		"provenance": {
@@ -844,3 +846,54 @@ def unlink_record(id: str) -> dict:  # noqa: A002
 		return {"message": _("This record isn't linked to another one.")}
 	metrics.clear_cache()
 	return {"id": main, "message": _("Unlinked. It is a company on its own again.")}
+
+
+# SLA ref: information only
+# -------------------------
+
+
+def can_add_sla_ref(head) -> bool:
+	"""The owning team and the managers may record a missing SLA ref."""
+	from vertex_outreach.central.constants import OWNER_TEAM
+	from vertex_outreach.central.owner import is_manager
+
+	if head.get("sla_ref"):
+		return False
+	if is_manager():
+		return True
+	return head.get("owner_type") == OWNER_TEAM and bool(head.get("owner_team")) and team_of_user(
+		frappe.session.user) == head.get("owner_team")
+
+
+@frappe.whitelist(methods=["POST"])
+def add_sla_ref(id: str, ref: str) -> dict:  # noqa: A002 - the page's ?id=
+	"""Record the SLA ref of a company whose SLA the team confirmed without one. Information only:
+	a missing ref never blocks anything and is on no checking list."""
+	from vertex_outreach.central.owner import log_event
+
+	only_for(COMPANY_ROLES)
+	main = company_groups.main_of(id) or id
+	head = frappe.db.get_value(CONTACT, main, ["name", "organization", "sla_ref", "owner_type", "owner_team"],
+		as_dict=True)
+	if not head:
+		raise frappe.DoesNotExistError(_("This company isn't in the system."))
+	if head.sla_ref:
+		frappe.throw(_("This company has an SLA ref already: {0}.").format(head.sla_ref), title=_("SLA ref recorded"))
+	if not can_add_sla_ref(head):
+		raise frappe.PermissionError(_("Only the owning team or a manager can add the SLA ref."))
+	ref = re.sub(r"\s+", " ", (ref or "")).strip().upper()
+	if not ref:
+		frappe.throw(_("Enter the SLA ref."), title=_("SLA ref needed"))
+	if len(ref) > 60:
+		frappe.throw(_("An SLA ref is at most 60 characters."), title=_("SLA ref too long"))
+	group = company_groups.members(main) or [main]
+	other = frappe.db.get_value(CONTACT, {"sla_ref": ref, "name": ["not in", group]}, ["organization", "vertex_id"],
+		as_dict=True)
+	if other:
+		frappe.throw(_("This SLA ref is already on {0} ({1}). If they are the same company, link them first.").format(
+			other.organization, other.vertex_id or "?"), title=_("SLA ref on another company"))
+	frappe.db.set_value(CONTACT, main, "sla_ref", ref)
+	log_event(main, "SLA ref added", _("SLA ref: {0}").format(ref), source=_("Added by {0}").format(
+		full_names({frappe.session.user}).get(frappe.session.user, frappe.session.user)))
+	return {"message": _("SLA ref saved."), "sla_ref": ref}
+

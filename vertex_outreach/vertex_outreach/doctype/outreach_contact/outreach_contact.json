@@ -610,7 +610,7 @@
    "fieldtype": "Data",
    "label": "SLA confirmation",
    "read_only": 1,
-   "description": "Confirmed by team, no SLA ref: signed on a team sheet with no SLA reference yet"
+   "description": "Confirmed by team: the team marked the SLA signed (on a team sheet or in the system). An SLA ref is not needed."
   },
   {
    "fieldname": "mcl_no",
@@ -681,7 +681,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 17:00:00.000000",
+ "modified": "2026-12-04 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",

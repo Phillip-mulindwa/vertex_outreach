@@ -131,7 +131,6 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 		["conflicts", __("Conflicts")],
 		["not_found", __("Not found")],
 		["ownership_checks", __("Ownership checks")],
-		["legal_checks", __("Legal checks (signed, no SLA ref)")],
 		["needs_checking", __("Needs checking (phone only, portal with no SLA)")],
 		["match_notes", __("How matched (email from the Company/Contact cell, phone only)")],
 		["also_met", __("Also met by (information, no decision)")],

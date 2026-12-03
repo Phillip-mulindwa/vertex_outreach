@@ -14,8 +14,9 @@ applied, and the companies go on the ownership check list so Operations can link
 duplicates; the next upload then applies the row. Matched companies get the
 sheet's SLA sent / Signed / Portal, SLA ref, MCL No., meeting figures, next meeting and latest
 note, only ever moving forward: a sheet that says less than the system is a conflict, never a
-change. Signed with no SLA ref is accepted, marked "Confirmed by team, no SLA ref" and checked by
-Legal. Portal = Yes with no signed SLA gives a Needs Checking item, not a portal win. Owners: an
+change. SLA signed is confirmed by the team: Signed on the sheet makes the SLA signed, with or without an
+SLA ref, stamped "Confirmed by team" and with the sheet as its source; a missing ref is only shown
+as not recorded. Portal = Yes with no signed SLA gives a Needs Checking item, not a portal win. Owners: an
 unassigned company on exactly one tab goes to that tab's team (on several tabs, Operations
 chooses); any other company keeps its owner, and the other teams are recorded as "also met by":
 information, not a decision. It goes on the ownership check list only when one of those teams held
@@ -60,7 +61,7 @@ from vertex_outreach.central.owner import advance_status, log_event, owner_label
 
 SLA_WIN, PORTAL_WIN = "SLA signed", "Portal access given"
 WIN_SOURCE = "Team sheet"
-NO_REF = "Confirmed by team, no SLA ref"
+CONFIRMED = "Confirmed by team"
 PORTAL_ACTIVE = "Account activated"
 SLA_LEVEL = {"Sent": 1, "Rejected": 1, "Signed": 2}
 REQUIRED_COLUMNS = ("Company", "Email", "Phone", "SLA sent", "Signed", "Portal")
@@ -68,10 +69,10 @@ DATE_RE = re.compile(r"updated\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})", re.IGNORECASE)
 EMAIL_RE = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE_RE = re.compile(r"\+?\(?\+?\d[\d\s().-]{5,}\d")
 CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "conflicts", "not_found", "ownership_checks",
-	"legal_checks", "needs_checking", "match_notes", "also_met")
+	"needs_checking", "match_notes", "also_met")
 # what a run changed (merged when an interrupted apply is resumed); the rest is worked out afresh
-CHANGE_CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "ownership_checks", "legal_checks",
-	"needs_checking", "also_met")
+CHANGE_CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "ownership_checks", "needs_checking",
+	"also_met")
 FROM_CELL = "email taken from the Company/Contact cell"
 PHONE_ONLY = "matched by phone only"
 BATCH = 50
@@ -446,6 +447,8 @@ class TeamSheet:
 		if sheet_level > level:
 			new_status = "Signed" if sheet_level == 2 else "Sent"
 			updates.update({"sla_status": new_status, "sla_source": self.source})
+			if sheet_level == 2:
+				updates["sla_confirmation"] = CONFIRMED  # the team confirms it: no Legal check
 			changes.append(_("SLA: {0} → {1}").format(c.sla_status or _("none"), new_status))
 			if sheet_level == 2:
 				self.add(teams, "newly_signed", c, _("SLA signed{0}").format(
@@ -469,17 +472,14 @@ class TeamSheet:
 			if not c.sla_ref:
 				updates["sla_ref"] = ref
 				changes.append(_("SLA ref: {0}").format(ref))
-				if c.sla_confirmation == NO_REF:
-					updates["sla_confirmation"] = None
 				touched.add("SLA ref")
 			elif norm_tab(c.sla_ref) != norm_tab(ref):
 				conflict(_("SLA ref: the sheet has {0}, the system {1}. Kept.").format(ref, c.sla_ref))
-		elif s["signed"] and not c.sla_ref:
-			if c.sla_confirmation != NO_REF:
-				updates["sla_confirmation"] = NO_REF
-				changes.append(_("SLA: {0}").format(NO_REF))
-			if self.legal_check(main, c, s, where):
-				touched.add("SLA confirmation")
+		if s["signed"] and level == 2 and not c.sla_confirmation:
+			# signed in the system already, and the team confirms it on the sheet
+			updates["sla_confirmation"] = CONFIRMED
+			changes.append(_("SLA: {0}").format(CONFIRMED))
+			touched.add("SLA confirmation")
 
 		# portal: only with a signed SLA
 		portal_win = credited_win(main, PORTAL_WIN)
@@ -618,14 +618,6 @@ class TeamSheet:
 		doc.flags.ignore_permissions = True
 		doc.flags.ignore_mandatory = True
 		doc.insert()
-
-	def legal_check(self, main, c, s, where) -> bool:
-		teams = s["teams"]
-		return self.check(main, c, teams, where, "SLA-REF", kind="SLA unclear", category=_("Signed, no SLA ref"),
-			severity="Medium", for_whom="Legal", problem=_("{0} marked the SLA signed on the team sheet, with no SLA "
-			"ref.").format(", ".join(self.team_label(t) for t in teams)),
-			resolution=_("Find the signed SLA and record its ref, or say it isn't signed."),
-			detail=_("Signed with no SLA ref: Legal to check"), category_key="legal_checks")
 
 	def check(self, main, c, teams, where, suffix, *, kind, category, severity, for_whom, problem, resolution, detail,
 		category_key="needs_checking") -> bool:

@@ -64,6 +64,14 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 		return `<section class="vx-row"><div class="vx-panel vx-co-checks"><h3>${__("Needs checking")}</h3><ul>${attention}${items}</ul></div></section>`;
 	}
 
+	// a missing SLA ref is information only: it blocks nothing and is on no checking list
+	function sla_ref_html(d) {
+		const sla = d.profile.sla;
+		if (sla.ref) return esc(sla.ref);
+		if (sla.status !== "Signed") return "";
+		return `<span class="vx-muted">${__("SLA ref not recorded")}</span>${d.can.add_sla_ref ? ` <button type="button" class="vx-link vx-add-sla-ref">${__("Add SLA ref")}</button>` : ""}`;
+	}
+
 	function profile_html(d) {
 		const p = d.profile;
 		const pts = (d.contact_points || []).map((c) => `<li><small class="vx-muted">${esc(__(c.contact_type))}</small> ${esc(c.value)}${c.vertex_id ? ` <small class="tn vx-muted">${esc(c.vertex_id)}</small>` : ""}</li>`).join("");
@@ -75,7 +83,8 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			[__("Partner type"), esc(p.partner_type)],
 			[__("Main contact"), esc(p.main_contact)],
 			[__("Register no."), esc(p.legacy_cc_no)],
-			[__("SLA"), esc([p.sla.status, p.sla.detail, p.sla.id, p.sla.sent_by ? __("sent by {0}", [p.sla.sent_by]) : ""].filter(Boolean).join(" · "))],
+			[__("SLA"), esc([p.sla.status, p.sla.detail, p.sla.id, p.sla.confirmation, p.sla.source, p.sla.sent_by ? __("sent by {0}", [p.sla.sent_by]) : ""].filter(Boolean).join(" · "))],
+			[__("SLA ref"), sla_ref_html(d)],
 			[__("Portal"), esc([p.portal.status, p.portal.evidence, p.portal.id].filter(Boolean).join(" · "))],
 			[__("WhatsApp group"), esc(p.whatsapp_group)],
 			[__("Previous IDs"), esc(p.provenance.previous_ids.join(", "))],
@@ -84,7 +93,6 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 		const day = (x) => (x ? ui.uk_date(x) : "");
 		const sheet = ts.source
 			? [
-					[__("SLA ref"), esc([ts.sla_ref, ts.sla_confirmation].filter(Boolean).join(" · "))],
 					[__("MCL No."), esc(ts.mcl_no)],
 					[__("Also met by"), esc(ts.also_met_by.join(", "))],
 					[__("Meetings"), ts.meetings ? esc(__("{0} ({1} no-shows)", [ts.meetings, ts.no_shows])) : ""],
@@ -287,6 +295,19 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			},
 		});
 		dlg.show();
+	});
+	$body.on("click", ".vx-add-sla-ref", function () {
+		frappe.prompt(
+			[{ fieldname: "ref", fieldtype: "Data", label: __("SLA ref"), reqd: 1, description: __("For example VIRL/ABC-2026/00123") }],
+			(v) =>
+				frappe.call({ method: "vertex_outreach.operations.company.add_sla_ref", args: { id: state.data.id, ref: v.ref } }).then((r) => {
+					if (!r) return;
+					frappe.show_alert({ message: esc(r.message.message), indicator: "green" }, 5);
+					reload();
+				}),
+			__("Add SLA ref"),
+			__("Save")
+		);
 	});
 	$body.on("click", ".vx-record-contact", function () {
 		frappe.prompt(
