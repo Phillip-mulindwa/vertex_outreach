@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "creation": "2026-12-03 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "file",
+  "status",
+  "file_deleted",
+  "column_break_1",
+  "dry_run_by",
+  "dry_run_on",
+  "imported_by",
+  "imported_on",
+  "report_section",
+  "dry_run_report",
+  "import_report",
+  "error_log"
+ ],
+ "fields": [
+  {
+   "fieldname": "file",
+   "fieldtype": "Attach",
+   "label": "Export zip",
+   "description": "The export zip (CSV files 00-14). Kept private and deleted after a successful import."
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Uploaded\nDry run queued\nDry run running\nDry run done\nImport queued\nImporting\nImported\nFailed",
+   "default": "Uploaded",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "file_deleted",
+   "fieldtype": "Check",
+   "label": "File deleted after import",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "dry_run_by",
+   "fieldtype": "Link",
+   "label": "Dry run by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run_on",
+   "fieldtype": "Datetime",
+   "label": "Dry run on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "imported_by",
+   "fieldtype": "Link",
+   "label": "Imported by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "imported_on",
+   "fieldtype": "Datetime",
+   "label": "Imported on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "report_section",
+   "fieldtype": "Section Break",
+   "label": "Report"
+  },
+  {
+   "fieldname": "dry_run_report",
+   "fieldtype": "Long Text",
+   "label": "Dry run report (JSON)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "import_report",
+   "fieldtype": "Long Text",
+   "label": "Import report (JSON)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_log",
+   "fieldtype": "Code",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-03 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Vertex Data Import",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Operations Director",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "VDI-.####",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 1
+}
