@@ -562,7 +562,8 @@ class TeamSheet:
 			target = SLA_SIGNED_STATUS
 		elif sheet_level == 1 or level == 1:
 			target = SLA_SENT
-		elif s["meetings"]:
+		else:
+			# every tab is "partners met": at least Met, whatever the Meetings cell says (never lower)
 			target = MET
 		if target:
 			advance_status(main, target, self.source)

@@ -378,6 +378,23 @@ class TestStatus(TeamSheetTestCase):
 			"Account activated", "Active partner", 3, "VIRL/OAK/1"))
 		self.assertFalse(self.team(report)["newly_signed"])
 
+	def test_every_company_on_the_sheet_is_at_least_met_and_never_moved_back(self):
+		cases = {"New": "Met", "Contacted": "Met", "Replied": "Met", "Meeting booked": "Met", "Met": "Met",
+			"SLA sent": "SLA sent", "SLA signed": "SLA signed", "Active partner": "Active partner"}
+		leads = {}
+		for i, status in enumerate(cases):
+			email = f"s{i}@status-ts.example"
+			leads[status] = self.company(f"Status {i}", email, OWNER_TEAM, "Team 1", company_status=status)
+			# a blank Meetings cell, as on many rows of the live sheet
+			self.tabs["Rienette & Elisabeth"].append({**row(f"Status {i}", email), "Meetings": None})
+		self.sheet()
+		self.assertEqual({s: self.get(lead, "company_status").company_status for s, lead in leads.items()}, cases)
+		event = frappe.get_all(EVENT, filters={"lead": leads["Contacted"], "event_type": "Status changed"},
+			fields=["description", "reason"])
+		self.assertEqual([(e.description, e.reason) for e in event], [("Contacted → Met", SOURCE)])
+		self.sheet()  # uploading it again changes nothing
+		self.assertEqual(frappe.db.count(EVENT, {"lead": leads["Contacted"], "event_type": "Status changed"}), 1)
+
 	def test_meeting_figures_and_next_meeting_are_kept(self):
 		lead = self.company("Ash", "a@ash-ts.example", OWNER_TEAM, "Team 1")
 		self.tabs["Rienette & Elisabeth"].append(row("Ash", "a@ash-ts.example", meetings=2, no_shows=1,
