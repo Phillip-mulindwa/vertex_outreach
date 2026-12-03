@@ -28,7 +28,63 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 		correction: __("Report corrected"),
 		comment: __("Comment"),
 		note: __("Note"),
+		event: __("History"),
+		log: __("Logged"),
 	};
+	const OWNER_PILL = { met: "in", assigned: "warn", operations: "off", unassigned: "miss", manager: "in" };
+
+	function owner_html(d) {
+		const kind = d.owner_kind || "unassigned";
+		const tag = { met: __("Met"), assigned: __("Assigned, not met yet"), operations: __("Operations"), unassigned: __("Unassigned"), manager: __("Changed by manager") }[kind];
+		return `<div class="vx-owner vx-owner-${esc(kind)}"><span class="vx-pill ${OWNER_PILL[kind] || "off"}">${esc(tag)}</span> <span>${esc(d.owner_line || "")}</span>
+			${d.can.change_owner ? ` <button type="button" class="vx-link vx-change-owner">${__("Change owner")}</button>` : ""}</div>`;
+	}
+
+	function status_html(d) {
+		const side = d.side_statuses.includes(d.company_status);
+		const at = d.status_path.indexOf(d.company_status);
+		return `<ol class="vx-co-journey vx-status-path" aria-label="${__("Status: {0}", [esc(__(d.company_status || "New"))])}">${d.status_path
+			.map((s, i) => `<li class="${!side && i < at ? "done" : !side && i === at ? "on" : ""}" ${!side && i === at ? 'aria-current="step"' : ""}><i aria-hidden="true"></i><span>${esc(__(s))}</span></li>`)
+			.join("")}</ol>${side ? `<p><span class="vx-pill warn">${esc(__(d.company_status))}</span></p>` : ""}`;
+	}
+
+	function checks_html(d) {
+		const items = (d.checks || [])
+			.map((c) => {
+				const can = (d.can.resolve || []).includes(c.name);
+				return `<li><span class="vx-pill ${c.severity === "High" ? "miss" : c.severity === "Medium" ? "warn" : "off"}">${esc(__(c.severity))}</span>
+					<span class="tn vx-id">${esc(c.vertex_id)}</span> <b>${esc(c.problem)}</b>${c.for_whom ? ` <small class="vx-muted">${esc(__("for {0}", [c.for_whom]))}</small>` : ""}
+					${c.evidence ? `<div class="s vx-muted">${esc(c.evidence)}</div>` : ""}${c.recommended ? `<div class="s">${esc(__("Suggested: {0}", [c.recommended]))}</div>` : ""}
+					${can ? `<div><button type="button" class="vx-link" data-resolve="${esc(c.name)}">${__("Resolve")}</button> · <button type="button" class="vx-link" data-notproblem="${esc(c.name)}">${__("Not a problem")}</button></div>` : ""}</li>`;
+			})
+			.join("");
+		const attention = (d.attention || []).map((m) => `<li><span class="vx-pill miss">${__("Needs your attention")}</span> ${esc(__("{0} on {1}: no outcome recorded yet", [m.vertex_id, ui.uk_date(m.date)]))}</li>`).join("");
+		if (!items && !attention) return "";
+		return `<section class="vx-row"><div class="vx-panel vx-co-checks"><h3>${__("Needs checking")}</h3><ul>${attention}${items}</ul></div></section>`;
+	}
+
+	function profile_html(d) {
+		const p = d.profile;
+		const pts = (d.contact_points || []).map((c) => `<li><small class="vx-muted">${esc(__(c.contact_type))}</small> ${esc(c.value)}${c.vertex_id ? ` <small class="tn vx-muted">${esc(c.vertex_id)}</small>` : ""}</li>`).join("");
+		const prov = p.provenance.imported
+			? __("From the partner data export ({0}). Name from: {1}. Evidence: {2}.", [p.provenance.sources || "—", p.provenance.name_source || "—", p.provenance.evidence || "—"])
+			: __("Entered in the system by {0} on {1}.", [p.provenance.entered_by, ui.uk_date((p.provenance.entered_on || "").slice(0, 10))]);
+		const rows = [
+			[__("Alternative names"), p.alternative_names.map(esc).join("<br>")],
+			[__("Partner type"), esc(p.partner_type)],
+			[__("Main contact"), esc(p.main_contact)],
+			[__("Register no."), esc(p.legacy_cc_no)],
+			[__("SLA"), esc([p.sla.status, p.sla.detail, p.sla.id, p.sla.sent_by ? __("sent by {0}", [p.sla.sent_by]) : ""].filter(Boolean).join(" · "))],
+			[__("Portal"), esc([p.portal.status, p.portal.evidence, p.portal.id].filter(Boolean).join(" · "))],
+			[__("WhatsApp group"), esc(p.whatsapp_group)],
+			[__("Previous IDs"), esc(p.provenance.previous_ids.join(", "))],
+		].filter(([, v]) => v);
+		return `<div class="vx-panel vx-co-profile"><div class="vx-ph"><div><h3>${__("Company")}</h3><p>${esc(prov)}</p></div></div>
+			${p.excluded_country ? `<p><span class="vx-pill miss">${__("Excluded country")}</span></p>` : ""}
+			<dl class="vx-co-facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+			${pts ? `<h4>${__("Every email, phone and person")}</h4><ul class="vx-co-list">${pts}</ul>` : ""}
+			${d.can.record_contact ? `<button type="button" class="vx-btn sm ghost vx-record-contact">${__("Record a contact")}</button>` : ""}</div>`;
+	}
 
 	function show(id) {
 		if (!id) {
@@ -66,15 +122,17 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 
 	function header_html(d) {
 		const facts = [
+			[__("ID"), `<span class="tn vx-id">${esc(d.vertex_id || "—")}</span>`],
 			[__("Emails"), d.emails.map(esc).join("<br>") || "—"],
 			[__("WhatsApp"), d.whatsapps.map(esc).join("<br>") || "—"],
 			[__("Country"), esc(d.country || "—")],
-			[__("Owning team"), esc(d.team_label || "—")],
+			[__("Owner"), esc(d.owner_label || "—")],
 			[__("First contact"), d.first_contact ? esc(ui.uk_date(d.first_contact)) : "—"],
 			[__("Last contact"), d.last_contact ? esc(ui.uk_date(d.last_contact)) : "—"],
 		];
 		return `<section class="vx-row"><div class="vx-panel vx-co-head">
-			${journey_html(d)}
+			${owner_html(d)}
+			${status_html(d)}
 			<dl class="vx-co-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 		</div></section>`;
 	}
@@ -93,11 +151,13 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 		if (e.can_cancel) actions.push(`<button type="button" class="vx-link" data-cancel="${i}">${__("Cancel this win")}</button>`);
 		if (e.correction && d_can().manage) actions.push(`<button type="button" class="vx-link" data-correction="${i}">${__("Open the report")}</button>`);
 		return `<li class="vx-co-ev ${e.kind} ${e.muted ? "muted" : ""}">
-			<div class="vx-co-ev-date tn">${esc(ui.uk_date(e.date))}</div>
+			<div class="vx-co-ev-date tn">${e.date ? esc(ui.uk_date(e.date)) : esc(__("No date"))}</div>
 			<div class="vx-co-ev-body">
-				<div class="vx-co-ev-line"><span class="vx-co-kind">${esc(KIND[e.kind] || "")}</span> ${esc(e.text)} ${status}</div>
+				<div class="vx-co-ev-line"><span class="vx-co-kind">${esc(KIND[e.kind] || "")}</span>${e.id ? ` <span class="tn vx-id">${esc(e.id)}</span>` : ""} ${esc(e.text)} ${status}</div>
+				${e.facts && e.facts.length ? `<div class="vx-co-ev-facts s">${e.facts.map(esc).join(" · ")}</div>` : ""}
 				${e.detail ? `<div class="vx-co-ev-detail">${esc(e.detail).replace(/\n/g, "<br>")}</div>` : ""}
 				${e.reason ? `<div class="vx-co-ev-reason">${esc(e.reason)}</div>` : ""}
+				${e.provenance ? `<div class="vx-co-ev-src s vx-muted">${esc(e.provenance)}</div>` : ""}
 				${actions.length ? `<div class="vx-co-ev-act">${actions.join(" ")}</div>` : ""}
 			</div>
 		</li>`;
@@ -146,13 +206,13 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 	function render() {
 		const d = state.data;
 		$top.find(".vx-greet").text(d.company || __("(no company name)"));
-		$when.html(`${vertex_outreach.stage_pill(d.stage)}${d.team_label ? ` <span class="vx-muted">${esc(d.team_label)}</span>` : ""}`);
+		$when.html(`<span class="tn vx-id">${esc(d.vertex_id || "")}</span> <span class="vx-pill ${d.side_statuses.includes(d.company_status) ? "warn" : "in"}">${esc(__(d.company_status || "New"))}</span> <span class="vx-muted">${esc(d.owner_line || "")}</span>`);
 		frappe.utils.set_title(d.company || __("Company"));
 		if (d.id !== d.asked || !new URLSearchParams(window.location.search).get("id")) {
 			window.history.replaceState(null, null, vertex_outreach.company_url(d.id));
 		}
-		$body.html(`${header_html(d)}${warnings_html(d)}
-			<section class="vx-row vx-r2">${timeline_html(d)}<div class="vx-co-side">${records_html(d)}${likely_html(d)}</div></section>`);
+		$body.html(`${header_html(d)}${checks_html(d)}${warnings_html(d)}
+			<section class="vx-row vx-r2">${timeline_html(d)}<div class="vx-co-side">${profile_html(d)}${records_html(d)}${likely_html(d)}</div></section>`);
 	}
 
 	function reload() {
@@ -184,6 +244,53 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 				show(r.id === state.data.id ? x.id || r.id : state.data.id);
 			})
 		);
+	});
+	const C = "vertex_outreach.central.";
+	$body.on("click", ".vx-change-owner", function () {
+		const d = state.data;
+		const options = [{ value: "Operations", label: __("Operations") }, { value: "Unassigned", label: __("Unassigned (back to the pool)") }]
+			.concat(d.teams.map((t) => ({ value: "team:" + t.team, label: t.label })));
+		const dlg = new frappe.ui.Dialog({
+			title: __("Change owner"),
+			fields: [
+				{ fieldtype: "HTML", options: `<p>${esc(__("Now: {0}", [d.owner_line]))}</p>` },
+				{ fieldname: "owner", fieldtype: "Select", label: __("New owner"), reqd: 1, options: options.map((o) => ({ value: o.value, label: o.label })) },
+				{ fieldname: "reason", fieldtype: "Small Text", label: __("Why"), reqd: 1 },
+			],
+			primary_action_label: __("Change owner"),
+			primary_action(v) {
+				const team = v.owner.startsWith("team:") ? v.owner.slice(5) : null;
+				frappe
+					.call({ method: C + "owner.change_owner", args: { id: d.id, owner_type: team ? "Team" : v.owner, team, reason: v.reason } })
+					.then((r) => {
+						if (!r) return;
+						dlg.hide();
+						frappe.show_alert({ message: esc(r.message.message), indicator: "green" }, 5);
+						reload();
+					});
+			},
+		});
+		dlg.show();
+	});
+	$body.on("click", ".vx-record-contact", function () {
+		frappe.prompt(
+			[
+				{ fieldname: "channel", fieldtype: "Select", label: __("How"), options: ["Email", "WhatsApp", "Phone", "Video call", "Other"], default: "Email" },
+				{ fieldname: "note", fieldtype: "Small Text", label: __("What happened"), reqd: 1 },
+			],
+			(v) => frappe.call({ method: C + "lists.record_contact", args: { id: state.data.id, note: v.note, channel: v.channel } }).then((r) => r && reload()),
+			__("Record a contact")
+		);
+	});
+	$body.on("click", "[data-resolve]", function () {
+		const name = this.dataset.resolve;
+		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) =>
+			frappe.call({ method: C + "lists.resolve_check", args: { name, outcome: "Resolved", reason: v.reason } }).then((r) => r && reload()), __("Resolve"));
+	});
+	$body.on("click", "[data-notproblem]", function () {
+		const name = this.dataset.notproblem;
+		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("Why isn't it a problem? (optional)") }, (v) =>
+			frappe.call({ method: C + "lists.resolve_check", args: { name, outcome: "Not a problem", reason: v.reason } }).then((r) => r && reload()), __("Not a problem"));
 	});
 	$body.on("click", "[data-link]", function () {
 		const x = state.data.likely[Number(this.dataset.link)];

@@ -42,7 +42,7 @@ frappe.provide("vertex_outreach");
 		const $box = $(`<div class="vx-cs ${opts.compact ? "compact" : ""}" role="search">
 			<label class="sr-only" for="${id}">${__("Find a company")}</label>
 			<input id="${id}" type="search" class="vx-cs-input" autocomplete="off" spellcheck="false"
-				placeholder="${esc(opts.placeholder || __("Find a company: name, email or WhatsApp number"))}"
+				placeholder="${esc(opts.placeholder || __("Find a company: name, ID, email, WhatsApp or domain"))}"
 				role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list">
 			<div class="vx-cs-list" id="${id}-list" role="listbox" hidden></div>
 		</div>`).appendTo($parent);
@@ -68,10 +68,10 @@ frappe.provide("vertex_outreach");
 				state.results
 					.map(
 						(r, i) => `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
-							<span class="vx-cs-main"><b>${esc(r.company || __("(no company name)"))}</b>
+							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
-							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}
-								<small>${esc([r.team_label, r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
+							<span class="vx-cs-side"><span class="vx-pill ${r.owner_kind === "assigned" ? "warn" : r.owner_kind === "unassigned" ? "miss" : "in"}">${esc(__(r.company_status || r.stage || "New"))}</span>
+								<small>${esc([r.owner_line, r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
 						</a>`
 					)
 					.join("")

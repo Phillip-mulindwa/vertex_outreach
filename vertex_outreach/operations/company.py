@@ -25,6 +25,8 @@ from frappe import _
 from frappe.utils import cint, getdate
 
 from vertex_outreach import company_groups
+from vertex_outreach.central.constants import OPERATIONS, UNASSIGNED
+from vertex_outreach.central.owner import owner_info
 from vertex_outreach.contacts import CONTACT, full_names
 from vertex_outreach.identifiers import organization_key
 from vertex_outreach.meetings import DONE, MEETING_LOG, only_for
@@ -66,7 +68,8 @@ JOURNEY = (PROSPECT, MEETING_HELD, STAGE_SLA, PORTAL_ACTIVE)
 PORTAL_WAIT_DAYS = 3  # working days
 QUIET_DAYS = 14
 NO_SHOWS_IN_A_ROW = 2
-STATUS_TEXT = {DONE: "Held", "No-show": "No-show", "Rescheduled": "Rescheduled", "Cancelled": "Cancelled"}
+STATUS_TEXT = {DONE: "Held", "No-show": "No-show", "Rescheduled": "Rescheduled", "Cancelled": "Cancelled",
+	"Upcoming": "Upcoming", "Not recorded": "Not recorded"}
 WIN_STATUS_TEXT = {
 	wins.COUNTED: "Counted",
 	wins.UNDER_REVIEW: "Waiting for review",
@@ -76,6 +79,14 @@ WIN_STATUS_TEXT = {
 	wins.CANCELLED_LABEL: "Cancelled",
 }
 REASON_TEXT = {"name": "Same name", "domain": "Same email domain", "whatsapp": "Same WhatsApp number"}
+EVENT = "Company Event"
+COMPANY_FIELDS = ["vertex_id", "owner_type", "owner_team", "owner_basis", "owner_evidence", "owner_since",
+	"company_status", "export_status", "alternative_names", "partner_type", "excluded_country", "main_contact",
+	"legacy_cc_no", "whatsapp_group_note", "first_contact_date", "last_activity_date", "sla_status", "sla_sub_status",
+	"sla_record_id", "sla_sent_by", "sla_first_sent", "sla_last_sent", "sla_source", "portal_status",
+	"portal_record_id", "portal_evidence", "portal_source", "is_imported", "import_source", "name_source",
+	"verification_status", "previous_vertex_ids", "ownership_check", "ownership_check_reason", "pool_assigned_on",
+	"returned_to_pool_on", "pool_reason", "owner"]
 
 
 def can_manage(user: str | None = None) -> bool:
@@ -123,7 +134,10 @@ def _touched_sql(sc: dict, lead_filter: str = "") -> str:
 		union
 		select pw.`partner` from `tab{PARTNER_WIN}` pw
 		where ifnull(pw.`partner`, '') != '' {lead_filter.format(col="pw.`partner`")}
-			and (pw.`team` in %(sc_teams)s or pw.`credited_to` in %(sc_users)s)"""
+			and (pw.`team` in %(sc_teams)s or pw.`credited_to` in %(sc_users)s)
+		union
+		select oc.`name` from `tab{CONTACT}` oc
+		where oc.`owner_team` in %(sc_teams)s {lead_filter.format(col="oc.`name`")}"""
 
 
 def touched(sc: dict, leads=None) -> set[str]:
@@ -222,6 +236,13 @@ def search(query: str | None = None, limit: int = MAX_RESULTS) -> dict:
 	if len(query) < MIN_QUERY:
 		return {"query": query, "results": []}
 	conditions, values, exact = search_conditions(query)
+	from vertex_outreach.central.ids import find_by_vertex_id
+
+	if by_id := find_by_vertex_id(query):
+		# a company, meeting, win, event or check ID finds its company
+		conditions.append("c.`name` = %(by_id)s")
+		exact.insert(0, "c.`name` = %(by_id)s")
+		values["by_id"] = by_id
 	if not conditions:
 		return {"query": query, "results": []}
 	sc = scope()
@@ -287,20 +308,23 @@ def _load(mains) -> tuple[dict, dict, dict, dict]:
 		c.name: c
 		for c in frappe.get_all(CONTACT, filters={"name": ["in", every or [""]]},
 			fields=["name", "organization", "email", "whatsapp", "country", "whatsapp_country", "partner_stage",
-				"company_group", "claimed_on", "last_contacted_on", "domain", "creation"])
+				"company_group", "claimed_on", "last_contacted_on", "domain", "creation", *COMPANY_FIELDS])
 	}
 	main_of = {m: main for main in mains for m in groups.get(main, [main])}
 	meetings: dict[str, list] = {m: [] for m in mains}
 	for r in frappe.get_all(MEETING_LOG, filters={"lead": ["in", every or [""]]},
 		fields=["name", "lead", "meeting_date", "team", "staff", "contacted_by", "meeting_type", "status",
-			"removed_from_source", "notes", "company", "creation"],
+			"removed_from_source", "notes", "company", "creation", "vertex_id", "is_imported", "operations_meeting",
+			"held_by_va", "booked_by", "meeting_time_uk", "slot_text", "time_slot", "original_outcome", "import_source",
+			"meeting_number", "outcome_confirmed_by", "outcome_confirmed_on", "owner"],
 		order_by="meeting_date asc, creation asc"):
 		meetings[main_of[r.lead]].append(r)
 	won: dict[str, list] = {m: [] for m in mains}
 	for r in frappe.get_all(PARTNER_WIN, filters={"partner": ["in", every or [""]]},
 		fields=["name", "partner", "company", "win_type", "win_date", "credited_to", "team", "review_status",
 			"duplicate_of", "removed_from_source", "decided_by", "decided_on", "decision_reason", "cancelled_by",
-			"cancelled_on", "cancel_reason", "claim_reason", "source", "creation"],
+			"cancelled_on", "cancel_reason", "claim_reason", "source", "creation", "vertex_id", "is_imported",
+			"import_source", "note", "owner"],
 		order_by="win_date asc, creation asc"):
 		won[main_of[r.partner]].append(r)
 	return {m: groups.get(m, [m]) for m in mains}, contacts, meetings, won
@@ -310,6 +334,7 @@ def _dates(meetings: list, won: list, records: list) -> list:
 	out = [getdate(m.meeting_date) for m in meetings if not m.removed_from_source and m.status != "Cancelled"]
 	out += [getdate(w.win_date) for w in won if not w.removed_from_source]
 	out += [getdate(r.last_contacted_on) for r in records if r.last_contacted_on]
+	out += [getdate(r.last_activity_date) for r in records if r.get("last_activity_date")]
 	return out
 
 
@@ -317,10 +342,15 @@ def _summary(main: str, records: list, meetings: list, won: list, labels: dict, 
 	counted = [w for w in won if _counts(w)]
 	held = any(m.status == DONE and not m.removed_from_source for m in meetings)
 	first = records[0]
-	team = _owning_team(meetings, counted, user_teams)
+	# the company's owner (Team, Operations, Unassigned); records from before owners: the old rule
+	team = first.owner_team or ("" if first.owner_type in (OPERATIONS, UNASSIGNED) and first.vertex_id else
+		_owning_team(meetings, counted, user_teams))
 	dates = _dates(meetings, won, records)
 	return {
 		"id": main,
+		"vertex_id": first.vertex_id or "",
+		"company_status": first.company_status or "",
+		**owner_info(first, labels),
 		"company": first.organization or next((r.organization for r in records if r.organization), "") or "",
 		"email": first.email or next((r.email for r in records if r.email), "") or "",
 		"country": next((r.country or r.whatsapp_country for r in records if r.country or r.whatsapp_country), "") or "",
@@ -365,15 +395,32 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	meetings, won = meetings_by[main], won_by[main]
 	labels, user_teams = team_labels(), metrics.user_teams()
 	names = full_names({m.staff for m in meetings} | {w.credited_to for w in won}
-		| {w.cancelled_by for w in won} | {w.decided_by for w in won})
+		| {w.cancelled_by for w in won} | {w.decided_by for w in won} | {m.booked_by for m in meetings}
+		| {m.owner for m in meetings} | {w.owner for w in won} | {m.outcome_confirmed_by for m in meetings})
 	summary = _summary(main, records, meetings, won, labels, user_teams)
 	manage = can_manage()
 	likely = possibly_same(main)
 	dates = _dates(meetings, won, records)
 	counted = [w for w in won if _counts(w)]
+	from vertex_outreach.central import lists
+	from vertex_outreach.central.constants import SIDE_STATUSES, STATUS_PATH
+	from vertex_outreach.central.owner import is_manager
+
+	head = records[0]
 	return {
 		"id": main,
 		"asked": id,
+		"vertex_id": summary["vertex_id"],
+		"company_status": summary["company_status"],
+		"status_path": list(STATUS_PATH),
+		"side_statuses": list(SIDE_STATUSES),
+		**{k: summary[k] for k in ("owner_type", "owner_team", "owner_label", "owner_basis", "owner_kind",
+			"owner_line")},
+		"profile": profile(head, records),
+		"contact_points": contact_points(records),
+		"checks": [check_row(c) for c in lists.checks_for(groups[main])],
+		"attention": [m for m in lists.needing_attention() if m.get("lead") in groups[main]],
+		"teams": [{"team": t, "label": labels.get(t, t)} for t in labels],
 		"company": summary["company"],
 		"emails": [r.email for r in records if r.email],
 		"whatsapps": [r.whatsapp for r in records if r.whatsapp],
@@ -392,8 +439,55 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 		"timeline": timeline(records, meetings, won, names, labels, user_teams, manage),
 		"warnings": warnings(meetings, won, counted, summary, likely, labels, user_teams, names),
 		"likely": likely,
-		"can": {"manage": manage, "link": manage, "cancel": manage},
+		"can": {"manage": manage, "link": manage, "cancel": manage, "change_owner": is_manager(),
+			"record_contact": True, "resolve": [c["name"] for c in lists.checks_for(groups[main])
+				if lists.can_resolve(c)]},
 	}
+
+
+def profile(head, records) -> dict:
+	"""The company's own facts and where they came from."""
+	names = full_names({head.owner})
+	return {
+		"alternative_names": [x for x in (head.alternative_names or "").splitlines() if x.strip()],
+		"partner_type": head.partner_type or "",
+		"excluded_country": bool(head.excluded_country),
+		"main_contact": head.main_contact or "",
+		"legacy_cc_no": head.legacy_cc_no or "",
+		"whatsapp_group": head.whatsapp_group_note or "",
+		"export_status": head.export_status or "",
+		"sla": {"status": head.sla_status or "", "detail": head.sla_sub_status or "", "id": head.sla_record_id or "",
+			"sent_by": head.sla_sent_by or "", "first_sent": str(head.sla_first_sent or "") or None,
+			"last_sent": str(head.sla_last_sent or "") or None, "source": head.sla_source or ""},
+		"portal": {"status": head.portal_status or "", "id": head.portal_record_id or "",
+			"evidence": head.portal_evidence or "", "source": head.portal_source or ""},
+		"provenance": {
+			"imported": bool(head.is_imported),
+			"sources": head.import_source or "",
+			"name_source": head.name_source or "",
+			"evidence": head.verification_status or "",
+			"entered_by": names.get(head.owner, head.owner) if not head.is_imported else "",
+			"entered_on": str(head.creation) if not head.is_imported else "",
+			"previous_ids": [x for x in (head.previous_vertex_ids or "").splitlines() if x.strip()],
+		},
+		"pool": {"assigned_on": str(head.pool_assigned_on or "") or None,
+			"returned_on": str(head.returned_to_pool_on or "") or None, "reason": head.pool_reason or ""},
+		"ownership_check": head.ownership_check_reason if head.ownership_check else "",
+	}
+
+
+def contact_points(records) -> list[dict]:
+	"""Every email, phone and person kept on the company's records."""
+	rows = frappe.get_all("Company Contact Point", filters={"parenttype": CONTACT,
+		"parent": ["in", [r.name for r in records] or [""]]},
+		fields=["contact_type", "value", "normalized", "is_primary", "vertex_id", "source"], order_by="idx asc")
+	return [dict(r) for r in rows]
+
+
+def check_row(c) -> dict:
+	return {"name": c.name, "vertex_id": c.vertex_id or c.name, "kind": c.kind, "category": c.category or "",
+		"severity": c.severity, "problem": c.problem, "evidence": c.evidence or "",
+		"recommended": c.recommended_resolution or "", "for_whom": c.for_whom or "", "source": c.source or ""}
 
 
 def possibly_same(main: str) -> list[dict]:
@@ -451,11 +545,29 @@ def timeline(records, meetings, won, names, labels, user_teams, manage: bool) ->
 		team = label(m.team, m.staff)
 		person = _person(names, m.staff, m.contacted_by)
 		who = f"{team} ({person})" if team and person else team or person
+		if m.operations_meeting:
+			who = _("Operations")
+		at = str(m.meeting_time_uk)[:5] if m.meeting_time_uk else (m.slot_text or m.time_slot or "")
+		booked = _person(names, m.booked_by) if m.booked_by else _("Not recorded")
 		events.append({
 			"kind": "meeting",
+			"id": m.vertex_id or m.name,
 			"date": str(m.meeting_date),
 			"sort": f"{m.meeting_date} {m.creation}",
 			"text": " · ".join(x for x in (who, _(m.meeting_type) if m.meeting_type else "", status) if x),
+			"facts": [x for x in (
+				_("{0} UK").format(at) if at else "",
+				_("Meeting {0}").format(m.meeting_number) if m.meeting_number else "",
+				_("Booked by: {0}").format(booked),
+				_("Held by: {0}").format(m.held_by_va) if m.held_by_va else "",
+				_("Outcome in the export: {0}").format(m.original_outcome) if m.is_imported and m.original_outcome
+					and m.original_outcome != STATUS_TEXT.get(m.status) else "",
+				_("Outcome confirmed by {0}").format(_person(names, m.outcome_confirmed_by)) if m.outcome_confirmed_by
+					else "",
+			) if x],
+			"provenance": _("From the export: {0}").format(m.import_source or "") if m.is_imported else
+				_("Entered by {0} on {1}").format(_person(names, m.owner), getdate(m.creation).strftime("%d/%m/%Y")),
+			"imported": bool(m.is_imported),
 			"detail": (m.notes or "").strip(),
 			"muted": muted,
 			"reason": (taken_out.get(m.name) or _("Taken out of the report")) if m.removed_from_source else
@@ -469,10 +581,16 @@ def timeline(records, meetings, won, names, labels, user_teams, manage: bool) ->
 		person = _person(names, w.credited_to)
 		events.append({
 			"kind": "win",
+			"id": w.vertex_id or w.name,
+			"imported": bool(w.is_imported),
+			"provenance": _("From the export: {0}").format(w.import_source or "") if w.is_imported else
+				_("Entered by {0} on {1}").format(_person(names, w.owner), getdate(w.creation).strftime("%d/%m/%Y")),
+			"detail": (w.note or "") if w.is_imported else "",
 			"date": str(w.win_date),
 			"sort": f"{w.win_date} {w.creation}",
 			"text": _("{0} · credited to {1}").format(_("SLA signed") if w.win_type == SLA_SIGNED else _("Portal given"),
-				f"{person} ({team})" if team else person),
+				f"{person} ({team})" if team else person) if person else
+				" · ".join(x for x in (_("SLA signed") if w.win_type == SLA_SIGNED else _("Portal given"), team) if x),
 			"status": _(WIN_STATUS_TEXT.get(status, status)),
 			"muted": not counted and status != wins.UNDER_REVIEW,
 			"review": status == wins.UNDER_REVIEW,
@@ -483,10 +601,43 @@ def timeline(records, meetings, won, names, labels, user_teams, manage: bool) ->
 		})
 	events += corrections(records, meetings, won, names, labels)
 	events += comments(records)
+	events += company_events(records)
 	events.sort(key=lambda e: e["sort"], reverse=True)
 	for e in events:
 		e.pop("sort", None)
 	return events
+
+
+def company_events(records) -> list[dict]:
+	"""The company's own events: its history from the export, and what the system logged (owner
+	changes, pool, outcome confirmations, contacts recorded) with who and why."""
+	rows = frappe.get_all(EVENT, filters={"lead": ["in", [r.name for r in records] or [""]]},
+		fields=["name", "event_date", "event_type", "channel", "direction", "team_text", "person_text",
+			"meeting_vertex_id", "description", "outcome", "reason", "entered_by", "is_imported", "date_basis",
+			"source", "creation"],
+		order_by="event_date desc, creation desc", limit=500)
+	people = full_names({r.entered_by for r in rows})
+	out = []
+	for r in rows:
+		day = r.event_date or getdate(r.creation)
+		facts = [x for x in (r.channel, r.direction, r.team_text, r.person_text, r.outcome) if x]
+		out.append({
+			"kind": "event" if r.is_imported else "log",
+			"id": r.name,
+			"date": str(day) if r.event_date or not r.is_imported else None,
+			"sort": f"{day} {r.creation}",
+			"text": " · ".join(x for x in (_(r.event_type), r.meeting_vertex_id) if x),
+			"facts": facts,
+			"detail": r.description or "",
+			"reason": _("Why: {0}").format(r.reason) if r.reason else "",
+			"provenance": (_("From the export: {0}").format(r.source or "") + (
+				_(" (date: {0})").format(r.date_basis) if r.date_basis else "")) if r.is_imported else
+				_("Entered by {0} on {1}").format(people.get(r.entered_by, r.entered_by or ""),
+					getdate(r.creation).strftime("%d/%m/%Y")),
+			"imported": bool(r.is_imported),
+			"muted": False,
+		})
+	return out
 
 
 def corrections(records, meetings, won, names, labels) -> list[dict]:

@@ -18,7 +18,7 @@ frappe.pages["vertex-wins"].on_page_load = function (wrapper) {
 	const $review = ui.button(__("Claims to decide"), { click: () => vertex_outreach.review_panel(reload) }).appendTo($ctrl);
 
 	const $filters = $(`<section class="vx-row"><div class="vx-panel vx-filters">
-		<label class="vx-s-field"><span>${__("Company")}</span><input type="search" class="vx-f-search" placeholder="${__("Search by name")}"></label>
+		<label class="vx-s-field"><span>${__("Company")}</span><input type="search" class="vx-f-search" placeholder="${__("Search by name or ID")}"></label>
 		<label class="vx-s-field"><span>${__("What")}</span><select class="vx-f-type"><option value="">${__("SLAs and portal")}</option>
 			<option value="SLA signed">${__("SLA signed")}</option><option value="Portal access given">${__("Portal given")}</option></select></label>
 		<label class="vx-s-field"><span>${__("Team")}</span><select class="vx-f-team"><option value="">${__("All teams")}</option></select></label>
@@ -67,7 +67,7 @@ frappe.pages["vertex-wins"].on_page_load = function (wrapper) {
 					: "";
 				const cancel = d.can_cancel && w.counted ? `<button type="button" class="vx-btn sm ghost vx-cancel-win" data-i="${i}">${__("Cancel this win")}</button>` : "";
 				return `<tr>
-					<td><div class="n">${vertex_outreach.company_link(w.company, w.partner)}</div><div class="s vx-muted">${esc(w.how)}</div></td>
+					<td><div class="n"><span class="tn vx-id">${esc(w.company_vertex_id)}</span> ${vertex_outreach.company_link(w.company, w.partner)}</div><div class="s vx-muted">${esc(w.vertex_id)} · ${esc(w.how)}</div></td>
 					<td>${esc(w.what)}</td>
 					<td class="tn">${esc(ui.uk_date(w.date))}</td>
 					<td><div>${esc(w.by)}</div><div class="s vx-muted">${esc(w.team)}</div></td>

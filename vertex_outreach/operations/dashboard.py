@@ -433,7 +433,18 @@ def needs_attention(day, team, scope, reports: dict | None = None, leads: dict |
 		"duplicate_claims": frappe.db.count("Partner Win", win_filters),
 		# team leads' "Ask Operations to correct it" requests, still open
 		"correction_requests": correction_requests_for(team, scope),
+		# the company database: ownership checks, companies back in the pool, meetings with no outcome
+		"central": central_flags(scope),
 	}
+
+
+def central_flags(scope: list[str] | None) -> dict:
+	from vertex_outreach.central import lists
+	from vertex_outreach.operations.scope import allowed_teams
+
+	if scope is None:
+		return lists.dashboard_flags()
+	return {"needs_attention": len(lists.needing_attention(allowed_teams() or []))}
 
 
 def correction_requests_for(team: str | None, scope: list[str] | None) -> list[dict]:

@@ -61,6 +61,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
 			</section>
 			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
+			${d.work ? work_html(d.work) : ""}
 			${d.targets ? targets_html(d) : ""}
 			${d.can.standings ? `<section class="vx-s-standings" aria-label="${__("Team standings")}">${ui.skeleton(3)}</section>` : ""}
 			${goal ? goal_html(d.goal) : d.goal ? `<section class="vx-s-goal"><p class="vx-s-empty vx-muted">${__("No goals set yet")}</p></section>` : ""}
@@ -168,6 +169,46 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			${others ? `<ul class="vx-s-goal-more" hidden><li class="vx-s-small">${__("Other goals for {0}", [esc(g.label || g.team)])}</li>${others}</ul>` : ""}
 		</section>`;
 	}
+
+	// The team's follow-up work (vertex_outreach.central): meetings needing an outcome, companies
+	// assigned from the follow-up pool (they go back after 7 days without contact), Needs checking
+	function work_html(w) {
+		const link = (name, id) => vertex_outreach.company_link(name, id);
+		const pill = (sev) => `<span class="vx-pill ${sev === "High" ? "miss" : sev === "Medium" ? "warn" : "off"}">${esc(__(sev))}</span>`;
+		const parts = [];
+		if (w.attention.length)
+			parts.push(`<section class="vx-s-work vx-s-attention"><h2>${__("Needs your attention")}</h2>
+				<p class="vx-s-small">${__("Meetings with no outcome by 10:00 UK the next working day.")}</p>
+				<ul class="vx-s-list">${w.attention.map((m) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(m.vertex_id)}</span> ${link(m.company, m.lead)}
+					<small>${esc(__("{0} {1}: no outcome recorded", [ui.uk_date(m.date), m.time || ""]))}</small></span></li>`).join("")}</ul></section>`);
+		if (w.from_pool.length)
+			parts.push(`<section class="vx-s-work"><h2>${__("Assigned to us from the pool")}</h2>
+				<p class="vx-s-small">${__("Record a contact or a meeting within 7 days, or the company goes back to the pool.")}</p>
+				<ul class="vx-s-list">${w.from_pool.map((c) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(c.vertex_id)}</span> ${link(c.organization, c.name)}
+					<small>${esc(__("Assigned {0} · {1} days left", [ui.uk_date(c.pool_assigned_on), c.days_left]))}</small></span></li>`).join("")}</ul></section>`);
+		if (w.checks.length)
+			parts.push(`<section class="vx-s-work"><h2>${__("Needs checking")}</h2>
+				<ul class="vx-s-list">${w.checks.slice(0, 50).map((c) => `<li><span class="vx-s-what">${pill(c.severity)} <span class="tn vx-id">${esc(c.company_vertex_id)}</span> ${link(c.company, c.lead)}
+					<small>${esc(c.problem)}${c.recommended ? ` · ${esc(c.recommended)}` : ""}</small></span>
+					<button type="button" class="vx-s-btn ghost" data-resolve="${esc(c.name)}">${__("Resolve")}</button>
+					<button type="button" class="vx-s-btn ghost" data-notproblem="${esc(c.name)}">${__("Not a problem")}</button></li>`).join("")}</ul>
+				${w.checks.length > 50 ? `<p class="vx-s-small">${esc(__("{0} more: open the companies to see them.", [w.checks.length - 50]))}</p>` : ""}</section>`);
+		return parts.join("");
+	}
+	$main.on("click", "[data-resolve]", function () {
+		const name = this.dataset.resolve;
+		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) =>
+			frappe.call({ method: "vertex_outreach.central.lists.resolve_check", args: { name, outcome: "Resolved", reason: v.reason } }).then((r) => r && load()), __("Resolve"));
+	});
+	$main.on("click", "[data-notproblem]", function () {
+		const name = this.dataset.notproblem;
+		frappe.call({ method: "vertex_outreach.central.lists.resolve_check", args: { name, outcome: "Not a problem" } }).then((r) => r && load());
+	});
+	$main.on("click", "a.vx-co-link", function (e) {
+		if (e.ctrlKey || e.metaKey) return;
+		e.preventDefault();
+		vertex_outreach.open_company(new URL(this.href).searchParams.get("id"));
+	});
 
 	function recent_html(rows) {
 		if (!rows.length) return `<p class="vx-s-empty">${__("Nothing added today or yesterday.")}</p>`;

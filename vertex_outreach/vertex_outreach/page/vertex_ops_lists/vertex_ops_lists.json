@@ -1,0 +1,30 @@
+{
+ "content": null,
+ "creation": "2026-12-03 12:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Page",
+ "icon": "list",
+ "idx": 0,
+ "modified": "2026-12-03 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "vertex-ops-lists",
+ "owner": "Administrator",
+ "page_name": "vertex-ops-lists",
+ "roles": [
+  {
+   "role": "Operations Director"
+  },
+  {
+   "role": "Outreach Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "script": null,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "Company lists"
+}

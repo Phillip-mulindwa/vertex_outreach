@@ -126,6 +126,8 @@ def get_home() -> dict:
 		# Today's targets: the team's daily checklist (the last working day's on a weekend)
 		"targets": targets.my_team_targets(user, report_day),
 		"recent": recently_added(user, day),
+		# follow-up work for the team: meetings needing an outcome, companies from the pool, checks
+		"work": team_work(user),
 		"can": {
 			"upload": bool(frappe.has_permission("Report Import", "create")),
 			# Send today's report: the team's day on one screen (operations.daily_report)
@@ -137,6 +139,30 @@ def get_home() -> dict:
 			# company search (operations.company): managers, and anyone in a team for its companies
 			"search": company.may_search(user),
 		},
+	}
+
+
+def team_work(user: str) -> dict | None:
+	"""For a team lead, IT partner or team member: their team's follow-up work. Operations see
+	theirs on the Company lists page instead."""
+	from vertex_outreach.central import lists, pool
+	from vertex_outreach.operations.scope import paired_teams, sees_everyone
+
+	if sees_everyone(user):
+		return None
+	teams = sorted(set(paired_teams(user)) | ({my_team(user)} - {None}))
+	if not teams:
+		return None
+	checks = lists.checks_for(teams=teams, limit=200)
+	return {
+		"attention": lists.needing_attention(teams),
+		"from_pool": pool.assigned_to_teams(teams),
+		"checks": [
+			{"name": c.name, "vertex_id": c.vertex_id or c.name, "lead": c.lead, "company": c.company or "",
+				"company_vertex_id": c.company_vertex_id or "", "severity": c.severity, "problem": c.problem,
+				"evidence": c.evidence or "", "recommended": c.recommended_resolution or "", "kind": c.kind}
+			for c in checks
+		],
 	}
 
 
@@ -200,7 +226,7 @@ def recently_added(user: str, day) -> list[dict]:
 		filters={"creation": [">=", since]},
 		or_filters={"credited_to": user, "owner": user},  # theirs, or entered by them (the pair)
 		fields=["name", "company", "win_type", "creation", "source", "credited_to", "review_status",
-			"removed_from_source", "duplicate_of"],
+			"removed_from_source", "duplicate_of", "company_vertex_id"],
 	)
 	asked = set(frappe.get_all("Report Correction", filters={"partner_win": ["in", [w.name for w in recent_wins] or [""]],
 		"status": "Requested"}, pluck="partner_win"))
@@ -213,7 +239,8 @@ def recently_added(user: str, day) -> list[dict]:
 			{
 				"kind": "win",
 				"id": w.name,
-				"text": ", ".join(filter(None, [w.company, win_label(w.win_type), london_time(w.creation)])),
+				"text": ", ".join(filter(None, [w.company_vertex_id, w.company, win_label(w.win_type),
+					london_time(w.creation)])),
 				"note": _("Asked Operations to correct it") if w.name in asked else plain_win_status(status),
 				"undo": undo,
 				# past the undo window (or from a report): Operations corrects it
@@ -225,7 +252,7 @@ def recently_added(user: str, day) -> list[dict]:
 	for m in frappe.get_all(
 		wins.MEETING_LOG,
 		filters={"owner": user, "creation": [">=", since], "source_import_row": ["is", "not set"]},
-		fields=["name", "company", "meeting_type", "creation"],
+		fields=["name", "company", "meeting_type", "creation", "vertex_id"],
 	):
 		if wins.london_date(m.creation) not in keep:
 			continue
@@ -234,7 +261,7 @@ def recently_added(user: str, day) -> list[dict]:
 			{
 				"kind": "meeting",
 				"id": m.name,
-				"text": ", ".join(filter(None, [m.company, _("meeting") if not m.meeting_type else
+				"text": ", ".join(filter(None, [m.vertex_id, m.company, _("meeting") if not m.meeting_type else
 					_("{0} meeting").format(_(m.meeting_type)), london_time(m.creation)])),
 				"note": "",
 				"undo": today and bool(frappe.has_permission(wins.MEETING_LOG, "delete", m.name)),

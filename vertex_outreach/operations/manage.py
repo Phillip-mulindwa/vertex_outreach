@@ -184,20 +184,25 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 		filters["win_date"] = ["between", [getdate(from_date), getdate(to_date)]]
 	or_filters = None
 	if search := (search or "").strip():
-		or_filters = {"company": ["like", f"%{search}%"]}
+		or_filters = {"company": ["like", f"%{search}%"], "company_vertex_id": ["like", f"%{search}%"],
+			"vertex_id": ["like", f"%{search}%"]}
 	total = len(frappe.get_all("Partner Win", filters=filters, or_filters=or_filters, pluck="name"))
 	rows = frappe.get_all(
 		"Partner Win",
 		filters=filters,
 		or_filters=or_filters,
 		fields=["name", "company", "win_type", "win_date", "credited_to", "review_status", "removed_from_source",
-			"duplicate_of", "source", "claim_reason", "team", "cancelled_by", "cancelled_on", "cancel_reason", "partner"],
+			"duplicate_of", "source", "claim_reason", "team", "cancelled_by", "cancelled_on", "cancel_reason", "partner",
+			"vertex_id", "company_vertex_id", "is_imported"],
 		order_by="win_date desc, creation desc",
 		start=start,
 		page_length=page_length,
 	)
 	leads = team_leads()
 	names = full_names_of({r.credited_to for r in rows} | {r.cancelled_by for r in rows if r.cancelled_by})
+	from vertex_outreach.central.ids import company_ids
+
+	cids = company_ids([r.partner for r in rows if r.partner])
 	teams = metrics.user_teams()
 	can_cancel = not set(REVIEW_ROLES).isdisjoint(frappe.get_roles()) or frappe.session.user == "Administrator"
 	return {
@@ -210,11 +215,13 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 		"wins": [
 			{
 				"id": r.name,
+				"vertex_id": r.vertex_id or r.name,
+				"company_vertex_id": cids.get(r.partner) or r.company_vertex_id or "",
 				"company": r.company or "",
 				"partner": r.partner or None,
 				"what": _("SLA signed") if r.win_type == wins.SLA_SIGNED else _("Portal given"),
 				"date": str(r.win_date) if r.win_date else None,
-				"by": names.get(r.credited_to) or r.credited_to,
+				"by": names.get(r.credited_to) or r.credited_to or (_("Not recorded") if r.is_imported else ""),
 				"team": _team_label(r.team or teams.get(r.credited_to), leads),
 				"status": _(PLAIN_WIN_STATUS.get(wins.win_status(r), "")),
 				"counted": wins.win_status(r) == wins.COUNTED and not r.duplicate_of,
@@ -225,7 +232,8 @@ def get_wins(win_type: str | None = None, team: str | None = None, status: str |
 					"reason": r.cancel_reason or "",
 				} if r.review_status == "Cancelled" else None,
 				"review": r.review_status == PENDING_REVIEW and not r.removed_from_source,
-				"how": _("Entered by hand") if r.source in wins.HAND else _("Daily report"),
+				"how": _("From the partner data export") if r.is_imported else _("Entered by hand") if r.source in
+					wins.HAND else _("Daily report"),
 			}
 			for r in rows
 		],

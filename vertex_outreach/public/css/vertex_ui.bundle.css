@@ -2772,3 +2772,99 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 		max-width: none;
 	}
 }
+
+/* Central company database: permanent IDs, owner line, checks, company lists */
+.vertex-ui .vx-id {
+	font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+	font-size: 0.85em;
+	color: var(--vx-muted);
+	white-space: nowrap;
+}
+.vertex-ui .vx-owner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem;
+	margin: 0 0 0.75rem;
+}
+/* Assigned (not met yet) must never look like Met */
+.vertex-ui .vx-owner-assigned > span:not(.vx-pill) {
+	font-style: italic;
+}
+.vertex-ui .vx-owner-assigned {
+	border-left: 3px dashed var(--vx-amber);
+	padding-left: 0.5rem;
+}
+.vertex-ui .vx-owner-met,
+.vertex-ui .vx-owner-manager {
+	border-left: 3px solid var(--vx-brand-2);
+	padding-left: 0.5rem;
+}
+.vertex-ui .vx-owner-unassigned {
+	border-left: 3px solid var(--vx-red);
+	padding-left: 0.5rem;
+}
+.vertex-ui .vx-owner-operations {
+	border-left: 3px solid var(--vx-faint-line);
+	padding-left: 0.5rem;
+}
+.vertex-ui .vx-status-path {
+	margin-top: 0.25rem;
+}
+.vertex-ui .vx-co-checks ul,
+.vertex-ui .vx-checks {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.vertex-ui .vx-co-checks li,
+.vertex-ui .vx-checks li {
+	padding: 0.4rem 0;
+	border-bottom: 1px solid var(--vx-line-2);
+}
+.vertex-ui .vx-co-ev-facts,
+.vertex-ui .vx-co-ev-src {
+	margin-top: 0.15rem;
+}
+.vertex-ui .vx-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	margin-left: auto;
+}
+.vertex-ui .vx-seg button.on {
+	font-weight: 600;
+}
+.vertex-ui tr.vx-flag td {
+	background: var(--vx-amber-bg);
+}
+.vertex-ui .vx-check-list {
+	display: grid;
+	gap: 0.75rem;
+}
+.vertex-ui .vx-check-card {
+	border: 1px solid var(--vx-line-2);
+	border-radius: 8px;
+	padding: 0.75rem 1rem;
+}
+.vertex-ui .vx-check-card h4 {
+	font-size: 0.85rem;
+	margin: 0.5rem 0 0.25rem;
+}
+.vertex-ui .vx-check-card ul {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.vertex-ui .vx-check-card li {
+	padding: 0.2rem 0;
+}
+.vertex-ui .vx-check-card footer {
+	display: flex;
+	gap: 0.5rem;
+	margin-top: 0.5rem;
+}
+.vertex-ui .vx-report h4 {
+	margin: 1rem 0 0.4rem;
+}
