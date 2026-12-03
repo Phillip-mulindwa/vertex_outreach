@@ -3,7 +3,8 @@
 
 """Team sheet update: tabs map to teams by VA pair; rows find their company by any email, then a
 phone, and never create one; SLA sent / Signed / Portal only move forward (a lower sheet is a
-conflict); Signed with no SLA ref goes to Legal; unassigned companies on one tab go to that team,
+conflict); Signed is confirmed by the team, with or without an SLA ref, and goes to no checking list;
+unassigned companies on one tab go to that team,
 everything else keeps its owner with "also met by" and an ownership check; every change is stamped
 and logged; a dry run saves nothing; applying twice changes nothing; sheet wins never count.
 
@@ -294,7 +295,7 @@ class TestStatus(TeamSheetTestCase):
 		self.assertEqual((c.sla_status, c.sla_ref, c.portal_status, c.company_status, c.mcl_no), ("Signed",
 			"VIRL/KIT-2026/001", "Account activated", "Active partner", "77"))
 		self.assertEqual((c.team_sheet_source, c.sla_source, c.latest_note), (SOURCE, SOURCE, "Wants the portal guide"))
-		self.assertFalse(c.sla_confirmation)
+		self.assertEqual(c.sla_confirmation, "Confirmed by team")
 		wins = frappe.get_all(WIN, filters={"partner": lead}, fields=["win_type", "is_imported", "source", "team",
 			"import_source", "win_date"])
 		self.assertEqual({(w.win_type, w.is_imported, w.source, w.team) for w in wins}, {
@@ -307,16 +308,50 @@ class TestStatus(TeamSheetTestCase):
 		self.assertIn("SLA ref: VIRL/KIT-2026/001", event.description)
 		self.assertIn("Latest note: Wants the portal guide", event.description)
 
-	def test_signed_with_no_ref_is_accepted_and_goes_to_legal(self):
+	def test_signed_with_no_ref_is_signed_confirmed_by_the_team_with_no_check(self):
 		lead = self.company("Elm", "e@elm-ts.example", OWNER_TEAM, "Team 1")
 		self.tabs["Rienette & Elisabeth"].append(row("Elm", "e@elm-ts.example", sent="Yes", signed="Yes"))
 		report = self.sheet()
-		self.assertEqual(self.get(lead, "sla_confirmation").sla_confirmation, "Confirmed by team, no SLA ref")
-		check = frappe.get_all(CHECK, filters={"lead": lead}, fields=["for_whom", "kind", "owner_type", "source"])[0]
-		self.assertEqual((check.for_whom, check.kind, check.owner_type, check.source), ("Legal", "SLA unclear",
-			OPERATIONS, SOURCE))
-		self.assertEqual(len(self.team(report)["legal_checks"]), 1)
+		c = self.get(lead, "sla_status", "sla_ref", "sla_confirmation", "sla_source", "company_status")
+		self.assertEqual((c.sla_status, c.sla_ref or None, c.sla_confirmation, c.sla_source, c.company_status),
+			("Signed", None, "Confirmed by team", SOURCE, "SLA signed"))
+		self.assertFalse(frappe.db.count(CHECK, {"lead": lead}))  # no Legal check, nothing to check at all
+		self.assertNotIn("legal_checks", report["totals"])
 		self.assertEqual(len(self.team(report)["newly_signed"]), 1)
+		self.assertEqual(frappe.db.count(WIN, {"partner": lead, "win_type": "SLA signed"}), 1)
+
+	def test_signed_in_the_system_is_stamped_confirmed_by_the_team_from_the_sheet(self):
+		lead = self.company("Birch", "b@birch-ts.example", OWNER_TEAM, "Team 1", sla_status="Signed")
+		self.tabs["Rienette & Elisabeth"].append(row("Birch", "b@birch-ts.example", sent="Yes", signed="Yes"))
+		self.sheet()
+		self.assertEqual(self.get(lead, "sla_confirmation").sla_confirmation, "Confirmed by team")
+		self.assertFalse(frappe.db.count(CHECK, {"lead": lead}))
+
+	def test_a_missing_sla_ref_shows_on_the_company_page_and_the_owning_team_adds_it(self):
+		from vertex_outreach.operations import company
+
+		lead = self.company("Elm", "e@elm-ts.example", OWNER_TEAM, "Team 1")
+		other = self.company("Rowan", "r@rowan-ts.example", OWNER_TEAM, "Team 2", sla_ref="VIRL/ROW-2026/00009")
+		self.tabs["Rienette & Elisabeth"].append(row("Elm", "e@elm-ts.example", sent="Yes", signed="Yes"))
+		self.sheet()
+		page = self.as_user(self.tess, company.get_company, lead)
+		self.assertEqual((page["profile"]["sla"]["status"], page["profile"]["sla"]["ref"]), ("Signed", ""))
+		self.assertTrue(page["can"]["add_sla_ref"])
+		frappe.set_user("Administrator")
+		self.assertFalse(company.get_company(other)["can"]["add_sla_ref"])  # it has one
+		frappe.db.set_value(CONTACT, other, "sla_ref", None)
+		# another team's lead may not add it; the owning team's lead may
+		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, company.add_sla_ref, other, "VIRL/X/1")
+		self.assertRaises(frappe.ValidationError, self.as_user, self.tess, company.add_sla_ref, lead, "  ")
+		frappe.db.set_value(CONTACT, other, "sla_ref", "VIRL/ROW-2026/00009")
+		self.assertRaises(frappe.ValidationError, self.as_user, self.tess, company.add_sla_ref, lead,
+			"virl/row-2026/00009")  # already on another company
+		self.as_user(self.tess, company.add_sla_ref, lead, " virl/elm-2026/00001 ")
+		frappe.set_user("Administrator")
+		self.assertEqual(self.get(lead, "sla_ref", "sla_confirmation").sla_ref, "VIRL/ELM-2026/00001")
+		self.assertEqual(self.get(lead, "sla_confirmation").sla_confirmation, "Confirmed by team")  # kept
+		self.assertTrue(frappe.db.exists(EVENT, {"lead": lead, "event_type": "SLA ref added"}))
+		self.assertRaises(frappe.ValidationError, self.as_user, self.tess, company.add_sla_ref, lead, "VIRL/Y/2")
 
 	def test_an_mcl_number_among_the_exports_cc_numbers_is_no_conflict(self):
 		same = self.company("Ash", "a@ash-ts.example", legacy_cc_no="36 | 87")
