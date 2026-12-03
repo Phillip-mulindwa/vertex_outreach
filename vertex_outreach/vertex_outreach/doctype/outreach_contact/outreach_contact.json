@@ -48,6 +48,20 @@
   "portal_record_id",
   "portal_evidence",
   "portal_source",
+  "team_sheet_section",
+  "sla_ref",
+  "sla_confirmation",
+  "mcl_no",
+  "also_met_by",
+  "team_sheet_source",
+  "column_break_team_sheet",
+  "sheet_meetings",
+  "sheet_no_shows",
+  "sheet_first_meeting",
+  "sheet_last_meeting",
+  "sheet_last_meeting_type",
+  "sheet_next_meeting",
+  "latest_note",
   "contact_points_section",
   "contact_points",
   "provenance_section",
@@ -577,11 +591,97 @@
    "label": "Country as written",
    "read_only": 1,
    "description": "The export's country text when it isn't a country name the system knows"
+  },
+  {
+   "fieldname": "team_sheet_section",
+   "fieldtype": "Section Break",
+   "label": "Team sheet",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "sla_ref",
+   "fieldtype": "Data",
+   "label": "SLA ref",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "sla_confirmation",
+   "fieldtype": "Data",
+   "label": "SLA confirmation",
+   "read_only": 1,
+   "description": "Confirmed by team, no SLA ref: signed on a team sheet with no SLA reference yet"
+  },
+  {
+   "fieldname": "mcl_no",
+   "fieldtype": "Data",
+   "label": "MCL No.",
+   "read_only": 1,
+   "description": "The company's number in the Master Client List"
+  },
+  {
+   "fieldname": "also_met_by",
+   "fieldtype": "Small Text",
+   "label": "Also met by",
+   "read_only": 1,
+   "description": "Other teams that met the company, from the team sheets; the owner stays as it is"
+  },
+  {
+   "fieldname": "team_sheet_source",
+   "fieldtype": "Data",
+   "label": "Team sheet source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_team_sheet",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sheet_meetings",
+   "fieldtype": "Int",
+   "label": "Meetings (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_no_shows",
+   "fieldtype": "Int",
+   "label": "No-shows (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_first_meeting",
+   "fieldtype": "Date",
+   "label": "First meeting (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_last_meeting",
+   "fieldtype": "Date",
+   "label": "Last meeting (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_last_meeting_type",
+   "fieldtype": "Data",
+   "label": "Last meeting type (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_next_meeting",
+   "fieldtype": "Date",
+   "label": "Next meeting (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "latest_note",
+   "fieldtype": "Small Text",
+   "label": "Latest note (team sheet)",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-03 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",

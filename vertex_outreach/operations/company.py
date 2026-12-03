@@ -86,7 +86,9 @@ COMPANY_FIELDS = ["vertex_id", "owner_type", "owner_team", "owner_basis", "owner
 	"sla_record_id", "sla_sent_by", "sla_first_sent", "sla_last_sent", "sla_source", "portal_status",
 	"portal_record_id", "portal_evidence", "portal_source", "is_imported", "import_source", "name_source",
 	"verification_status", "previous_vertex_ids", "ownership_check", "ownership_check_reason", "pool_assigned_on",
-	"returned_to_pool_on", "pool_reason", "owner"]
+	"returned_to_pool_on", "pool_reason", "owner", "sla_ref", "sla_confirmation", "mcl_no", "also_met_by",
+	"team_sheet_source", "sheet_meetings", "sheet_no_shows", "sheet_first_meeting", "sheet_last_meeting",
+	"sheet_last_meeting_type", "sheet_next_meeting", "latest_note"]
 
 
 def can_manage(user: str | None = None) -> bool:
@@ -473,6 +475,21 @@ def profile(head, records) -> dict:
 		"pool": {"assigned_on": str(head.pool_assigned_on or "") or None,
 			"returned_on": str(head.returned_to_pool_on or "") or None, "reason": head.pool_reason or ""},
 		"ownership_check": head.ownership_check_reason if head.ownership_check else "",
+		"team_sheet": {
+			"source": head.team_sheet_source or "",
+			"sla_ref": head.sla_ref or "",
+			"sla_confirmation": head.sla_confirmation or "",
+			"mcl_no": head.mcl_no or "",
+			"also_met_by": [team_labels().get(t.strip(), t.strip()) for t in (head.also_met_by or "").split(",")
+				if t.strip()],
+			"meetings": head.sheet_meetings or 0,
+			"no_shows": head.sheet_no_shows or 0,
+			"first_meeting": str(head.sheet_first_meeting or "") or None,
+			"last_meeting": str(head.sheet_last_meeting or "") or None,
+			"last_meeting_type": head.sheet_last_meeting_type or "",
+			"next_meeting": str(head.sheet_next_meeting or "") or None,
+			"latest_note": head.latest_note or "",
+		},
 	}
 
 

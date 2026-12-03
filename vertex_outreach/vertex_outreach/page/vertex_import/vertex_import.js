@@ -1,10 +1,11 @@
 // Copyright (c) 2026, Vertex International Recruitment and contributors
 // For license information, please see license.txt
 
-// Import data (System Manager, Operations Director): upload the partner data export zip (kept as
-// a private file), run a Dry run (a background job; nothing is saved) and read its report, then Run
-// import (a background job). The zip is deleted after a successful import; the report stays.
-// Server side: vertex_outreach.central.upload and vertex_outreach.central.importer.
+// Import data (System Manager, Operations Director): upload the partner data export zip or a team
+// sheet update (.xlsx), both kept as private files; run a Dry run (a background job; nothing is
+// saved) and read its report, then Run import / Apply (a background job). The file is deleted
+// after it succeeds; the report stays.
+// Server side: vertex_outreach.central.upload, .importer and .team_sheet.
 
 frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Import data"), single_column: true });
@@ -13,15 +14,17 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 	const U = "vertex_outreach.central.upload.";
 	const state = { rows: [], timer: null };
 	const RUNNING = ["Dry run queued", "Dry run running", "Import queued", "Importing"];
+	const TEAM_SHEET = "Team sheet update";
 
 	const $main = ui.shell(wrapper, page, "vertex-import");
 	const { $when, $ctrl } = ui.top($main, __("Import data"));
-	ui.button(__("Upload the export zip"), { click: upload }).appendTo($ctrl);
+	ui.button(__("Upload the export zip"), { click: () => upload("Partner data export", ".zip") }).appendTo($ctrl);
+	ui.button(__("Team sheet update"), { click: () => upload(TEAM_SHEET, ".xlsx") }).appendTo($ctrl);
 	const $list = $(`<section class="vx-row"><div class="vx-panel">${ui.skeleton(4)}</div></section>`).appendTo($main).find(".vx-panel");
 	const $report = $(`<section class="vx-row"><div class="vx-panel vx-report" hidden></div></section>`).appendTo($main).find(".vx-panel");
 
-	function upload() {
-		frappe.call({ method: U + "new_import" }).then((r) => {
+	function upload(kind, ext) {
+		frappe.call({ method: U + "new_import", args: { kind } }).then((r) => {
 			if (!r) return;
 			const name = r.message.name;
 			new frappe.ui.FileUploader({
@@ -31,7 +34,7 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 				folder: "Home/Attachments",
 				make_attachments_public: false,
 				allow_multiple: false,
-				restrictions: { allowed_file_types: [".zip"] },
+				restrictions: { allowed_file_types: [ext] },
 				on_success(file) {
 					frappe.db.set_value("Vertex Data Import", name, "file", file.file_url).then(load);
 				},
@@ -50,17 +53,18 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 	}
 
 	function render() {
-		$when.text(__("Upload the zip, run a dry run, read the report, then run the import."));
+		$when.text(__("Upload the export zip or a team sheet, run a dry run, read the report, then run it."));
 		if (!state.rows.length) return $list.html(`<div class="vx-empty">${__("Nothing uploaded yet.")}</div>`);
-		$list.html(`<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Upload")}</th><th>${__("Status")}</th><th>${__("Dry run")}</th><th>${__("Import")}</th><th></th></tr></thead><tbody>
+		$list.html(`<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Upload")}</th><th>${__("Kind")}</th><th>${__("Status")}</th><th>${__("Dry run")}</th><th>${__("Import")}</th><th></th></tr></thead><tbody>
 			${state.rows
 				.map(
 					(x) => `<tr><td class="tn">${esc(x.name)}<div class="s vx-muted">${x.file ? esc(__("File kept privately")) : x.file_deleted ? esc(__("File deleted after import")) : esc(__("No file yet"))}</div></td>
+						<td class="s">${esc(__(x.kind || "Partner data export"))}</td>
 					<td><span class="vx-pill ${x.status === "Failed" ? "miss" : x.status === "Imported" ? "in" : "off"}">${esc(__(x.status))}</span></td>
 					<td class="s">${x.dry_run_on ? esc(ui.uk_date(x.dry_run_on.slice(0, 10))) : "—"} ${x.has_dry_run ? `<button type="button" class="vx-link" data-report="${esc(x.name)}" data-which="dry_run">${__("Read the report")}</button>` : ""}</td>
 					<td class="s">${x.imported_on ? esc(ui.uk_date(x.imported_on.slice(0, 10))) : "—"} ${x.has_import ? `<button type="button" class="vx-link" data-report="${esc(x.name)}" data-which="import">${__("Read the report")}</button>` : ""}</td>
 					<td class="r">${x.file && !RUNNING.includes(x.status) && x.status !== "Imported" ? `<button type="button" class="vx-btn sm ghost" data-run="${esc(x.name)}" data-dry="1">${__("Dry run")}</button>` : ""}
-						${x.status === "Dry run done" ? `<button type="button" class="vx-btn sm" data-run="${esc(x.name)}" data-dry="0">${__("Run import")}</button>` : ""}
+						${x.status === "Dry run done" ? `<button type="button" class="vx-btn sm" data-run="${esc(x.name)}" data-dry="0" data-kind="${esc(x.kind || "")}">${x.kind === TEAM_SHEET ? __("Apply") : __("Run import")}</button>` : ""}
 						${x.status === "Failed" && x.error_log ? `<details><summary>${__("Error")}</summary><pre>${esc(x.error_log)}</pre></details>` : ""}</td></tr>`
 				)
 				.join("")}</tbody></table></div>`);
@@ -71,7 +75,12 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 		const dry = this.dataset.dry === "1";
 		const go = () => ui.busy(this, () => frappe.call({ method: U + "start", args: { name, dry_run: dry ? 1 : 0 } })).then((r) => r && load());
 		if (dry) return go();
-		frappe.confirm(__("Run the import now? It writes the export into the system. Running it again later changes nothing."), go);
+		frappe.confirm(
+			this.dataset.kind === TEAM_SHEET
+				? __("Apply the team sheet now? It updates the companies as the dry run showed. Applying the same sheet again changes nothing.")
+				: __("Run the import now? It writes the export into the system. Running it again later changes nothing."),
+			go
+		);
 	});
 	$list.on("click", "[data-report]", function () {
 		frappe.call({ method: U + "get_report", args: { name: this.dataset.report, which: this.dataset.which }, type: "GET" }).then((r) => r && show_report(r.message));
@@ -84,6 +93,7 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 	const pairs = (obj) => Object.entries(obj || {}).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : v]);
 
 	function show_report(r) {
+		if (r.kind === TEAM_SHEET) return show_team_sheet(r);
 		const oc = r.ownership_check || {};
 		$report.prop("hidden", false).html(`<div class="vx-ph"><div><h3>${r.dry_run ? __("Dry run report") : __("Import report")}</h3>
 			<p>${esc((r.notes || []).join(" "))}</p></div></div>
@@ -99,6 +109,38 @@ frappe.pages["vertex-import"].on_page_load = function (wrapper) {
 			<h4>${__("Owner conflicts with live data")}</h4>${(r.owner_conflicts || []).length ? table([__("Company"), __("Name"), __("Record"), __("Export says"), __("Live says")], r.owner_conflicts.map((c) => [c.company, c.name, c.record, c.export, c.live])) : `<p>${__("None")}</p>`}
 			<h4>${__("Conflicts")}</h4>${table([__("Kind"), __("Count")], pairs(r.conflict_counts))}
 			<h4>${__("Skipped and why")}</h4>${table([__("Table"), __("Why"), __("Count")], (r.skipped_summary || []).map((s) => [s.table, s.why, s.count]))}`);
+		$report[0].scrollIntoView({ behavior: "smooth" });
+	}
+
+	const CATS = [
+		["newly_signed", __("Newly signed")],
+		["portal_given", __("Portal given")],
+		["updated", __("Updated")],
+		["assigned", __("Assigned")],
+		["conflicts", __("Conflicts")],
+		["not_found", __("Not found")],
+		["ownership_checks", __("Ownership checks")],
+		["legal_checks", __("Legal checks (signed, no SLA ref)")],
+	];
+
+	function show_team_sheet(r) {
+		const teams = Object.entries(r.teams || {});
+		const totals = r.totals || {};
+		const list = (rows) =>
+			rows.length
+				? table([__("Row"), __("Company"), __("ID"), __("What")], rows.map((x) => [x.row, x.company, x.vertex_id || "", x.detail]))
+				: `<p class="vx-muted">${__("None")}</p>`;
+		$report.prop("hidden", false).html(`<div class="vx-ph"><div><h3>${r.dry_run ? __("Team sheet dry run") : __("Team sheet applied")}</h3>
+			<p>${esc(__("Source: {0}", [r.source]))} ${esc((r.notes || []).join(" "))}</p></div></div>
+			${table([__("Team"), __("Tab"), __("Rows"), ...CATS.map((c) => c[1])], teams.map(([team, t]) => [t.label || team, t.tab, t.rows, ...CATS.map((c) => t[c[0]].length)]))}
+			<p>${esc(__("Companies in total: {0}", [CATS.map((c) => `${c[1]} ${totals[c[0]] || 0}`).join(" · ")]))}</p>
+			${(r.skipped_tabs || []).length ? `<h4>${__("Tabs not read")}</h4>${table([__("Tab"), __("Why")], r.skipped_tabs.map((x) => [x.tab, x.why]))}` : ""}
+			${teams
+				.map(
+					([team, t]) => `<h4>${esc(t.label || team)} · ${esc(t.tab)}</h4>
+				${CATS.map((c) => `<details ${t[c[0]].length && ["conflicts", "not_found"].includes(c[0]) ? "open" : ""}><summary>${esc(c[1])} (${t[c[0]].length})</summary>${list(t[c[0]])}</details>`).join("")}`
+				)
+				.join("")}`);
 		$report[0].scrollIntoView({ behavior: "smooth" });
 	}
 

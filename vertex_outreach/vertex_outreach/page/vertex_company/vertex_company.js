@@ -79,9 +79,24 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			[__("WhatsApp group"), esc(p.whatsapp_group)],
 			[__("Previous IDs"), esc(p.provenance.previous_ids.join(", "))],
 		].filter(([, v]) => v);
+		const ts = p.team_sheet || {};
+		const day = (x) => (x ? ui.uk_date(x) : "");
+		const sheet = ts.source
+			? [
+					[__("SLA ref"), esc([ts.sla_ref, ts.sla_confirmation].filter(Boolean).join(" · "))],
+					[__("MCL No."), esc(ts.mcl_no)],
+					[__("Also met by"), esc(ts.also_met_by.join(", "))],
+					[__("Meetings"), ts.meetings ? esc(__("{0} ({1} no-shows)", [ts.meetings, ts.no_shows])) : ""],
+					[__("First meeting"), esc(day(ts.first_meeting))],
+					[__("Last meeting"), esc([day(ts.last_meeting), ts.last_meeting_type].filter(Boolean).join(" · "))],
+					[__("Next meeting"), esc(day(ts.next_meeting))],
+					[__("Latest note"), esc(ts.latest_note)],
+			  ].filter(([, v]) => v)
+			: [];
 		return `<div class="vx-panel vx-co-profile"><div class="vx-ph"><div><h3>${__("Company")}</h3><p>${esc(prov)}</p></div></div>
 			${p.excluded_country ? `<p><span class="vx-pill miss">${__("Excluded country")}</span></p>` : ""}
 			<dl class="vx-co-facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+			${sheet.length ? `<h4>${esc(__("From the team sheet ({0})", [ts.source]))}</h4><dl class="vx-co-facts">${sheet.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : ""}
 			${pts ? `<h4>${__("Every email, phone and person")}</h4><ul class="vx-co-list">${pts}</ul>` : ""}
 			${d.can.record_contact ? `<button type="button" class="vx-btn sm ghost vx-record-contact">${__("Record a contact")}</button>` : ""}</div>`;
 	}
