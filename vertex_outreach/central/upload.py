@@ -10,7 +10,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from vertex_outreach.central.constants import DATA_IMPORT, IMPORT_ROLES
 
@@ -18,6 +18,32 @@ QUEUE = "long"
 EXPORT, TEAM_SHEET = "Partner data export", "Team sheet update"
 KINDS = (EXPORT, TEAM_SHEET)
 TIMEOUT = 60 * 60
+RUNNING = ("Dry run queued", "Dry run running", "Import queued", "Importing")
+# a job still "running" this long after its last sign of life was stopped (worker restart, timeout)
+STALE_AFTER = TIMEOUT + 15 * 60
+
+
+def progress_key(name: str) -> str:
+	return f"vo_import_progress:{name}"
+
+
+def _stale(doc) -> bool:
+	return doc.status in RUNNING and get_datetime(doc.modified) < add_to_date(now_datetime(), seconds=-STALE_AFTER)
+
+
+def _partial(doc) -> dict | None:
+	"""The saved report of an apply that was interrupted, if any."""
+	if doc.kind != TEAM_SHEET or not doc.import_report:
+		return None
+	report = json.loads(doc.import_report)
+	return report if report.get("partial") else None
+
+
+def can_apply(doc) -> bool:
+	"""Apply after a dry run; a team sheet apply that failed or stopped can be applied again (it resumes)."""
+	if doc.status == "Dry run done":
+		return True
+	return doc.kind == TEAM_SHEET and bool(doc.dry_run_report) and (doc.status == "Failed" or _stale(doc))
 
 
 def only_importers():
@@ -42,8 +68,13 @@ def list_imports() -> list[dict]:
 	rows = frappe.get_all(DATA_IMPORT, fields=["name", "kind", "status", "file", "file_deleted", "dry_run_by", "dry_run_on",
 		"imported_by", "imported_on", "creation", "error_log"], order_by="creation desc", limit=20)
 	for r in rows:
-		r["has_dry_run"] = bool(frappe.db.get_value(DATA_IMPORT, r.name, "dry_run_report"))
-		r["has_import"] = bool(frappe.db.get_value(DATA_IMPORT, r.name, "import_report"))
+		doc = frappe.get_doc(DATA_IMPORT, r.name)
+		r["has_dry_run"] = bool(doc.dry_run_report)
+		r["has_import"] = bool(doc.import_report)
+		r["can_apply"] = bool(doc.file) and can_apply(doc)
+		r["resume"] = r["can_apply"] and bool(_partial(doc))
+		r["stale"] = _stale(doc)
+		r["progress"] = frappe.cache.get_value(progress_key(r.name), expires=True) if doc.status in RUNNING else None
 	return rows
 
 
@@ -69,9 +100,9 @@ def start(name: str, dry_run: int | str = 1) -> dict:
 	only_importers()
 	dry = bool(int(dry_run))
 	doc = frappe.get_doc(DATA_IMPORT, name)
-	if doc.status in ("Dry run queued", "Dry run running", "Import queued", "Importing"):
+	if doc.status in RUNNING and not _stale(doc):
 		frappe.throw(_("This import is already running."))
-	if not dry and doc.status not in ("Dry run done",):
+	if not dry and not can_apply(doc):
 		frappe.throw(_("Run a dry run and read its report first."), title=_("Dry run first"))
 	if doc.status == "Imported":
 		frappe.throw(_("This file has been imported already."))
@@ -89,11 +120,26 @@ def run_job(name: str, dry_run: bool, user: str):
 
 	frappe.set_user(user)
 	doc = frappe.get_doc(DATA_IMPORT, name)
+	earlier = None if dry_run else _partial(doc)
 	doc.db_set("status", "Dry run running" if dry_run else "Importing")
+	frappe.cache.delete_value(progress_key(name))
 	frappe.db.commit()
+
+	def progress(done, total, partial):
+		frappe.cache.set_value(progress_key(name), {"done": done, "total": total}, expires_in_sec=STALE_AFTER)
+		if partial is not None:  # applying: keep what is done so far, committed with the batch
+			report = {**partial, "partial": True}
+			if earlier:
+				report = {**team_sheet.merge_reports(earlier, report), "partial": True}
+			doc.db_set("import_report", json.dumps(report, default=str))
+
 	try:
-		runner = team_sheet.run if doc.kind == TEAM_SHEET else importer.run
-		report = runner(_file_path(doc), dry_run=dry_run)
+		if doc.kind == TEAM_SHEET:
+			report = team_sheet.run(_file_path(doc), dry_run=dry_run, progress=progress)
+			if earlier:
+				report = team_sheet.merge_reports(earlier, report)
+		else:
+			report = importer.run(_file_path(doc), dry_run=dry_run)
 	except Exception:
 		frappe.db.rollback()
 		doc.db_set({"status": "Failed", "error_log": frappe.get_traceback()})
@@ -107,6 +153,7 @@ def run_job(name: str, dry_run: bool, user: str):
 		doc.db_set({"status": "Imported", "import_report": text, "imported_by": user, "imported_on": now_datetime(),
 			"error_log": None})
 		delete_file(doc)
+	frappe.cache.delete_value(progress_key(name))
 	frappe.db.commit()
 
 

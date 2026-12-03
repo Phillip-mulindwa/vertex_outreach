@@ -5,19 +5,27 @@
 one tab per VA pair, header on row 2) brought into the companies the system already has.
 
 Each tab belongs to the team whose VA pair (Team.va_team) has the tab's name. A row finds its
-company by any email in its Email cell, then by a phone in its Phone cell; a row that finds
-nothing is listed as not found, and no company is ever created. Matched companies get the
+company by any email in its Email cell (when that cell has none, by an email typed into the
+Company or Contact cell, marked so), then by a phone in its Phone cell (flagged "matched by phone
+only", with a Needs Checking item). Exact values only, never names. A row that finds nothing is
+listed as not found, and no company is ever created. A row that finds several companies not
+linked as the same company, or an SLA ref found on more than one company, is a conflict: not
+applied, and the companies go on the ownership check list so Operations can link the real
+duplicates; the next upload then applies the row. Matched companies get the
 sheet's SLA sent / Signed / Portal, SLA ref, MCL No., meeting figures, next meeting and latest
 note, only ever moving forward: a sheet that says less than the system is a conflict, never a
 change. Signed with no SLA ref is accepted, marked "Confirmed by team, no SLA ref" and checked by
-Legal. Owners: an unassigned company on exactly one tab goes to that tab's team; any other
-company keeps its owner, and the other teams are recorded as "also met by" with an ownership
-check for Operations.
+Legal. Portal = Yes with no signed SLA gives a Needs Checking item, not a portal win. Owners: an
+unassigned company on exactly one tab goes to that tab's team; any other company keeps its owner,
+and the other teams are recorded as "also met by" with an ownership check for Operations, as is a
+company whose Master Client List team is not its owner. The sheet's meeting figures are kept as
+figures on the company: no Meeting Log is ever made from them.
 
 Every change is stamped "Team sheet <date>" and logged on the company's timeline. Signed and
 portal wins from a sheet are imported wins: they never count towards goals, standings or today's
 targets. A dry run does everything and rolls it back; running the same sheet twice changes
-nothing.
+nothing. Applying commits every BATCH companies and shows its progress; an interrupted apply is
+resumed by applying again, which skips what is already done.
 """
 
 import re
@@ -56,7 +64,13 @@ DATE_RE = re.compile(r"updated\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})", re.IGNORECASE)
 EMAIL_RE = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE_RE = re.compile(r"\+?\(?\+?\d[\d\s().-]{5,}\d")
 CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "conflicts", "not_found", "ownership_checks",
-	"legal_checks")
+	"legal_checks", "needs_checking", "match_notes")
+# what a run changed (merged when an interrupted apply is resumed); the rest is worked out afresh
+CHANGE_CATEGORIES = ("newly_signed", "portal_given", "updated", "assigned", "ownership_checks", "legal_checks",
+	"needs_checking")
+FROM_CELL = "email taken from the Company/Contact cell"
+PHONE_ONLY = "matched by phone only"
+BATCH = 50
 LEAD_FIELDS = ["name", "company_group", "email", "whatsapp"]
 COMPANY_FIELDS = ["name", "organization", "vertex_id", "owner_type", "owner_team", "company_status", "sla_status",
 	"portal_status", "sla_ref", "sla_confirmation", "mcl_no", "legacy_cc_no", "also_met_by", "ownership_check",
@@ -149,6 +163,11 @@ def read_sheet(path: str) -> dict:
 	return {"date": sheet_date, "tabs": tabs, "skipped_tabs": skipped}
 
 
+def split_refs(value) -> list[str]:
+	"""A cell may hold several SLA refs, e.g. "VIRL/PLM-2026/00582, VIRL/PLM-2026/00435"."""
+	return [r for r in (text(x) for x in re.split(r"[,;\n]", text(value))) if r]
+
+
 def sheet_label(day: date) -> str:
 	return f"{day.day} {day.strftime('%b %Y')}"
 
@@ -158,8 +177,10 @@ def sheet_label(day: date) -> str:
 
 
 class TeamSheet:
-	def __init__(self, sheet: dict, dry_run: bool):
+	def __init__(self, sheet: dict, dry_run: bool, after_batch=None):
 		self.dry_run = dry_run
+		self.after_batch = after_batch  # (done, total) every BATCH companies: commits when applying
+		self.ref_clashes = {}
 		self.date = sheet["date"] or getdate()
 		self.source = _("Team sheet {0}").format(sheet_label(self.date))
 		self.tabs = sheet["tabs"]
@@ -196,7 +217,7 @@ class TeamSheet:
 		for team in teams:
 			self.team_report(team, "")[category].append(entry)
 		self.totals[category].add((entry["vertex_id"] or entry["company"] or "", detail if category in (
-			"conflicts", "not_found") else ""))
+			"conflicts", "not_found", "match_notes") else ""))
 
 	def team_label(self, team: str) -> str:
 		va = frappe.get_cached_value("Team", team, "va_team")
@@ -212,11 +233,18 @@ class TeamSheet:
 				out.append(p)
 		return list(dict.fromkeys(out))
 
-	def emails_of(self, row) -> list[str]:
+	@staticmethod
+	def find_emails(value) -> list[str]:
 		from vertex_outreach.identifiers import normalize_email
 
-		return list(dict.fromkeys(e for e in (normalize_email(m) for m in EMAIL_RE.findall(text(row.get("Email"))))
-			if e))
+		return list(dict.fromkeys(e for e in (normalize_email(m) for m in EMAIL_RE.findall(text(value))) if e))
+
+	def emails_of(self, row) -> tuple[list[str], bool]:
+		"""(emails, taken from the Company/Contact cell): those cells only when the Email cell has none."""
+		if found := self.find_emails(row.get("Email")):
+			return found, False
+		found = self.find_emails(f"{text(row.get('Company'))} {text(row.get('Contact'))}")
+		return found, bool(found)
 
 	def match_all(self, rows):
 		from vertex_outreach.contacts import find_leads
@@ -256,7 +284,7 @@ class TeamSheet:
 			self.team_report(team, tab)["rows"] = len(data)
 			for r in data:
 				r["_team"] = team
-				r["_emails"] = self.emails_of(r)
+				r["_emails"], r["_from_cell"] = self.emails_of(r)
 				r["_phones"] = self.phones_of(r)
 				rows.append(r)
 		self.match_all(rows)
@@ -264,21 +292,76 @@ class TeamSheet:
 		for r in rows:
 			where = {"company": text(r.get("Company")), "row": r["_row"], "tab": r["_tab"]}
 			if r.get("_several"):
-				names = frappe.get_all(CONTACT, filters={"name": ["in", r["_several"]]}, fields=["vertex_id",
-					"organization"])
-				self.add([r["_team"]], "conflicts", None, _("Matches more than one company, not linked as the same "
-					"company: {0}. Not applied.").format(", ".join(f"{n.organization} ({n.vertex_id or '?'})"
-					for n in names)), where)
+				self.several(r, where)
 			elif r.get("_main"):
 				by_company[r["_main"]].append(r)
 			else:
 				why = _("no email or phone on the row") if not (r["_emails"] or r["_phones"]) else _(
 					"no company has {0}").format(", ".join(r["_emails"] + r["_phones"]))
 				self.add([r["_team"]], "not_found", None, why, where)
-		for main in sorted(by_company, key=lambda m: by_company[m][0]["_row"]):
+		self.ref_clashes = self.shared_refs(by_company)
+		order = sorted(by_company, key=lambda m: by_company[m][0]["_row"])
+		for done, main in enumerate(order, start=1):
 			self.apply(main, by_company[main])
+			if self.after_batch and (done % BATCH == 0 or done == len(order)):
+				self.after_batch(done, len(order))
+		self.holders_off_sheet(by_company)
 		self.report["totals"] = {c: len(v) for c, v in self.totals.items()}
 		return self.report
+
+	def holders_off_sheet(self, by_company):
+		"""A company not on the sheet that holds an SLA ref a sheet row has goes on the list too."""
+		for main, clashes in self.ref_clashes.items():
+			if main in by_company:
+				continue
+			c = frappe.db.get_value(CONTACT, main, COMPANY_FIELDS, as_dict=True)
+			for ref, others in clashes:
+				rows = [r for o in others for r in by_company.get(o, [])]
+				if not rows:
+					continue
+				found = frappe.get_all(CONTACT, filters={"name": ["in", others]}, fields=["organization", "vertex_id"],
+					order_by="vertex_id asc")
+				names = ", ".join(f"{n.organization} ({n.vertex_id or '?'})" for n in found)
+				self.check_list(main, c, list(dict.fromkeys(r["_team"] for r in rows)), _("{0}: SLA ref {1} is on this "
+					"company and on {2}. Link them as the same company if they are, or correct the ref; the next "
+					"upload applies the SLA.").format(self.source, ref, names), {"row": rows[0]["_row"],
+					"tab": rows[0]["_tab"]})
+
+	def several(self, r, where):
+		"""A row matching companies not linked as the same company: a conflict, not applied, and each
+		company goes on the ownership check list so Operations can link the real duplicates."""
+		found = frappe.get_all(CONTACT, filters={"name": ["in", r["_several"]]}, fields=COMPANY_FIELDS,
+			order_by="vertex_id asc")
+		names = ", ".join(f"{n.organization} ({n.vertex_id or '?'})" for n in found)
+		self.add([r["_team"]], "conflicts", None, _("Matches more than one company, not linked as the same "
+			"company: {0}. Not applied.").format(names), where)
+		reason = _("{0}, row {1} of the {2} tab ({3}) matches companies not linked as the same company: {4}. Link "
+			"the real duplicates as the same company; the next upload applies the row.").format(self.source,
+			r["_row"], r["_tab"], text(r.get("Company")), names)
+		for c in found:
+			self.check_list(c.name, c, [r["_team"]], reason, where)
+
+	def shared_refs(self, by_company) -> dict:
+		"""{main: [(ref, [other companies])]} for SLA refs on rows of more than one company, or already
+		held by another company: one SLA is one company and one win."""
+		holders = defaultdict(set)
+		for main, rows in by_company.items():
+			for r in rows:
+				for ref in split_refs(r.get("SLA ref")):
+					holders[norm_tab(ref)].add(main)
+		raw = sorted({ref for rows in by_company.values() for r in rows for ref in split_refs(r.get("SLA ref"))})
+		if raw:
+			for x in frappe.get_all(CONTACT, filters={"sla_ref": ["is", "set"]}, fields=["name", "company_group",
+				"sla_ref"]):
+				for ref in split_refs(x.sla_ref):
+					if norm_tab(ref) in holders:
+						holders[norm_tab(ref)].add(x.company_group or x.name)
+		clashes = defaultdict(list)
+		for ref, mains in holders.items():
+			if len(mains) > 1:
+				for m in mains:
+					clashes[m].append((ref.upper(), sorted(mains - {m})))
+		return clashes
 
 	# one company
 	def combine(self, rows) -> dict:
@@ -339,11 +422,23 @@ class TeamSheet:
 		# owner first: a win made below is credited to the company's team
 		self.ownership(main, c, s, where)
 		c = frappe.db.get_value(CONTACT, main, COMPANY_FIELDS, as_dict=True)
+		self.how_matched(main, c, rows, teams)
 
 		# SLA
 		sla_win = credited_win(main, SLA_WIN)
 		level = max(SLA_LEVEL.get(c.sla_status or "", 0), 2 if sla_win else 0)
 		sheet_level = 2 if s["signed"] else 1 if s["sent"] else 0
+		if clashes := self.ref_clashes.get(main):
+			# one SLA is one company and one win: nothing about the SLA or portal until they are linked
+			for ref, others in clashes:
+				found = frappe.get_all(CONTACT, filters={"name": ["in", others]}, fields=["organization", "vertex_id"],
+					order_by="vertex_id asc")
+				names = ", ".join(f"{n.organization} ({n.vertex_id or '?'})" for n in found)
+				conflict(_("SLA ref {0} is also on {1}. SLA, SLA ref and portal not applied.").format(ref, names))
+				self.check_list(main, c, teams, _("{0}: SLA ref {1} is on this company and on {2}. Link them as the "
+					"same company if they are, or correct the ref; the next upload applies the SLA.").format(
+					self.source, ref, names), where)
+			sheet_level, s = 0, {**s, "signed": None, "sent": None, "portal": None, "refs": []}
 		if sheet_level > level:
 			new_status = "Signed" if sheet_level == 2 else "Sent"
 			updates.update({"sla_status": new_status, "sla_source": self.source})
@@ -382,10 +477,20 @@ class TeamSheet:
 			if self.legal_check(main, c, s, where):
 				touched.add("SLA confirmation")
 
-		# portal
+		# portal: only with a signed SLA
 		portal_win = credited_win(main, PORTAL_WIN)
 		portal_now = c.portal_status == PORTAL_ACTIVE or bool(portal_win)
-		if s["portal"] and not portal_now:
+		signed_now = sheet_level == 2 or level == 2
+		portal_applied = False
+		if s["portal"] and not portal_now and not signed_now:
+			conflict(_("Portal: Yes, with no signed SLA. Not applied; Operations to check."))
+			self.check(main, c, teams, where, "PORTAL-NO-SLA", kind="SLA unclear", category=_("Portal with no signed SLA"),
+				severity="Medium", for_whom="Operations", problem=_("{0} marked portal access given on the team sheet, "
+				"with no signed SLA in the system or on the sheet.").format(", ".join(self.team_label(t) for t in teams)),
+				resolution=_("Find the signed SLA and record it, or say the portal was not given."),
+				detail=_("Portal with no signed SLA: no portal win"))
+		elif s["portal"] and not portal_now:
+			portal_applied = True
 			updates.update({"portal_status": PORTAL_ACTIVE, "portal_source": self.source})
 			changes.append(_("Portal: {0} → {1}").format(c.portal_status or _("none"), PORTAL_ACTIVE))
 			self.add(teams, "portal_given", c, _("Portal access given"), where)
@@ -445,8 +550,7 @@ class TeamSheet:
 
 		# status: forward only
 		status_before = c.company_status
-		signed_now = sheet_level == 2 or level == 2
-		portal_after = portal_now or bool(s["portal"])
+		portal_after = portal_now or portal_applied
 		target = None
 		if portal_after:
 			target = ACTIVE_PARTNER if signed_now else PORTAL_ACTIVE_STATUS
@@ -512,38 +616,65 @@ class TeamSheet:
 		doc.insert()
 
 	def legal_check(self, main, c, s, where) -> bool:
-		vid = f"TS-{c.vertex_id or main}-SLA-REF"
+		teams = s["teams"]
+		return self.check(main, c, teams, where, "SLA-REF", kind="SLA unclear", category=_("Signed, no SLA ref"),
+			severity="Medium", for_whom="Legal", problem=_("{0} marked the SLA signed on the team sheet, with no SLA "
+			"ref.").format(", ".join(self.team_label(t) for t in teams)),
+			resolution=_("Find the signed SLA and record its ref, or say it isn't signed."),
+			detail=_("Signed with no SLA ref: Legal to check"), category_key="legal_checks")
+
+	def check(self, main, c, teams, where, suffix, *, kind, category, severity, for_whom, problem, resolution, detail,
+		category_key="needs_checking") -> bool:
+		"""One Needs Checking item per company and kind of problem; False when it is there already."""
+		vid = f"TS-{c.vertex_id or main}-{suffix}"
 		if frappe.db.exists(CHECK, {"vertex_id": vid}):
 			return False
-		teams = s["teams"]
 		doc = frappe.get_doc({
 			"doctype": CHECK,
 			"vertex_id": vid,
 			"lead": main,
 			"company": c.organization,
 			"company_vertex_id": c.vertex_id,
-			"kind": "SLA unclear",
-			"category": _("Signed, no SLA ref"),
-			"severity": "Medium",
-			"problem": _("{0} marked the SLA signed on the team sheet, with no SLA ref.").format(
-				", ".join(self.team_label(t) for t in teams)),
+			"kind": kind,
+			"category": category,
+			"severity": severity,
+			"problem": problem,
 			"evidence": _("Row {0} of the {1} tab").format(where["row"], where["tab"]),
-			"recommended_resolution": _("Find the signed SLA and record its ref, or say it isn't signed."),
+			"recommended_resolution": resolution,
 			"owner_type": OPERATIONS,
-			"for_whom": "Legal",
+			"for_whom": for_whom,
 			"status": "Open",
 			"is_imported": 1,
 			"source": self.source,
 		})
 		doc.flags.ignore_permissions = True
 		doc.insert()
-		self.add(teams, "legal_checks", c, _("Signed with no SLA ref: Legal to check"), where)
+		self.add(teams, category_key, c, detail, where)
 		return True
+
+	def how_matched(self, main, c, rows, teams):
+		"""Mark matches made by an email from the Company/Contact cell, and flag phone-only ones."""
+		for r in rows:
+			where = {"row": r["_row"], "tab": r["_tab"]}
+			if r["_basis"] == "email" and r.get("_from_cell"):
+				self.add([r["_team"]], "match_notes", c, _(FROM_CELL) + f": {', '.join(r['_emails'])}", where)
+			elif r["_basis"] == "phone":
+				self.add([r["_team"]], "match_notes", c, _(PHONE_ONLY) + f": {', '.join(r['_phones'])}", where)
+		phone = [r for r in rows if r["_basis"] == "phone"]
+		if phone:
+			r = phone[0]
+			self.check(main, c, teams, {"row": r["_row"], "tab": r["_tab"]}, "PHONE-ONLY", kind="Data problem",
+				category=_("Matched by phone only"), severity="Low", for_whom="Operations",
+				problem=_("The team sheet row {0} ({1}) matched this company by phone only ({2}): no email on the row "
+				"is on the company.").format(r["_row"], text(r.get("Company")), ", ".join(r["_phones"])),
+				resolution=_("Check the row is this company; if it is not, correct the team sheet."),
+				detail=_(PHONE_ONLY))
 
 	def ownership(self, main, c, s, where):
 		teams = s["teams"]
 		names = ", ".join(self.team_label(t) for t in teams)
 		mcl = f" {_('Master Client List team')}: {', '.join(s['mcl_team'])}." if s["mcl_team"] else ""
+		mcl_teams = [t for t in (self.teams.get(norm_tab(x)) for x in s["mcl_team"]) if t]
 		if c.owner_type in (None, "", UNASSIGNED):
 			if len(teams) == 1:
 				team = teams[0]
@@ -553,17 +684,29 @@ class TeamSheet:
 					extra={"pool_assigned_on": None, "pool_assigned_by": None, "returned_to_pool_on": None,
 						"pool_reason": None})
 				self.add(teams, "assigned", c, _("Unassigned → {0}").format(self.team_label(team)), where)
+				if [t for t in mcl_teams if t != team]:
+					self.check_list(main, c, teams, _("Assigned to {0} from the team sheet ({1}), but the Master Client "
+						"List has another team.").format(self.team_label(team), sheet_label(self.date)) + mcl, where)
 				return
 			self.flag(main, c, teams, _("Unassigned, and on the team sheet of {0} ({1}): Operations to choose the "
 				"owner.").format(names, sheet_label(self.date)) + mcl, where, also=teams)
 			return
-		others = [t for t in teams if not (c.owner_type == OWNER_TEAM and t == c.owner_team)]
+		owner_team = c.owner_team if c.owner_type == OWNER_TEAM else None
+		others = [t for t in teams if t != owner_team]
 		if others:
 			self.flag(main, c, teams, _("Owned by {0}; also met by {1} on the team sheet ({2}).").format(
 				owner_label(c, self.labels), ", ".join(self.team_label(t) for t in others), sheet_label(self.date))
 				+ mcl, where, also=others)
+		elif [t for t in mcl_teams if t != owner_team]:
+			self.check_list(main, c, teams, _("Owned by {0}; the Master Client List has another team (team sheet "
+				"{1}).").format(owner_label(c, self.labels), sheet_label(self.date)) + mcl, where)
+
+	def check_list(self, main, c, teams, reason, where):
+		"""Put the company on the ownership check list with this reason, owner unchanged."""
+		self.flag(main, c, teams, reason, where, also=[])
 
 	def flag(self, main, c, teams, reason, where, also):
+		c = frappe.db.get_value(CONTACT, main, COMPANY_FIELDS, as_dict=True)
 		current = [t.strip() for t in (c.also_met_by or "").split(",") if t.strip()]
 		merged = list(dict.fromkeys([*current, *also]))
 		updates = {}
@@ -581,16 +724,28 @@ class TeamSheet:
 		self.add(teams, "ownership_checks", c, reason, where)
 
 
-def run(path: str, dry_run: bool = True) -> dict:
-	"""Apply (or dry-run) the team sheet at `path`. Returns the report."""
+def run(path: str, dry_run: bool = True, progress=None) -> dict:
+	"""Apply (or dry-run) the team sheet at `path`. Returns the report.
+
+	progress(done, total, report) is called every BATCH companies. Applying commits there, so an
+	interrupted apply keeps what it did and applying again resumes: what is done changes nothing."""
 	from vertex_outreach.central.importer import no_commits
 	from vertex_outreach.operations import metrics
 
-	update = TeamSheet(read_sheet(path), bool(dry_run))
 	if not dry_run:
+		update = TeamSheet(read_sheet(path), False)
+
+		def after_batch(done, total):
+			if progress:
+				progress(done, total, update.report)  # its partial report is saved with the batch
+			frappe.db.commit()
+
+		update.after_batch = after_batch
 		report = update.run()
 		metrics.clear_cache()
 		return report
+	update = TeamSheet(read_sheet(path), True,
+		after_batch=(lambda done, total: progress(done, total, None)) if progress else None)
 	savepoint = "vo_team_sheet_dry_run"
 	frappe.db.savepoint(savepoint)
 	try:
@@ -601,3 +756,23 @@ def run(path: str, dry_run: bool = True) -> dict:
 	metrics.clear_cache()
 	report["notes"].append(_("Dry run: everything above was rolled back, nothing was saved."))
 	return report
+
+
+def merge_reports(earlier: dict, later: dict) -> dict:
+	"""The report of a resumed apply: what the interrupted run changed, then what the resumed run
+	changed; conflicts, not found and match notes are the resumed run's own (worked out afresh)."""
+	out = {**later, "teams": {}}
+	for team in dict.fromkeys([*earlier.get("teams", {}), *later.get("teams", {})]):
+		a, b = earlier.get("teams", {}).get(team), later.get("teams", {}).get(team)
+		t = dict(b or a)
+		for cat in CATEGORIES:
+			t[cat] = ((a or {}).get(cat, []) if cat in CHANGE_CATEGORIES else []) + (b or {}).get(cat, [])
+		out["teams"][team] = t
+	totals = dict(later.get("totals", {}))
+	for cat in CHANGE_CATEGORIES:
+		seen = {(e.get("vertex_id") or e.get("company")) for t in out["teams"].values() for e in t.get(cat, [])}
+		totals[cat] = len(seen)
+	out["totals"] = totals
+	out["notes"] = [*later.get("notes", []), _("Resumed after an interrupted apply: this report includes what the "
+		"first attempt changed.")]
+	return out
