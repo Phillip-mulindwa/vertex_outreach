@@ -16,3 +16,4 @@ import "./standings";
 import "./manage";
 import "./daily_report";
 import "./company";
+import "./checks";

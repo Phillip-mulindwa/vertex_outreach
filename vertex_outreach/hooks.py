@@ -174,6 +174,18 @@ has_permission = {
 # Scheduled Tasks
 # ---------------
 
+# Needs checking items close by themselves when matching evidence arrives (central/actions.py)
+doc_events = {
+	"Meeting Log": {
+		"after_insert": "vertex_outreach.central.actions.on_meeting",
+		"on_update": "vertex_outreach.central.actions.on_meeting",
+	},
+	"Company Event": {"after_insert": "vertex_outreach.central.actions.on_event"},
+	"Partner Win": {"after_insert": "vertex_outreach.central.actions.on_win"},
+	"Report Import Row": {"after_insert": "vertex_outreach.central.actions.on_report_row"},
+	"Outreach Contact": {"on_update": "vertex_outreach.central.actions.on_company"},
+}
+
 scheduler_events = {
 	"daily": [
 		"vertex_outreach.contacts.release_stale_claims",

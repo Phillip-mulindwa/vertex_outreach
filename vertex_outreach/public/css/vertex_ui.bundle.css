@@ -2965,3 +2965,33 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	color: var(--vx-muted);
 	font-size: 13px;
 }
+
+/* Needs checking as actions (public/js/checks.js) */
+.vertex-ui .vx-chk-group {
+	margin: 16px 0;
+}
+.vertex-ui .vx-chk-group h3 {
+	font-size: 15px;
+	margin: 0 0 6px;
+}
+.vertex-ui .vx-chk-item {
+	flex-wrap: wrap;
+}
+.vertex-ui .vx-chk-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.vertex-ui .vx-chk-contact {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	width: 100%;
+	margin-top: 6px;
+}
+.vertex-ui .vx-chk-contact input {
+	min-width: 200px;
+	padding: 6px 10px;
+	border: 1px solid var(--vx-line);
+	border-radius: 8px;
+}

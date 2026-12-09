@@ -408,7 +408,12 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	from vertex_outreach.central.constants import SIDE_STATUSES, STATUS_PATH
 	from vertex_outreach.central.owner import is_manager
 
+	from vertex_outreach.central import actions
+
 	head = records[0]
+	# the same items and buttons as My Work; Operations-only items for managers only
+	check_items = actions.company_items(groups[main], is_manager())
+	team_items = {i["name"] for i in check_items}
 	return {
 		"id": main,
 		"asked": id,
@@ -420,7 +425,9 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 			"owner_line", "also_met_by")},
 		"profile": profile(head, records),
 		"contact_points": contact_points(records),
-		"checks": [check_row(c) for c in lists.checks_for(groups[main])],
+		"checks": [check_row(c) for c in lists.checks_for(groups[main]) if is_manager() or c.name in team_items],
+		"check_items": check_items,
+		"check_groups": actions.grouped(check_items),
 		"attention": [m for m in lists.needing_attention() if m.get("lead") in groups[main]],
 		"teams": [{"team": t, "label": labels.get(t, t)} for t in labels],
 		"company": summary["company"],
@@ -444,7 +451,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 		"can": {"manage": manage, "link": manage, "cancel": manage, "change_owner": is_manager(),
 			"add_sla_ref": can_add_sla_ref(records[0]),
 			"record_contact": True, "resolve": [c["name"] for c in lists.checks_for(groups[main])
-				if lists.can_resolve(c)]},
+				if lists.can_resolve(c) and c.name in team_items]},
 	}
 
 

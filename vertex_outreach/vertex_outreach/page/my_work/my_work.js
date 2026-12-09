@@ -231,24 +231,18 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<p class="vx-s-small">${__("Record a contact or a meeting within 7 days, or the company goes back to the pool.")}</p>
 				<ul class="vx-s-list">${w.from_pool.map((c) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(c.vertex_id)}</span> ${link(c.organization, c.name)}
 					<small>${esc(__("Assigned {0} · {1} days left", [ui.uk_date(c.pool_assigned_on), c.days_left]))}</small></span></li>`).join("")}</ul></section>`);
-		if (w.checks.length)
-			parts.push(`<section class="vx-s-work"><h2>${__("Needs checking")}</h2>
-				<ul class="vx-s-list">${w.checks.slice(0, 50).map((c) => `<li><span class="vx-s-what">${pill(c.severity)} <span class="tn vx-id">${esc(c.company_vertex_id)}</span> ${link(c.company, c.lead)}
-					<small>${esc(c.problem)}${c.recommended ? ` · ${esc(c.recommended)}` : ""}</small></span>
-					<button type="button" class="vx-s-btn ghost" data-resolve="${esc(c.name)}">${__("Resolve")}</button>
-					<button type="button" class="vx-s-btn ghost" data-notproblem="${esc(c.name)}">${__("Not a problem")}</button></li>`).join("")}</ul>
-				${w.checks.length > 50 ? `<p class="vx-s-small">${esc(__("{0} more: open the companies to see them.", [w.checks.length - 50]))}</p>` : ""}</section>`);
+		// Needs checking as clear actions (public/js/checks.js): grouped, top 5 each, buttons that do the work
+		parts.push(`<section class="vx-s-work vx-s-checks"><h2>${__("To do from checks")}</h2>${vertex_outreach.checks_html(w.check_groups, {
+			empty: `<p class="vx-s-empty vx-muted">${__("Nothing to check. Nice.")}</p>`,
+		})}</section>`);
 		return parts.join("");
 	}
-	$main.on("click", "[data-resolve]", function () {
-		const name = this.dataset.resolve;
-		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) =>
-			frappe.call({ method: "vertex_outreach.central.lists.resolve_check", args: { name, outcome: "Resolved", reason: v.reason } }).then((r) => r && load()), __("Resolve"));
-	});
-	$main.on("click", "[data-notproblem]", function () {
-		const name = this.dataset.notproblem;
-		frappe.call({ method: "vertex_outreach.central.lists.resolve_check", args: { name, outcome: "Not a problem" } }).then((r) => r && load());
-	});
+	// the check buttons; an item is found by name for prefilling Book next meeting
+	vertex_outreach.bind_checks(
+		$main,
+		(name) => ((state.home && state.home.work && state.home.work.check_groups) || []).flatMap((g) => g.items).find((i) => i.name === name),
+		() => load()
+	);
 	$main.on("click", "a.vx-co-link", function (e) {
 		if (e.ctrlKey || e.metaKey) return;
 		e.preventDefault();

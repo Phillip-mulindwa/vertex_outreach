@@ -165,7 +165,10 @@ def get_ops_follow_ups() -> dict:
 		checks.setdefault(c.lead, []).append(c)
 	for r in rows:
 		r["checks"] = checks.get(r.name, [])
-	return {"rows": rows}
+	from vertex_outreach.central import actions
+
+	# duplicates, ownership, policy and data conflicts of every team: Operations' only
+	return {"rows": rows, "check_groups": actions.grouped(actions.operations_items())}
 
 
 # Ownership check

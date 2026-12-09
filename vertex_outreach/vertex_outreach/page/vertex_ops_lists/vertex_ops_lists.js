@@ -147,7 +147,14 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 			)
 			.join("");
 		$panel.html(`<div class="vx-ph"><div><h3>${__("Operations follow-ups")}</h3><p>${__("Companies Operations own that need following up, oldest activity first. They stay with Operations; the 7-day pool rule doesn't apply.")}</p></div></div>
-			${d.rows.length ? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("ID")}</th><th>${__("Company")}</th><th>${__("Country")}</th><th>${__("Last activity")}</th><th>${__("SLA / portal")}</th><th>${__("Needs checking")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="vx-empty">${__("Nothing to follow up.")}</div>`}`);
+			${d.rows.length ? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("ID")}</th><th>${__("Company")}</th><th>${__("Country")}</th><th>${__("Last activity")}</th><th>${__("SLA / portal")}</th><th>${__("Needs checking")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="vx-empty">${__("Nothing to follow up.")}</div>`}
+			<div class="vx-ph"><div><h3>${__("Checks for Operations")}</h3><p>${__("Duplicates, ownership, policy and data conflicts, from every team. Team leads never see these.")}</p></div></div>
+			${vertex_outreach.checks_html(d.check_groups || [], { empty: `<div class="vx-empty">${__("No checks for Operations. Nice.")}</div>` })}`);
+		vertex_outreach.bind_checks(
+			$panel,
+			(name) => (d.check_groups || []).flatMap((g) => g.items).find((i) => i.name === name),
+			() => load()
+		);
 	}
 
 	// Ownership check

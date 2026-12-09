@@ -155,8 +155,14 @@ def team_work(user: str) -> dict | None:
 	teams = sorted(set(paired_teams(user)) | ({my_team(user)} - {None}))
 	if not teams:
 		return None
-	checks = lists.checks_for(teams=teams, limit=200)
+	from vertex_outreach.central import actions
+
+	items = actions.team_items(teams)
+	team_checks = {i["name"] for i in items}
+	# Operations-only items (duplicates, ownership, policy, data conflicts) never reach a team
+	checks = [c for c in lists.checks_for(teams=teams, limit=5000) if c.name in team_checks][:200]
 	return {
+		"check_groups": actions.grouped(items),
 		"attention": lists.needing_attention(teams),
 		"from_pool": pool.assigned_to_teams(teams),
 		"checks": [

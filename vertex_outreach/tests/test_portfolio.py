@@ -32,7 +32,8 @@ class PortfolioTestCase(ReportTestCase):
 
 	def win(self, lead, win_type=SLA, day=FRIDAY, team="Team 1"):
 		frappe.get_doc({"doctype": "Partner Win", "partner": lead, "win_type": win_type, "win_date": day,
-			"credited_to": self.amina, "team": team, "source": "Manual"}).db_insert()
+			"credited_to": self.amina, "team": team, "source": "Manual", "review_status": "Approved",
+			"name": frappe.generate_hash(length=10)}).db_insert()
 
 	def meeting(self, lead, day=FRIDAY, status="Done", team="Team 1", meeting_type="New", **values):
 		doc = frappe.get_doc({"doctype": "Meeting Log", "meeting_date": day, "time_slot": time_slots()[0],
