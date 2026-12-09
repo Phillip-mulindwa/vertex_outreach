@@ -3144,3 +3144,41 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	}
 }
 
+/* Look and feel: calm, light motion; nothing moves with reduced motion */
+.vertex-ui .vx-cf-row .vx-pill {
+	margin: 4px 4px 0 0;
+}
+.vertex-ui .vx-cf-row .vx-cp-list {
+	margin: 6px 0 0;
+}
+.vertex-ui [data-cf-act]:focus-visible,
+.vertex-ui [data-chk-act]:focus-visible,
+.vertex-ui [data-claim]:focus-visible,
+.vertex-ui .vo-cell:focus-visible {
+	outline: 2px solid var(--vx-follow);
+	outline-offset: 2px;
+}
+.vertex-ui .vx-strip small .vo-cell {
+	font-weight: 500;
+	color: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+	/* once, when a panel first appears; live refreshes replace only what is inside it */
+	.vertex-ui .vx-panel {
+		animation: vx-rise 0.28s ease-out both;
+	}
+	@keyframes vx-rise {
+		from {
+			opacity: 0;
+			transform: translateY(4px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+	.vertex-ui .vx-s-btn,
+	.vertex-ui .vo-cell {
+		transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+	}
+}
