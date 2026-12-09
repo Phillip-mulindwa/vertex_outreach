@@ -27,6 +27,9 @@ from vertex_outreach.identifiers import (
 )
 
 ROLES = ("Outreach User", "Outreach Manager", "System Manager")
+VA_MANAGER = "VA Manager"
+# the VA Manager may look things up, read only: no claims, and no contact details but their own input
+LOOKUP_ROLES = (*ROLES, VA_MANAGER)
 MANUAL_SOURCE = "Manual check"
 MAX_ITEMS_PER_CHECK = 5000
 MAX_COMPANY_LINES = 100
@@ -56,7 +59,7 @@ def check_leads(
 	claim = cint(claim)
 	# Checkers may claim without create on Outreach Lead and see who has any lead, so the role
 	# is the gate and the lookups and inserts don't apply doctype permissions
-	frappe.only_for(ROLES)
+	read_only = _lookup_only(claim)
 	region = _country_region(default_country)
 
 	if emails is None and whatsapps is None and companies is None:
@@ -97,13 +100,47 @@ def check_leads(
 	for row in results:
 		summary[row["verdict"]] = summary.get(row["verdict"], 0) + 1
 
-	return {
+	out = {
 		"results": results,
 		"summary": summary,
 		"duplicates": sum(row["count"] - 1 for row in results),
 		"claimed": claimed,
 		"companies": [contacts.search_companies(line) for line in company_lines],
 	}
+	if read_only:
+		for row, (item, variants) in zip(results, groups, strict=True):
+			row.update(_typed_only(row, [item.email, item.whatsapp, item.input, *variants]))
+			row["email"], row["whatsapp"] = item.email, item.whatsapp
+		out["companies"] = [_without_contacts(c) for c in out["companies"]]
+		out["read_only"] = True
+	return out
+
+
+def _lookup_only(claim) -> bool:
+	"""Check the role. True for the VA Manager's read-only lookup, who may never claim."""
+	from vertex_outreach.meetings import only_for
+	from vertex_outreach.operations.panel import is_va_reader
+
+	only_for(LOOKUP_ROLES)
+	if not is_va_reader():
+		return False
+	if cint(claim):
+		raise frappe.PermissionError(_("You can look leads up, not claim them."))
+	return True
+
+
+def _typed_only(row: dict, typed: list) -> dict:
+	"""The row with every email and phone number hidden but what was typed in."""
+	from vertex_outreach.operations.panel import scrub
+
+	allow = {str(t) for t in typed if t}
+	return scrub({k: v for k, v in row.items() if k not in ("input", "variants")}, set(), allow)
+
+
+def _without_contacts(found: dict) -> dict:
+	found = dict(found)
+	found["matches"] = [{**m, "email": None, "whatsapp": None} for m in found.get("matches") or []]
+	return found
 
 
 def _add_same_lead_notes(results: list[dict]):
@@ -147,7 +184,8 @@ def search_company(company: str):
 	claimed_on}], "total"}, best matches first and at most 20, or {"query", "error"}.
 	"""
 	# see check_leads
-	frappe.only_for(ROLES)
+	if _lookup_only(0):
+		return _without_contacts(contacts.search_companies(company))
 	return contacts.search_companies(company)
 
 
@@ -168,7 +206,7 @@ def check_one(
 	"""
 	claim = cint(claim)
 	# see check_leads
-	frappe.only_for(ROLES)
+	read_only = _lookup_only(claim)
 
 	region = _country_region(whatsapp_country)
 	email, whatsapp = (email or "").strip(), (whatsapp or "").strip()
@@ -192,7 +230,7 @@ def check_one(
 	infos = classify_rows([item])
 	claimed = claim_fresh([item], infos, user=frappe.session.user, source=MANUAL_SOURCE) if claim else []
 	info = infos[0]
-	return {
+	out = {
 		**info,
 		"type": item.type,
 		"email": item.email,
@@ -203,12 +241,16 @@ def check_one(
 		"summary": single_check_summary(info),
 		"claimed": claimed[0] if claimed else None,
 	}
+	if read_only:
+		out = {**_typed_only(out, [item.email, item.whatsapp, email, whatsapp]), "email": item.email,
+			"whatsapp": item.whatsapp, "read_only": True}
+	return out
 
 
 @frappe.whitelist()
 def validate_whatsapp(whatsapp: str, whatsapp_country: str | None = None):
 	"""The shared normalizer, for checking a number as it is typed: {whatsapp, country} or {error}."""
-	frappe.only_for(ROLES)
+	frappe.only_for(LOOKUP_ROLES)
 	phone = normalize_phone(whatsapp or "", country_region(whatsapp_country))
 	if not phone.e164:
 		return {"error": whatsapp_error_message(phone.error, whatsapp_country)}

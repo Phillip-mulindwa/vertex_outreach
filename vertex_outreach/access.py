@@ -63,6 +63,13 @@ OWN_RECORD_DOCTYPES = REPORTING_CHECKER_DOCTYPES
 CHECKER_HIDDEN_WORKSPACES = ("Operations",)
 
 
+def is_va_reader(user: str | None = None) -> bool:
+	"""The VA Manager's read-only access: Check Leads and the company panel."""
+	from vertex_outreach.operations.panel import is_va_reader as va
+
+	return va(user)
+
+
 def is_checker(user: str | None = None) -> bool:
 	"""Outreach User without Outreach Manager or System Manager. Administrator never is."""
 	user = user or frappe.session.user
@@ -126,7 +133,7 @@ def without_hidden(pages, hidden: set[str] | None):
 
 def home_route(user: str | None = None) -> str | None:
 	"""Where this user lands after logging in, when it isn't the desk's default."""
-	if is_checker(user):
+	if is_checker(user) or is_va_reader(user):
 		return CHECK_LEADS_ROUTE
 	if lands_on_my_work(user):
 		return MY_WORK_ROUTE

@@ -150,13 +150,18 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			[__("Emails"), d.emails.map(esc).join("<br>") || "—"],
 			[__("WhatsApp"), d.whatsapps.map(esc).join("<br>") || "—"],
 			[__("Country"), esc(d.country || "—")],
-			[__("Owner"), esc(d.owner_label || "—")],
+			[__("Owner"), esc((d.quick && d.quick.owner) || d.owner_label || "—")],
+			[__("SLA"), esc((d.quick && d.quick.sla_status) || "—")],
+			[__("Portal"), esc((d.quick && d.quick.portal_status) || "—")],
+			[__("SLA ref"), esc((d.quick && d.quick.sla_ref) || "—")],
+			[__("MCL No."), esc((d.quick && d.quick.mcl_no) || "—")],
 			[__("First contact"), d.first_contact ? esc(ui.uk_date(d.first_contact)) : "—"],
 			[__("Last contact"), d.last_contact ? esc(ui.uk_date(d.last_contact)) : "—"],
 		];
 		return `<section class="vx-row"><div class="vx-panel vx-co-head">
 			${owner_html(d)}
 			${status_html(d)}
+			${vertex_outreach.company_actions_html((d.quick && d.quick.actions) || [])}
 			<dl class="vx-co-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 		</div></section>`;
 	}
@@ -308,6 +313,10 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			__("Add SLA ref"),
 			__("Save")
 		);
+	});
+	$body.on("click", "[data-cp-action]", function () {
+		const d = state.data;
+		vertex_outreach.company_action(d.id, this.dataset.cpAction, d.quick.for_log_meeting, reload);
 	});
 	$body.on("click", ".vx-record-contact", function () {
 		frappe.prompt(

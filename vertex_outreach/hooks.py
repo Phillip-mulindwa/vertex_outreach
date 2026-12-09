@@ -174,6 +174,16 @@ has_permission = {
 # Scheduled Tasks
 # ---------------
 
+# Every change updates every number: one shared after-change hook (central/changes.py)
+_CHANGES = "vertex_outreach.central.changes."
+doc_events = {
+	"Outreach Contact": {"on_update": _CHANGES + "on_company", "on_trash": _CHANGES + "on_company"},
+	"Meeting Log": {"on_update": _CHANGES + "on_meeting", "on_trash": _CHANGES + "on_meeting"},
+	"Partner Win": {"on_update": _CHANGES + "on_win", "on_trash": _CHANGES + "on_win"},
+	"Company Event": {"after_insert": _CHANGES + "on_event", "on_trash": _CHANGES + "on_event"},
+	"Needs Checking": {"on_update": _CHANGES + "on_check"},
+}
+
 scheduler_events = {
 	"daily": [
 		"vertex_outreach.contacts.release_stale_claims",

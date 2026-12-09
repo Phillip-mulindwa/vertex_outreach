@@ -700,6 +700,7 @@ def search_companies(company: str, limit: int = MAX_COMPANY_MATCHES) -> dict:
 	names = full_names({r.uploaded_by or r.owner for r in rows})
 	matches = [
 		{
+			"lead": r.name,
 			"organization": r.organization,
 			"country": r.country,
 			"email": r.email,

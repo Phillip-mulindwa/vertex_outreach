@@ -22,6 +22,23 @@ vertex_outreach.can_check_leads = function () {
 // Old name
 vertex_outreach.can_check_emails = vertex_outreach.can_check_leads;
 
+// The VA Manager looks things up read only: no claims, no contact details (the server hides them)
+vertex_outreach.VA_MANAGER = "VA Manager";
+vertex_outreach.FULLER_ROLES = ["Operations Director", "Outreach Manager", "System Manager", "Team Lead", "Daily Reporter", "Outreach User", "Meeting Logger"];
+vertex_outreach.is_va_reader = function () {
+	return frappe.session.user !== "Administrator" && frappe.user.has_role(vertex_outreach.VA_MANAGER) && !frappe.user.has_role(vertex_outreach.FULLER_ROLES);
+};
+// who may open the company panel (the server checks which companies)
+vertex_outreach.PANEL_ROLES = ["Operations Director", "Outreach Manager", "System Manager", "Team Lead", "Daily Reporter", "VA Manager"];
+vertex_outreach.can_open_panel = function () {
+	return frappe.session.user === "Administrator" || frappe.user.has_role(vertex_outreach.PANEL_ROLES);
+};
+// a company name that opens the panel for those who may, plain text for everyone else
+vertex_outreach.panel_name = function (name, lead) {
+	if (lead && vertex_outreach.can_open_panel() && vertex_outreach.company_link) return vertex_outreach.company_link(name, lead);
+	return frappe.utils.escape_html(name || "");
+};
+
 // Checkers see which lead matched, but only managers get a link to open it
 vertex_outreach.can_open_leads = function () {
 	return frappe.user.has_role(vertex_outreach.MANAGER_ROLES);
@@ -191,9 +208,9 @@ vertex_outreach.render_check_results = function (data, $results) {
 
 			let organization = "";
 			if (r.conflict) {
-				organization = r.conflict.map((c) => esc(c.organization || "")).join("<br>");
+				organization = r.conflict.map((c) => vertex_outreach.panel_name(c.organization || "", c.lead)).join("<br>");
 			} else if (r.organization) {
-				organization = esc(r.organization);
+				organization = r.lead ? vertex_outreach.panel_name(r.organization, r.lead) : esc(r.organization);
 				if (r.verdict === "SIGNED PARTNER") organization = `<b>${organization}</b>`;
 			}
 
@@ -263,7 +280,7 @@ vertex_outreach.company_matches_table = function (matches) {
 	const rows = matches
 		.map(
 			(m) => `<tr>
-				<td>${esc(m.organization || "")}</td>
+				<td>${vertex_outreach.panel_name(m.organization || "", m.lead)}</td>
 				<td>${esc(m.country ? __(m.country) : "")}</td>
 				<td>${esc(m.email || "")}</td>
 				<td>${esc(m.whatsapp || "")}</td>

@@ -5,7 +5,7 @@
  "doctype": "Page",
  "icon": "search",
  "idx": 0,
- "modified": "2026-10-28 12:00:00.000000",
+ "modified": "2026-12-09 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "check-leads",
@@ -20,6 +20,9 @@
   },
   {
    "role": "System Manager"
+  },
+  {
+   "role": "VA Manager"
   }
  ],
  "script": null,

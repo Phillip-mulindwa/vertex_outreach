@@ -110,7 +110,7 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 			const counts = Object.entries(p.counts).map(([t, n]) => `<li>${esc(t)}: <b>${n}</b></li>`).join("");
 			const lines = p.preview
 				.slice(0, 300)
-				.map((x) => `<tr><td class="tn">${esc(x.vertex_id)}</td><td>${esc(x.company || "")}</td><td>${esc(x.team_label || x.skipped)}</td></tr>`)
+				.map((x) => `<tr><td class="tn">${esc(x.vertex_id)}</td><td>${company(x.company, x.name)}</td><td>${esc(x.team_label || x.skipped)}</td></tr>`)
 				.join("");
 			const dlg = new frappe.ui.Dialog({
 				title: __("Share out evenly: preview"),

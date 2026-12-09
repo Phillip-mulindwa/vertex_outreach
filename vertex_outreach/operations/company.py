@@ -391,6 +391,26 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	if not id or not frappe.db.exists(CONTACT, id):
 		raise frappe.DoesNotExistError(_("This company isn't in the system."))
 	check_can_open(id)
+	from vertex_outreach.operations import panel
+
+	out = company_payload(id)
+	# the same header and quick actions as the company panel
+	head = frappe.db.get_value(CONTACT, out["id"], panel.HEAD_FIELDS, as_dict=True)
+	out["quick"] = {
+		"actions": panel.actions_for(head),
+		"owner": panel.owner_text(head),
+		"sla_status": head.sla_status or "",
+		"portal_status": head.portal_status or "",
+		"sla_ref": head.sla_ref or "",
+		"mcl_no": head.mcl_no or "",
+		"for_log_meeting": {"email": head.email or "", "number": head.whatsapp or "", "company": out["company"],
+			"country": head.country},
+	}
+	return out
+
+
+def company_payload(id: str) -> dict:  # noqa: A002
+	"""get_company's answer, after its permission checks (also read by the company panel)."""
 	main = company_groups.main_of(id)
 	groups, contacts, meetings_by, won_by = _load([main])
 	records = [contacts[n] for n in groups[main] if n in contacts]

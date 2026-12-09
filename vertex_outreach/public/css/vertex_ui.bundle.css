@@ -2965,3 +2965,114 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	color: var(--vx-muted);
 	font-size: 13px;
 }
+
+/* The company panel (company_panel.js): one drawer, opened from any company name */
+.vertex-ui .vx-side.vx-cp-side {
+	width: min(560px, 100%);
+}
+@media (max-width: 600px) {
+	.vertex-ui .vx-side {
+		padding: 16px 16px 28px;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.vertex-ui.vx-side-backdrop {
+		animation: vx-fade-in 0.18s ease-out;
+	}
+	.vertex-ui .vx-side {
+		animation: vx-slide-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+	@keyframes vx-fade-in {
+		from {
+			background: rgba(8, 23, 15, 0);
+		}
+	}
+	@keyframes vx-slide-in {
+		from {
+			transform: translateX(32px);
+			opacity: 0.4;
+		}
+	}
+}
+.vertex-ui .vx-cp-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 12px;
+}
+.vertex-ui .vx-cp-facts {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px 16px;
+	margin: 0 0 14px;
+}
+.vertex-ui .vx-cp-facts dt {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--vx-muted);
+}
+.vertex-ui .vx-cp-facts dd {
+	margin: 0;
+	color: var(--vx-ink);
+	overflow-wrap: anywhere;
+}
+.vertex-ui .vx-cp-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 4px 0 6px;
+}
+.vertex-ui .vx-co-head .vx-cp-actions {
+	margin: 0;
+}
+.vertex-ui .vx-cp-list,
+.vertex-ui .vx-cp-timeline {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.vertex-ui .vx-cp-list > li {
+	display: grid;
+	gap: 4px;
+	padding: 9px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-cp-list small,
+.vertex-ui .vx-cp-timeline small {
+	display: block;
+}
+.vertex-ui .vx-cp-warn > li {
+	color: var(--vx-amber-ink);
+}
+.vertex-ui .vx-cp-count {
+	display: inline-block;
+	min-width: 22px;
+	padding: 0 6px;
+	border-radius: 11px;
+	background: var(--vx-amber-bg);
+	color: var(--vx-amber-ink);
+	font-size: 12px;
+	text-align: center;
+}
+.vertex-ui .vx-cp-timeline > li {
+	display: grid;
+	grid-template-columns: 84px minmax(0, 1fr);
+	gap: 10px;
+	padding: 9px 0;
+	border-bottom: 1px solid var(--vx-line-2);
+}
+.vertex-ui .vx-cp-timeline > li.muted {
+	opacity: 0.6;
+}
+.vertex-ui .vx-cp-date {
+	color: var(--vx-muted);
+	font-size: 13px;
+}
+.vertex-ui .vx-cp-foot {
+	margin: 18px 0 0;
+}
+.vertex-ui [data-open-company] {
+	text-decoration: underline;
+	text-decoration-color: var(--vx-faint-line);
+	text-underline-offset: 2px;
+}

@@ -16,7 +16,8 @@ frappe.provide("vertex_outreach");
 	// A company name that opens its page; plain text when the record isn't known
 	vertex_outreach.company_link = function (name, id) {
 		const text = esc(name || __("(no company name)"));
-		return id ? `<a class="vx-co-link" href="${vertex_outreach.company_url(id)}">${text}</a>` : text;
+		// a plain click opens the company panel (company_panel.js); Ctrl/Cmd-click opens the full page
+		return id ? `<a class="vx-co-link" data-company="${esc(id)}" href="${vertex_outreach.company_url(id)}">${text}</a>` : text;
 	};
 
 	// Open a company's page. Frappe's router drops the query string and does nothing when the
@@ -31,7 +32,10 @@ frappe.provide("vertex_outreach");
 		frappe.route_options = { id };
 		return frappe.set_route("vertex-company");
 	}
-	vertex_outreach.open_company = route_to;
+	// the full page; vertex_outreach.open_company (company_panel.js) opens the panel
+	vertex_outreach.open_company_page = route_to;
+	// a search result: shown in place on the company page, in the panel anywhere else
+	const pick = (id) => (frappe.get_route()[0] === "vertex-company" ? route_to(id) : vertex_outreach.open_company(id));
 
 	const STAGE_PILL = { Prospect: "off", "Meeting held": "warn", "SLA signed": "in", "Portal active": "in" };
 	vertex_outreach.stage_pill = (stage) => `<span class="vx-pill ${STAGE_PILL[stage] || "off"}">${esc(__(stage || "Prospect"))}</span>`;
@@ -117,7 +121,7 @@ frappe.provide("vertex_outreach");
 				if (r && !$list.prop("hidden")) {
 					e.preventDefault();
 					close();
-					route_to(r.id);
+					pick(r.id);
 				}
 			} else if (e.key === "Escape") {
 				close();
@@ -127,7 +131,7 @@ frappe.provide("vertex_outreach");
 		$list.on("click", ".vx-cs-item", function (e) {
 			e.preventDefault();
 			close();
-			route_to(state.results[Number(this.dataset.i)].id);
+			pick(state.results[Number(this.dataset.i)].id);
 		});
 		$(document).on("mousedown", (e) => {
 			if (!$box[0].contains(e.target)) close();

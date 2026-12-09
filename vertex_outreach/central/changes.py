@@ -1,0 +1,96 @@
+# Copyright (c) 2026, Vertex International Recruitment and contributors
+# For license information, please see license.txt
+
+"""Every change updates every number, in one place.
+
+Each total on every page is worked out from the records themselves (Outreach Contact, Meeting Log,
+Partner Win, Company Event, Needs Checking); no page keeps its own count. These doc_events run
+after any of those records changes, whether by a button, a form, Log Meeting, an import or an
+undo, and:
+
+- clear the cached totals and the changed company's panel cache;
+- once the change is committed, do it again, so nothing cached while it was saving survives.
+
+Bulk imports skip it per row and clear the totals once at the end, as before."""
+
+import frappe
+
+from vertex_outreach import company_groups
+
+PANEL_CACHE = "vo_panel"  # one redis hash per company: {user: {"at", "data"}}
+
+
+def panel_key(main: str) -> str:
+	return f"{PANEL_CACHE}:{main}"
+
+
+def clear_panel(main: str):
+	frappe.cache.delete_value(panel_key(main))
+
+
+def _bulk() -> bool:
+	return bool(frappe.flags.vo_central_import or frappe.flags.in_import or frappe.flags.in_migrate
+		or frappe.flags.in_install)
+
+
+def touch(lead: str | None, what: str = ""):
+	"""Record that `lead`'s company changed: clear what depends on it now and after the commit."""
+	if not lead or _bulk():
+		return
+	from vertex_outreach.operations import metrics
+
+	changed = getattr(frappe.local, "vo_changed", None)
+	if changed is None:
+		changed = frappe.local.vo_changed = {}
+		frappe.db.after_commit.add(_after_commit)
+		frappe.db.after_rollback.add(_forget)
+	metrics.clear_cache()
+	main = company_groups.main_of(lead) or lead
+	clear_panel(main)
+	if lead != main:
+		clear_panel(lead)
+	changed.setdefault(main, set())
+	if what:
+		changed[main].add(what)
+
+
+def _forget():
+	frappe.local.vo_changed = None
+
+
+def _after_commit():
+	from vertex_outreach.operations import metrics
+
+	changed = getattr(frappe.local, "vo_changed", None) or {}
+	frappe.local.vo_changed = None
+	if not changed:
+		return
+	metrics.clear_cache()
+	for main in changed:
+		clear_panel(main)
+
+
+# doc_events
+# ----------
+
+
+def on_company(doc, method=None):
+	touch(doc.name, "company")
+	if doc.get("company_group"):
+		touch(doc.company_group, "company")
+
+
+def on_meeting(doc, method=None):
+	touch(doc.get("lead"), "meeting")
+
+
+def on_win(doc, method=None):
+	touch(doc.get("partner"), "win")
+
+
+def on_event(doc, method=None):
+	touch(doc.get("lead"), "event")
+
+
+def on_check(doc, method=None):
+	touch(doc.get("lead"), "check")

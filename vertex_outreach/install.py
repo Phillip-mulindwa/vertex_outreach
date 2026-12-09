@@ -8,7 +8,9 @@ from vertex_outreach.meetings import seed_options
 from vertex_outreach.operations import setup as operations_setup
 from vertex_outreach.operations.scope import OPERATIONS_ROLES
 
-ROLES = ("Outreach User", "Outreach Manager", "Meeting Logger", *OPERATIONS_ROLES)
+# VA Manager: read-only lookups (Check Leads and the company panel); created only when missing,
+# never renamed or removed
+ROLES = ("Outreach User", "Outreach Manager", "Meeting Logger", *OPERATIONS_ROLES, "VA Manager")
 DEFAULT_EXCLUDED_COUNTRIES = ("Uganda", "South Africa")
 WEEKLY_REPORT = "Weekly outreach summary"
 

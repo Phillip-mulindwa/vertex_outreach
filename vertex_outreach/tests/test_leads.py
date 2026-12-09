@@ -990,6 +990,7 @@ class TestCompanySearch(CheckerTestCase):
 		self.assertEqual(
 			set(match),
 			{
+				"lead",  # for the company panel link; checkers already see lead IDs in the proof
 				"organization",
 				"country",
 				"email",

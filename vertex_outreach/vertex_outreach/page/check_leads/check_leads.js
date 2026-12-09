@@ -37,7 +37,8 @@ frappe.pages["check-leads"].on_page_load = function (wrapper) {
 		$many.toggle(tab === "many");
 		const [primary, primary_click, secondary, secondary_click] = actions[tab];
 		page.set_primary_action(primary, primary_click);
-		page.set_secondary_action(secondary, secondary_click);
+		// the VA Manager looks up only: no claim button (the server refuses claims too)
+		if (!vertex_outreach.is_va_reader()) page.set_secondary_action(secondary, secondary_click);
 	};
 	$tabs.on("click", ".nav-link", (e) => {
 		e.preventDefault();
