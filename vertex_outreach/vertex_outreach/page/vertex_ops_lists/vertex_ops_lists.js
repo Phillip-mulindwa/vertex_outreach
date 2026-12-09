@@ -6,7 +6,8 @@
 // per team meeting, Move to the team of the first held meeting) and Confirm outcomes (bulk outcomes
 // for imported meetings with no recorded outcome). Everything comes from vertex_outreach.central
 // and every change is logged on the company's timeline. The Fix list answers Needs Checking items
-// (central/actions.py). Open a tab directly with ?tab=pool|ops|check|outcomes|fix.
+// (central/actions.py); Conflicts shows each company in conflict once, with one-click answers
+// (central/conflicts.py). Open a tab directly with ?tab=pool|ops|check|outcomes|fix|conflicts.
 
 frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Company lists"), single_column: true });
@@ -19,6 +20,7 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 		{ key: "check", label: __("Ownership check") },
 		{ key: "outcomes", label: __("Confirm outcomes") },
 		{ key: "fix", label: __("Fix list") },
+		{ key: "conflicts", label: __("Conflicts") },
 	];
 	const state = { tab: "pool", data: null, ticked: new Set(), filters: { team: "", from_date: "", to_date: "" }, fix: { kind: "", team: "", severity: "" } };
 
@@ -43,12 +45,12 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 	function load() {
 		tabs();
 		$panel.html(ui.skeleton(8));
-		const method = { pool: "pool.get_pool", ops: "lists.get_ops_follow_ups", check: "lists.get_ownership_check", outcomes: "lists.get_unrecorded", fix: "actions.get_fix_list" }[state.tab];
+		const method = { pool: "pool.get_pool", ops: "lists.get_ops_follow_ups", check: "lists.get_ownership_check", outcomes: "lists.get_unrecorded", fix: "actions.get_fix_list", conflicts: "conflicts.get_conflicts" }[state.tab];
 		const args = state.tab === "outcomes" ? state.filters : state.tab === "fix" ? state.fix : {};
 		frappe.call({ method: C + method, args, type: "GET" }).then((r) => {
 			if (!r || !r.message) return;
 			state.data = r.message;
-			({ pool: render_pool, ops: render_ops, check: render_check, outcomes: render_outcomes, fix: render_fix })[state.tab]();
+			({ pool: render_pool, ops: render_ops, check: render_check, outcomes: render_outcomes, fix: render_fix, conflicts: render_conflicts })[state.tab]();
 		});
 	}
 
@@ -313,6 +315,59 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 			(v) => go(v.note), __("{0}: {1} items", [label, state.ticked.size]), __("Answer"));
 	});
 	vertex_outreach.bind_checks($panel, (name) => ((state.data && state.data.items) || []).find((i) => i.name === name), () => load());
+
+	// Conflicts (Operations): one row per company, answered in one click
+	function render_conflicts() {
+		const d = state.data;
+		$when.text(__("{0} companies", [d.count]));
+		const rows = d.rows
+			.map((r, i) => {
+				const claims = r.claims
+					.map((c) => `<li>${esc(__("{0} on {1}, claimed by {2} ({3})", [c.what, ui.uk_date(c.date), c.by, c.team]))}${c.reason ? ` <small class="vx-muted">${esc(c.reason)}</small>` : ""}
+						<span class="vx-chk-acts"><button type="button" class="vx-s-btn ghost" data-claim="${esc(c.name)}" data-first="1">${__("Keep the first claim")}</button>
+						<button type="button" class="vx-s-btn ghost" data-claim="${esc(c.name)}" data-first="0">${__("Give it to this claim")}</button></span></li>`)
+					.join("");
+				const items = r.items.map((x) => `<li><small>${esc(x.problem || x.category)}</small></li>`).join("");
+				return `<li class="vx-chk-item vx-cf-row" data-cf="${i}"><div class="vx-chk-body">
+					<div class="vx-chk-q"><span class="tn vx-id">${esc(r.vertex_id)}</span> <b>${company(r.company, r.id)}</b> <small class="vx-muted">${esc(r.country)}</small></div>
+					<small>${esc(__("Owner: {0}", [r.owner]))}${r.teams.length ? ` · ${esc(__("Teams involved: {0}", [r.teams.join(", ")]))}` : ""}</small>
+					<div>${r.reasons.map((x) => `<span class="vx-pill warn">${esc(x)}</span>`).join(" ")}</div>
+					${items ? `<ul class="vx-cp-list">${items}</ul>` : ""}${claims ? `<ul class="vx-cp-list">${claims}</ul>` : ""}
+					<div class="vx-chk-acts">${r.buttons.map((b, j) => `<button type="button" class="vx-s-btn ${j ? "ghost" : ""}" data-cf-act="${esc(b.action)}" data-value="${esc(b.value || "")}">${esc(b.label)}</button>`).join("")}
+						${r.duplicate ? `<a class="vx-s-btn ghost" href="${vertex_outreach.company_url(r.id)}">${__("Merge duplicate")}</a>` : ""}</div>
+				</div></li>`;
+			})
+			.join("");
+		$panel.html(`<div class="vx-ph"><div><h3>${__("Conflicts")}</h3><p>${__("Companies met by more than one team, ownership questions, possible duplicates, duplicate claims and import conflicts, one row per company. One answer settles the company; it is logged with your name and the teams' numbers move at once.")}</p></div></div>
+			${d.rows.length ? `<ul class="vx-s-list vx-chk-list">${rows}</ul>` : `<div class="vx-empty">${__("No conflicts. Nothing to decide.")}</div>`}`);
+	}
+	$panel.on("click", "[data-cf-act]", function () {
+		const r = state.data.rows[Number($(this).closest("[data-cf]").data("cf"))];
+		const action = this.dataset.cfAct;
+		const team = this.dataset.value;
+		const button = this;
+		const go = (note) =>
+			ui.busy(button, () => frappe.call({ method: C + "conflicts.resolve_conflict", args: { id: r.id, action, team, note: note || "" } })).then((x) => {
+				if (!x) return;
+				frappe.show_alert({ message: esc(x.message.message), indicator: "green" }, 5);
+				$(button).closest(".vx-cf-row").addClass("vx-chk-done");
+				$(document).trigger("vx:checks-changed");
+				setTimeout(load, 900);
+			});
+		if (action === "move" || action === "to_operations") {
+			return frappe.prompt({ fieldname: "note", fieldtype: "Small Text", label: __("Why? (optional)") }, (v) => go(v.note), button.textContent, __("Save"));
+		}
+		go("");
+	});
+	$panel.on("click", "[data-claim]", function () {
+		const name = this.dataset.claim;
+		const first = this.dataset.first;
+		ui.busy(this, () => frappe.call({ method: C + "conflicts.decide_claim", args: { name, keep_first: first } })).then((x) => {
+			if (!x) return;
+			frappe.show_alert({ message: esc(x.message.message), indicator: "green" }, 5);
+			load();
+		});
+	});
 
 	$panel.on("click", "a.vx-co-link", function (e) {
 		if (e.ctrlKey || e.metaKey) return;

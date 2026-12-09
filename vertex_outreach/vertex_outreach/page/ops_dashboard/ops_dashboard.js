@@ -217,6 +217,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		const lists = (tab, label) => `<a class="vx-go" href="/app/vertex-ops-lists?tab=${tab}">${label}</a>`;
 		if (cf.needs_attention)
 			item("r", I.alert, __("{0} meetings with no outcome", [cf.needs_attention]), __("Not recorded by 10:00 UK the next working day"), cf.ownership_check !== undefined ? lists("outcomes", __("Open")) : "");
+		if (cf.conflicts) item("a", I.swap, __("{0} companies with conflicts", [cf.conflicts]), __("Met by more than one team, ownership questions, duplicates"), lists("conflicts", __("Decide")));
+		if (cf.checks_open) item("a", I.alert, __("{0} items need checking", [cf.checks_open]), __("Answer them with one click on the Fix list"), lists("fix", __("Open")));
 		if (cf.ownership_check) item("a", I.swap, __("{0} companies on the ownership check", [cf.ownership_check]), __("A team met a company someone else owns"), lists("check", __("Check")));
 		if (cf.returned_to_pool) item("a", I.people, __("{0} companies returned to the pool", [cf.returned_to_pool]), __("No contact within 7 days of the assignment"), lists("pool", __("Open the pool")));
 		if (cf.unrecorded) item("a", I.file, __("{0} imported meetings with no outcome", [cf.unrecorded]), __("Confirm their outcomes in bulk"), lists("outcomes", __("Confirm")));

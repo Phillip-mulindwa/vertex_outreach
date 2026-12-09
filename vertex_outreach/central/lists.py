@@ -451,6 +451,7 @@ def record_contact(id: str, note: str | None = None, channel: str | None = None)
 
 def dashboard_flags() -> dict:
 	"""Counts for the Operations Dashboard."""
+	from vertex_outreach.central import conflicts
 	from vertex_outreach.central.pool import returned_count
 
 	return {
@@ -461,6 +462,7 @@ def dashboard_flags() -> dict:
 		"needs_attention": len(needing_attention()),
 		"unrecorded": frappe.db.count(MEETING_LOG, {"is_imported": 1, "status": NOT_RECORDED}),
 		"checks_open": frappe.db.count(CHECK, {"status": CHECK_OPEN}),
+		"conflicts": conflicts.count(),
 	}
 
 

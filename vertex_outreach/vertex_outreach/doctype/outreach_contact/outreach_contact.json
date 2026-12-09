@@ -53,6 +53,7 @@
   "sla_confirmation",
   "mcl_no",
   "also_met_by",
+  "conflict_settled_teams",
   "team_sheet_source",
   "column_break_team_sheet",
   "sheet_meetings",
@@ -627,6 +628,13 @@
    "description": "Other teams that met the company, from the team sheets; the owner stays as it is"
   },
   {
+   "fieldname": "conflict_settled_teams",
+   "fieldtype": "Small Text",
+   "label": "Conflict settled for",
+   "read_only": 1,
+   "description": "Teams Operations already decided about on Conflicts; the company comes back there only if another team meets it."
+  },
+  {
    "fieldname": "team_sheet_source",
    "fieldtype": "Data",
    "label": "Team sheet source",
@@ -681,7 +689,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-04 09:00:00.000000",
+ "modified": "2026-12-09 16:30:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",
