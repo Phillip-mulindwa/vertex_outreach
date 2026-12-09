@@ -89,6 +89,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		const figures = data.metrics
 			.filter((m) => r.metrics && r.metrics[m.metric].target != null)
 			.map((m) => `${SHORT[m.metric]} ${r.metrics[m.metric].actual} ${__("of")} ${Math.round(r.metrics[m.metric].target)}`)
+			.concat(r.meetings_booked != null && r.metrics ? [__("{0} held of {1} booked", [r.metrics.meetings_held.actual, r.meetings_booked])] : [])
 			.join(" · ");
 		const label = ranked
 			? __("{0}: {1}, {2}% of the goal, {3}", [name, r.position_label, r.progress, figures])
@@ -216,7 +217,7 @@ vertex_outreach.team_panel = function (team, opts = {}) {
 			panel.$body.html(`
 				<p class="vx-small vx-muted">${esc(ui.range_in_words(d.from_date, d.to_date))}</p>
 				<div class="vx-side-figures">
-					${figure(__("Meetings held"), t.meetings_held)}${figure(__("SLAs signed"), t.slas_signed)}
+					${figure(__("Meetings held"), t.meetings_booked != null ? __("{0} of {1} booked", [t.meetings_held, t.meetings_booked]) : t.meetings_held)}${figure(__("SLAs signed"), t.slas_signed)}
 					${figure(__("Portal given"), t.portal_given)}${figure(__("Reports in"), reports)}
 				</div>${missing}
 				<h3>${__("Goals")}</h3>${goals}

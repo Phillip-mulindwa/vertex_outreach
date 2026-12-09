@@ -259,6 +259,8 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 	race_cells, headline = race(day, period, teams, by_team, eff, share, rules)
 	for r in rows:
 		r["race"] = race_cells[r["team"]]
+		# "33 held of 43 booked" on the ranking card
+		r["meetings_booked"] = by_team.get(r["team"], metrics.empty())["meetings_booked"]
 	out = {
 		"date": str(day),
 		"period": period,

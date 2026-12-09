@@ -58,6 +58,8 @@ BASE_WITH_IMPORTED = {source: where.replace(" and `is_imported` = 0", "") for so
 # metric -> (source, condition), in the dashboard's column order
 METRICS = {
 	"meetings_held": (MEETING, HELD),
+	# "33 held of 43 booked": every meeting in the range but the cancelled ones
+	"meetings_booked": (MEETING, "ifnull(`status`, '') != 'Cancelled'"),
 	"new": (MEETING, f"{HELD} and `meeting_type` = 'New'"),
 	"second": (MEETING, f"{HELD} and `meeting_type` = 'Second'"),
 	"follow_up": (MEETING, f"{HELD} and `meeting_type` = 'Follow-up'"),
@@ -77,6 +79,7 @@ METRICS = {
 METRIC_VALUES = {"whatsapp_open": "ifnull(`whatsapp_open`, 0)"}
 METRIC_LABELS = {
 	"meetings_held": "Meetings held",
+	"meetings_booked": "Booked",
 	"new": "New",
 	"second": "Second",
 	"follow_up": "Follow-up",

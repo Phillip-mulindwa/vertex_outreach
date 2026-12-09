@@ -107,7 +107,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		$body.find(".vx-strip").html(
 			cell(
 				__("Meetings held"),
-				num("meetings_held", t.meetings_held, { cls: "" }),
+				// "33 held of 43 booked": held = Done; booked = every meeting in the range but Cancelled
+				`${num("meetings_held", t.meetings_held, { cls: "" })}<small> ${__("of")} ${num("meetings_booked", t.meetings_booked || 0, { cls: "", label: __("{0} booked", [t.meetings_booked || 0]) })}</small>`,
 				`${ui.delta(t.meetings_held, p.meetings_held)}${__("on {0}", [last])}`,
 				ui.spark(series.map((d) => d.meetings_held))
 			) +
@@ -278,13 +279,13 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		const w = (n) => (100 * n) / base;
 		const rate = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 		const n = data.signed_no_portal;
-		const row = (label, metric, value, cls, note = "") => `<div class="vx-jr">
-			<div class="l"><span>${label}</span>${num(metric, value, { cls: "tn" })}</div>
+		const row = (label, metric, value, cls, note = "", extra = "") => `<div class="vx-jr">
+			<div class="l"><span>${label}</span><span>${num(metric, value, { cls: "tn" })}${extra}</span></div>
 			<div class="tr" role="img" aria-label="${esc(`${label}: ${value}`)}"><i class="${cls}" style="width:${w(value)}%"></i></div>
 			${note ? `<div class="c">${note}</div>` : ""}</div>`;
 		$body.find(".vx-journey-panel").html(`<div class="vx-ph"><div><h3>${__("Partner journey")}</h3><p>${__("From first meeting to portal access")}</p></div></div>
 			<div class="vx-journey">
-				${row(__("Meetings held"), "meetings_held", t.meetings_held, "vx-j-meet")}
+				${row(__("Meetings held"), "meetings_held", t.meetings_held, "vx-j-meet", "", ` <small class="vx-muted">${__("of")} ${num("meetings_booked", t.meetings_booked || 0, { cls: "tn", label: __("{0} booked", [t.meetings_booked || 0]) })}</small>`)}
 				${row(__("SLA signed"), "slas_signed", t.slas_signed, "vx-new", t.meetings_held ? __("{0}% of meetings led to a signed SLA", [rate(t.slas_signed, t.meetings_held)]) : "")}
 				${row(__("Portal active"), "portal_given", t.portal_given, "vx-second", t.slas_signed ? __("{0}% of signed companies have portal access", [rate(t.portal_given, t.slas_signed)]) : "")}
 			</div>
@@ -354,7 +355,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 						card ? ` · <a class="vx-link" href="/app/vertex-portfolio?team=${encodeURIComponent(card.team)}">${__("Portfolio")}</a>` : ""
 					}</div></div></div></td>
 					<td>${mix(s, { team })}</td>
-					<td class="r tn">${num("meetings_held", s.meetings_held, { team })}</td>
+					<td class="r tn">${num("meetings_held", s.meetings_held, { team })}<small class="vx-muted"> / ${num("meetings_booked", s.meetings_booked || 0, { team, cls: "" })}</small></td>
 					<td class="r tn">${num("slas_signed", s.slas_signed, { team })}</td>
 					<td class="r tn">${num("portal_given", s.portal_given, { team })}</td>
 					<td>${goal}</td>
@@ -366,7 +367,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		$body.find(".vx-teams").html(`<div class="vx-ph"><div><h3>${__("Teams {0}", [ui.THIS[data.period]])}</h3><p>${__("Select a team for its figures, goals and recent entries, or a number for the companies behind it")}</p></div></div>
 			${
 				rows
-					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Team")}</th><th>${__("Meeting mix")}</th><th class="r">${__("Held")}</th>
+					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Team")}</th><th>${__("Meeting mix")}</th><th class="r" title="${__("Meetings held / booked (every meeting but cancelled)")}">${__("Held / booked")}</th>
 						<th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th><th>${__("Goal")}</th>${data.period === "Day" ? `<th>${__("Today's targets")}</th>` : ""}<th>${data.period === "Day" ? __("Report") : __("Reports")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
 					: `<div class="vx-empty">${__("No teams in view.")}</div>`
 			}`);

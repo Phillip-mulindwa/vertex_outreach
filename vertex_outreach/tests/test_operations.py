@@ -412,11 +412,11 @@ class TestFixtureImport(OperationsTestCase):
 	def test_metrics_per_user_and_date(self):
 		day = metrics.per_user_date("2026-11-23", "2026-11-26")
 		self.assertEqual(day[(self.amina, date(2026, 11, 23))] | {}, {**metrics.empty(), "meetings_held": 1,
-			"new": 1, "no_shows": 1, "report_in": 1})
+			"meetings_booked": 2, "new": 1, "no_shows": 1, "report_in": 1})
 		self.assertEqual(day[(self.brian, date(2026, 11, 23))], {**metrics.empty(), "meetings_held": 2,
-			"new": 1, "second": 1, "slas_signed": 1, "report_in": 1})
+			"meetings_booked": 2, "new": 1, "second": 1, "slas_signed": 1, "report_in": 1})
 		self.assertEqual(day[(self.chloe, date(2026, 11, 25))], {**metrics.empty(), "meetings_held": 1,
-			"follow_up": 1, "no_shows": 1, "portal_given": 1, "report_in": 1})
+			"meetings_booked": 2, "follow_up": 1, "no_shows": 1, "portal_given": 1, "report_in": 1})
 		amina_26 = day[(self.amina, date(2026, 11, 26))]
 		self.assertEqual((amina_26["meetings_held"], amina_26["slas_signed"], amina_26["portal_given"]), (2, 1, 1))
 		week = metrics.per_user("2026-11-23", "2026-11-29")
@@ -464,7 +464,7 @@ class TestFixtureImport(OperationsTestCase):
 		dashboard.export_xlsx(date="2026-11-26", period="Week")
 		wb = load_workbook(io.BytesIO(frappe.response["filecontent"]))
 		rows = list(wb.active.iter_rows(values_only=True))
-		self.assertEqual(rows[0][:4], ("Name", "Team", "Meetings held", "New"))
+		self.assertEqual(rows[0][:4], ("Name", "Team", "Meetings held", "Booked"))
 		self.assertEqual(rows[-1][0], "Total")
 
 	def test_team_lead_sees_only_their_team(self):
