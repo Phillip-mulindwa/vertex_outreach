@@ -5,7 +5,8 @@
 // them out evenly after a preview), Operations follow-ups, the Ownership check list (Held / Not held
 // per team meeting, Move to the team of the first held meeting) and Confirm outcomes (bulk outcomes
 // for imported meetings with no recorded outcome). Everything comes from vertex_outreach.central
-// and every change is logged on the company's timeline. Open a tab directly with ?tab=pool|ops|check|outcomes.
+// and every change is logged on the company's timeline. The Fix list answers Needs Checking items
+// (central/actions.py). Open a tab directly with ?tab=pool|ops|check|outcomes|fix.
 
 frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Company lists"), single_column: true });
@@ -17,8 +18,9 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 		{ key: "ops", label: __("Operations follow-ups") },
 		{ key: "check", label: __("Ownership check") },
 		{ key: "outcomes", label: __("Confirm outcomes") },
+		{ key: "fix", label: __("Fix list") },
 	];
-	const state = { tab: "pool", data: null, ticked: new Set(), filters: { team: "", from_date: "", to_date: "" } };
+	const state = { tab: "pool", data: null, ticked: new Set(), filters: { team: "", from_date: "", to_date: "" }, fix: { kind: "", team: "", severity: "" } };
 
 	const $main = ui.shell(wrapper, page, "vertex-ops-lists");
 	const { $when, $ctrl } = ui.top($main, __("Company lists"));
@@ -41,12 +43,12 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 	function load() {
 		tabs();
 		$panel.html(ui.skeleton(8));
-		const method = { pool: "pool.get_pool", ops: "lists.get_ops_follow_ups", check: "lists.get_ownership_check", outcomes: "lists.get_unrecorded" }[state.tab];
-		const args = state.tab === "outcomes" ? state.filters : {};
+		const method = { pool: "pool.get_pool", ops: "lists.get_ops_follow_ups", check: "lists.get_ownership_check", outcomes: "lists.get_unrecorded", fix: "actions.get_fix_list" }[state.tab];
+		const args = state.tab === "outcomes" ? state.filters : state.tab === "fix" ? state.fix : {};
 		frappe.call({ method: C + method, args, type: "GET" }).then((r) => {
 			if (!r || !r.message) return;
 			state.data = r.message;
-			({ pool: render_pool, ops: render_ops, check: render_check, outcomes: render_outcomes })[state.tab]();
+			({ pool: render_pool, ops: render_ops, check: render_check, outcomes: render_outcomes, fix: render_fix })[state.tab]();
 		});
 	}
 
@@ -241,6 +243,76 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 			})
 		);
 	});
+
+	// Fix list (Operations): every open Needs Checking item as a question with its buttons,
+	// filtered by kind, team and severity; tick several and give them the same answer
+	const BULK = [
+		["not_a_problem", __("Not a problem")],
+		["keep", __("Keep what's there")],
+		["not_needed", __("Not needed")],
+		["follow_up_sent", __("Follow-up sent")],
+		["signed", __("SLA signed")],
+		["sent", __("SLA sent, not signed yet")],
+		["resolve", __("Resolve (with a note)")],
+	];
+	function render_fix() {
+		const d = state.data;
+		const f = state.fix;
+		const opt = (v, label, on) => `<option value="${esc(v)}" ${on === v ? "selected" : ""}>${esc(label)}</option>`;
+		const kinds = [opt("", __("Every kind"), f.kind), ...d.kinds.map((k) => opt(k, `${__(k)} (${d.counts[k] || 0})`, f.kind))].join("");
+		const teams = [opt("", __("Every team"), f.team), opt("Operations", __("Operations"), f.team), opt("Unassigned", __("Unassigned"), f.team), ...d.teams.map((t) => opt(t.team, t.label, f.team))].join("");
+		const sev = [opt("", __("Any severity"), f.severity), ...["High", "Medium", "Low"].map((s) => opt(s, __(s), f.severity))].join("");
+		$when.text(__("{0} open", [d.total]));
+		$panel.html(`<div class="vx-ph"><div><h3>${__("Fix list")}</h3><p>${__("Every open item, highest severity first. Answer one with its buttons, or tick several and give them the same answer. Each answer is logged on the company with your name.")}</p></div></div>
+			<div class="vx-filters"><label class="vx-s-field"><span>${__("Kind")}</span><select class="vx-f-kind">${kinds}</select></label>
+				<label class="vx-s-field"><span>${__("Team")}</span><select class="vx-f-team">${teams}</select></label>
+				<label class="vx-s-field"><span>${__("Severity")}</span><select class="vx-f-sev">${sev}</select></label>
+				<div class="vx-actions"><label class="vx-muted"><input type="checkbox" class="vx-f-all"> ${__("Select all shown")}</label>
+				<span class="vx-ticked vx-muted">${__("{0} ticked", [state.ticked.size])}</span>
+				<select class="vx-f-answer"><option value="">${__("Same answer for all selected…")}</option>${BULK.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>
+				<button type="button" class="vx-btn sm vx-f-save">${__("Answer ticked")}</button></div></div>
+			${vertex_outreach.checks_list_html(d.items, { tick: true, team: true, empty: __("Nothing open with these filters.") })}
+			${d.total > d.items.length ? `<p class="vx-muted">${esc(__("Showing {0} of {1}. Narrow the filters to see the rest.", [d.items.length, d.total]))}</p>` : ""}`);
+		$panel.find(".vx-chk-tick").each(function () {
+			this.checked = state.ticked.has(this.dataset.chk);
+		});
+	}
+	$panel.on("change", ".vx-f-kind, .vx-f-team, .vx-f-sev", function () {
+		state.fix = { kind: $panel.find(".vx-f-kind").val(), team: $panel.find(".vx-f-team").val(), severity: $panel.find(".vx-f-sev").val() };
+		state.ticked.clear();
+		load();
+	});
+	$panel.on("change", ".vx-chk-tick", function () {
+		this.checked ? state.ticked.add(this.dataset.chk) : state.ticked.delete(this.dataset.chk);
+		$panel.find(".vx-ticked").text(__("{0} ticked", [state.ticked.size]));
+	});
+	$panel.on("change", ".vx-f-all", function () {
+		const on = this.checked;
+		$panel.find(".vx-chk-tick").each(function () {
+			this.checked = on;
+			on ? state.ticked.add(this.dataset.chk) : state.ticked.delete(this.dataset.chk);
+		});
+		$panel.find(".vx-ticked").text(__("{0} ticked", [state.ticked.size]));
+	});
+	$panel.on("click", ".vx-f-save", function () {
+		const action = $panel.find(".vx-f-answer").val();
+		if (!action) return frappe.msgprint(__("Choose the answer."));
+		if (!state.ticked.size) return frappe.msgprint(__("Tick the items."));
+		const label = $panel.find(".vx-f-answer option:selected").text();
+		const go = (note) =>
+			frappe.call({ method: C + "actions.resolve_many", args: { names: [...state.ticked], action, note: note || "" }, freeze: true }).then((r) => {
+				if (!r) return;
+				const m = r.message;
+				frappe.show_alert({ message: esc(m.message), indicator: m.skipped.length ? "orange" : "green" }, 7);
+				if (m.skipped.length) frappe.msgprint({ title: __("Not answered"), message: m.skipped.map((s) => esc(s.why)).slice(0, 20).join("<br>") });
+				state.ticked.clear();
+				$(document).trigger("vx:checks-changed");
+				load();
+			});
+		frappe.prompt({ fieldname: "note", fieldtype: "Small Text", label: action === "resolve" ? __("How were they resolved?") : __("Note (optional)"), reqd: action === "resolve" ? 1 : 0 },
+			(v) => go(v.note), __("{0}: {1} items", [label, state.ticked.size]), __("Answer"));
+	});
+	vertex_outreach.bind_checks($panel, (name) => ((state.data && state.data.items) || []).find((i) => i.name === name), () => load());
 
 	$panel.on("click", "a.vx-co-link", function (e) {
 		if (e.ctrlKey || e.metaKey) return;

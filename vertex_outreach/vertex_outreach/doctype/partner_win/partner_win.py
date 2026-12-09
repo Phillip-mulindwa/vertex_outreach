@@ -50,8 +50,8 @@ class PartnerWin(Document):
 	def on_trash(self):
 		from vertex_outreach.operations import wins
 
-		if self.is_imported:
-			pass
+		if self.is_imported or self.flags.get("vo_undo"):
+			pass  # vo_undo: a Needs Checking answer taken back within 10 minutes (central/actions.py)
 		elif self.source in wins.HAND:
 			wins.check_can_change(self)
 		else:

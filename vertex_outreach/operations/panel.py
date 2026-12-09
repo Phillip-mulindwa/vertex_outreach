@@ -199,7 +199,6 @@ def build(main: str, va: bool) -> dict:
 		"records": len(d["records"]),
 		"can": {
 			"actions": [] if va else actions_for(head),
-			"resolve": [] if va else d["can"]["resolve"],
 			"full_page": not va,
 		},
 		"read_only": va,

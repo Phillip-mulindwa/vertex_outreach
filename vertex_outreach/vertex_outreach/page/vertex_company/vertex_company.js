@@ -49,19 +49,12 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			.join("")}</ol>${side ? `<p><span class="vx-pill warn">${esc(__(d.company_status))}</span></p>` : ""}`;
 	}
 
+	// the same question cards and buttons as the panel and My Work (checks.js)
 	function checks_html(d) {
-		const items = (d.checks || [])
-			.map((c) => {
-				const can = (d.can.resolve || []).includes(c.name);
-				return `<li><span class="vx-pill ${c.severity === "High" ? "miss" : c.severity === "Medium" ? "warn" : "off"}">${esc(__(c.severity))}</span>
-					<span class="tn vx-id">${esc(c.vertex_id)}</span> <b>${esc(c.problem)}</b>${c.for_whom ? ` <small class="vx-muted">${esc(__("for {0}", [c.for_whom]))}</small>` : ""}
-					${c.evidence ? `<div class="s vx-muted">${esc(c.evidence)}</div>` : ""}${c.recommended ? `<div class="s">${esc(__("Suggested: {0}", [c.recommended]))}</div>` : ""}
-					${can ? `<div><button type="button" class="vx-link" data-resolve="${esc(c.name)}">${__("Resolve")}</button> · <button type="button" class="vx-link" data-notproblem="${esc(c.name)}">${__("Not a problem")}</button></div>` : ""}</li>`;
-			})
-			.join("");
-		const attention = (d.attention || []).map((m) => `<li><span class="vx-pill miss">${__("Needs your attention")}</span> ${esc(__("{0} on {1}: no outcome recorded yet", [m.vertex_id, ui.uk_date(m.date)]))}</li>`).join("");
+		const items = (d.checks || []).map((c) => vertex_outreach.check_card_html(c, { company: false })).join("");
+		const attention = (d.attention || []).map((m) => `<li class="vx-chk-item"><div class="vx-chk-body"><span class="vx-pill miss">${__("Needs your attention")}</span> ${esc(__("{0} on {1}: no outcome recorded yet", [m.vertex_id, ui.uk_date(m.date)]))}</div></li>`).join("");
 		if (!items && !attention) return "";
-		return `<section class="vx-row"><div class="vx-panel vx-co-checks"><h3>${__("Needs checking")}</h3><ul>${attention}${items}</ul></div></section>`;
+		return `<section class="vx-row"><div class="vx-panel vx-co-checks"><h3>${__("Needs checking")}</h3><ul class="vx-s-list vx-chk-list">${attention}${items}</ul></div></section>`;
 	}
 
 	// a missing SLA ref is information only: it blocks nothing and is on no checking list
@@ -328,16 +321,7 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			__("Record a contact")
 		);
 	});
-	$body.on("click", "[data-resolve]", function () {
-		const name = this.dataset.resolve;
-		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) =>
-			frappe.call({ method: C + "lists.resolve_check", args: { name, outcome: "Resolved", reason: v.reason } }).then((r) => r && reload()), __("Resolve"));
-	});
-	$body.on("click", "[data-notproblem]", function () {
-		const name = this.dataset.notproblem;
-		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("Why isn't it a problem? (optional)") }, (v) =>
-			frappe.call({ method: C + "lists.resolve_check", args: { name, outcome: "Not a problem", reason: v.reason } }).then((r) => r && reload()), __("Not a problem"));
-	});
+	vertex_outreach.bind_checks($body, (name) => ((state.data && state.data.checks) || []).find((c) => c.name === name), () => reload());
 	$body.on("click", "[data-link]", function () {
 		const x = state.data.likely[Number(this.dataset.link)];
 		link(x, 0, this);

@@ -424,7 +424,7 @@ def company_payload(id: str) -> dict:  # noqa: A002
 	likely = possibly_same(main)
 	dates = _dates(meetings, won, records)
 	counted = [w for w in won if _counts(w)]
-	from vertex_outreach.central import lists
+	from vertex_outreach.central import actions, lists
 	from vertex_outreach.central.constants import SIDE_STATUSES, STATUS_PATH
 	from vertex_outreach.central.owner import is_manager
 
@@ -440,7 +440,8 @@ def company_payload(id: str) -> dict:  # noqa: A002
 			"owner_line", "also_met_by")},
 		"profile": profile(head, records),
 		"contact_points": contact_points(records),
-		"checks": [check_row(c) for c in lists.checks_for(groups[main])],
+		# open items as plain questions with the buttons that answer them (central/actions.py)
+		"checks": actions.company_items(groups[main]),
 		"attention": [m for m in lists.needing_attention() if m.get("lead") in groups[main]],
 		"teams": [{"team": t, "label": labels.get(t, t)} for t in labels],
 		"company": summary["company"],
@@ -463,8 +464,7 @@ def company_payload(id: str) -> dict:  # noqa: A002
 		"likely": likely,
 		"can": {"manage": manage, "link": manage, "cancel": manage, "change_owner": is_manager(),
 			"add_sla_ref": can_add_sla_ref(records[0]),
-			"record_contact": True, "resolve": [c["name"] for c in lists.checks_for(groups[main])
-				if lists.can_resolve(c)]},
+			"record_contact": True},
 	}
 
 

@@ -231,24 +231,20 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<p class="vx-s-small">${__("Record a contact or a meeting within 7 days, or the company goes back to the pool.")}</p>
 				<ul class="vx-s-list">${w.from_pool.map((c) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(c.vertex_id)}</span> ${link(c.organization, c.name)}
 					<small>${esc(__("Assigned {0} · {1} days left", [ui.uk_date(c.pool_assigned_on), c.days_left]))}</small></span></li>`).join("")}</ul></section>`);
-		if (w.checks.length)
-			parts.push(`<section class="vx-s-work"><h2>${__("Needs checking")}</h2>
-				<ul class="vx-s-list">${w.checks.slice(0, 50).map((c) => `<li><span class="vx-s-what">${pill(c.severity)} <span class="tn vx-id">${esc(c.company_vertex_id)}</span> ${link(c.company, c.lead)}
-					<small>${esc(c.problem)}${c.recommended ? ` · ${esc(c.recommended)}` : ""}</small></span>
-					<button type="button" class="vx-s-btn ghost" data-resolve="${esc(c.name)}">${__("Resolve")}</button>
-					<button type="button" class="vx-s-btn ghost" data-notproblem="${esc(c.name)}">${__("Not a problem")}</button></li>`).join("")}</ul>
-				${w.checks.length > 50 ? `<p class="vx-s-small">${esc(__("{0} more: open the companies to see them.", [w.checks.length - 50]))}</p>` : ""}</section>`);
+		if (w.checks_count)
+			parts.push(`<section class="vx-s-work vx-s-answers"><h2>${__("Needs your answer")} <span class="vx-cp-count" data-answer-count>${w.checks_count}</span></h2>
+				<p class="vx-s-small">${__("Answer each one with a button. It is saved with your name, and you can undo it for 10 minutes.")}</p>
+				${vertex_outreach.checks_list_html(w.checks)}
+				${w.checks_count > w.checks.length ? `<p class="vx-s-small">${esc(__("{0} more after these. They move up as you answer.", [w.checks_count - w.checks.length]))}</p>` : ""}</section>`);
 		return parts.join("");
 	}
-	$main.on("click", "[data-resolve]", function () {
-		const name = this.dataset.resolve;
-		frappe.prompt({ fieldname: "reason", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) =>
-			frappe.call({ method: "vertex_outreach.central.lists.resolve_check", args: { name, outcome: "Resolved", reason: v.reason } }).then((r) => r && load()), __("Resolve"));
+	// the count goes down as each one is answered, before the page reloads
+	$(document).off("vx:checks-changed.mywork").on("vx:checks-changed.mywork", () => {
+		const w = (state.home && state.home.work) || {};
+		const done = $main.find(".vx-s-answers .vx-chk-done").length;
+		$main.find("[data-answer-count]").text(Math.max(0, (w.checks_count || 0) - done));
 	});
-	$main.on("click", "[data-notproblem]", function () {
-		const name = this.dataset.notproblem;
-		frappe.call({ method: "vertex_outreach.central.lists.resolve_check", args: { name, outcome: "Not a problem" } }).then((r) => r && load());
-	});
+	vertex_outreach.bind_checks($main, (name) => (((state.home && state.home.work) || {}).checks || []).find((c) => c.name === name), () => load());
 	$main.on("click", "a.vx-co-link", function (e) {
 		if (e.ctrlKey || e.metaKey) return;
 		e.preventDefault();

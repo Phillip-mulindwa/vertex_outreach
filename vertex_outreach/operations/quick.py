@@ -155,16 +155,15 @@ def team_work(user: str) -> dict | None:
 	teams = sorted(set(paired_teams(user)) | ({my_team(user)} - {None}))
 	if not teams:
 		return None
-	checks = lists.checks_for(teams=teams, limit=200)
+	from vertex_outreach.central import actions
+
+	# "Needs your answer": the team's open items as plain questions, highest severity first
+	checks = actions.team_items(teams, user)
 	return {
 		"attention": lists.needing_attention(teams),
 		"from_pool": pool.assigned_to_teams(teams),
-		"checks": [
-			{"name": c.name, "vertex_id": c.vertex_id or c.name, "lead": c.lead, "company": c.company or "",
-				"company_vertex_id": c.company_vertex_id or "", "severity": c.severity, "problem": c.problem,
-				"evidence": c.evidence or "", "recommended": c.recommended_resolution or "", "kind": c.kind}
-			for c in checks
-		],
+		"checks": checks[:100],
+		"checks_count": len(checks),
 	}
 
 

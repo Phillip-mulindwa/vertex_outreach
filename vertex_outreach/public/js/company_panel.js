@@ -106,17 +106,10 @@ frappe.provide("vertex_outreach");
 	}
 
 	function checks_html(d) {
-		const items = (d.checks || []).map((c) => {
-			const can = (d.can.resolve || []).includes(c.name);
-			return `<li class="vx-cp-check" data-check="${esc(c.name)}">
-				<div>${pill(SEVERITY_PILL, c.severity)} <b>${esc(c.question || c.problem)}</b></div>
-				${c.evidence ? `<small class="vx-muted">${esc(c.evidence)}</small>` : ""}
-				${c.recommended ? `<small>${esc(__("Suggested: {0}", [c.recommended]))}</small>` : ""}
-				${can && vertex_outreach.check_buttons_html ? vertex_outreach.check_buttons_html(c) : ""}</li>`;
-		});
-		const attention = (d.attention || []).map((m) => `<li>${pill(SEVERITY_PILL, "High")} ${esc(__("{0} on {1}: no outcome recorded yet", [m.vertex_id, ui().uk_date(m.date)]))}</li>`);
+		const items = (d.checks || []).map((c) => vertex_outreach.check_card_html(c, { company: false }));
+		const attention = (d.attention || []).map((m) => `<li class="vx-chk-item"><div class="vx-chk-body">${pill(SEVERITY_PILL, "High")} ${esc(__("{0} on {1}: no outcome recorded yet", [m.vertex_id, ui().uk_date(m.date)]))}</div></li>`);
 		if (!items.length && !attention.length) return "";
-		return `<h3>${__("Needs checking")} <span class="vx-cp-count">${items.length + attention.length}</span></h3><ul class="vx-cp-list">${attention.join("")}${items.join("")}</ul>`;
+		return `<h3>${__("Needs checking")} <span class="vx-cp-count">${items.length + attention.length}</span></h3><ul class="vx-s-list vx-chk-list">${attention.join("")}${items.join("")}</ul>`;
 	}
 
 	function warnings_html(d) {
@@ -199,6 +192,7 @@ frappe.provide("vertex_outreach");
 			panel.close();
 			vertex_outreach.open_company_page(id);
 		});
+		vertex_outreach.bind_checks(panel.$body, (name) => ((mine.data && mine.data.checks) || []).find((c) => c.name === name), () => current === mine && load(id));
 		vertex_outreach.reload_company_panel = () => current === mine && load(id);
 		return load(id);
 	};

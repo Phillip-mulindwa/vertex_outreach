@@ -3076,3 +3076,49 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	text-decoration-color: var(--vx-faint-line);
 	text-underline-offset: 2px;
 }
+
+/* Needs checking as questions with buttons (checks.js): My Work, the company panel and page, Fix list */
+.vertex-ui .vx-chk-list > li.vx-chk-item {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-chk-body {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	flex: 1;
+}
+.vertex-ui .vx-chk-body small {
+	display: block;
+}
+.vertex-ui .vx-chk-q b {
+	color: var(--vx-ink);
+}
+.vertex-ui .vx-chk-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 4px;
+}
+.vertex-ui .vx-chk-tick {
+	margin-top: 4px;
+}
+.vertex-ui .vx-chk-list > li.vx-chk-done {
+	background: var(--vx-mint-2);
+	color: var(--vx-on-mint);
+	border-radius: 10px;
+	padding: 10px 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.vertex-ui .vx-chk-list > li.vx-chk-done {
+		animation: vx-chk-flash 1.2s ease-out;
+	}
+	@keyframes vx-chk-flash {
+		from {
+			background: var(--vx-mint);
+		}
+	}
+}

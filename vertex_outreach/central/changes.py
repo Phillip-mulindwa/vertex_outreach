@@ -9,6 +9,8 @@ after any of those records changes, whether by a button, a form, Log Meeting, an
 undo, and:
 
 - clear the cached totals and the changed company's panel cache;
+- close any open Needs Checking item the change has answered (central/actions.py), each with a
+  Company Event saying it was closed automatically and why;
 - once the change is committed, do it again, so nothing cached while it was saving survives.
 
 Bulk imports skip it per row and clear the totals once at the end, as before."""
@@ -74,22 +76,35 @@ def _after_commit():
 # ----------
 
 
+def _answered(doctype: str, doc, method):
+	"""Close the open needs-checking items this change has answered (central/actions.py)."""
+	if method == "on_trash" or _bulk():
+		return
+	from vertex_outreach.central import actions
+
+	actions.on_change(doctype, doc)
+
+
 def on_company(doc, method=None):
 	touch(doc.name, "company")
 	if doc.get("company_group"):
 		touch(doc.company_group, "company")
+	_answered("Outreach Contact", doc, method)
 
 
 def on_meeting(doc, method=None):
 	touch(doc.get("lead"), "meeting")
+	_answered("Meeting Log", doc, method)
 
 
 def on_win(doc, method=None):
 	touch(doc.get("partner"), "win")
+	_answered("Partner Win", doc, method)
 
 
 def on_event(doc, method=None):
 	touch(doc.get("lead"), "event")
+	_answered("Company Event", doc, method)
 
 
 def on_check(doc, method=None):

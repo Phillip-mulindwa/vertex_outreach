@@ -25,6 +25,8 @@
   "resolved_by",
   "resolved_on",
   "resolution_reason",
+  "action_taken",
+  "undo_data",
   "provenance_section",
   "is_imported",
   "source"
@@ -172,6 +174,21 @@
    "read_only": 1
   },
   {
+   "fieldname": "action_taken",
+   "fieldtype": "Data",
+   "label": "Action taken",
+   "read_only": 1,
+   "description": "The button used to answer it (Signed, Follow-up sent, Closed automatically...)."
+  },
+  {
+   "fieldname": "undo_data",
+   "fieldtype": "Long Text",
+   "label": "Before the answer",
+   "hidden": 1,
+   "read_only": 1,
+   "description": "What the answer changed, kept for Undo (10 minutes)."
+  },
+  {
    "fieldname": "provenance_section",
    "fieldtype": "Section Break",
    "label": "Where this came from"
@@ -192,7 +209,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-09 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Needs Checking",
