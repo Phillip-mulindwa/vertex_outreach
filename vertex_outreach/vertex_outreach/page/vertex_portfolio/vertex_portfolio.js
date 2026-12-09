@@ -52,6 +52,10 @@ frappe.pages["vertex-portfolio"].on_page_load = function (wrapper) {
 		$when.text(__("Updated {0}", [text]));
 	}
 
+	// numbers move by themselves after any change (live.js): portfolio and activity only, never
+	// a search being typed
+	vertex_outreach.live.watch("vertex-portfolio", () => state.tab !== "search" && load(true));
+
 	function load(quiet) {
 		tabs();
 		if (!quiet) $panel.html(ui.skeleton(8));
@@ -60,7 +64,7 @@ frappe.pages["vertex-portfolio"].on_page_load = function (wrapper) {
 				if (!d) return;
 				state.portfolio = d;
 				updated(d.updated);
-				render_portfolio();
+				vertex_outreach.live.around($panel, render_portfolio);
 			});
 		}
 		if (state.tab === "activity") {

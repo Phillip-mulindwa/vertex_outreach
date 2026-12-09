@@ -11,7 +11,10 @@ undo, and:
 - clear the cached totals and the changed company's panel cache;
 - close any open Needs Checking item the change has answered (central/actions.py), each with a
   Company Event saying it was closed automatically and why;
-- once the change is committed, do it again, so nothing cached while it was saving survives.
+- once the change is committed, do it again, so nothing cached while it was saving survives, and
+  send one realtime event ("vo_numbers_changed") with only the teams involved and what changed,
+  so open pages refresh their numbers by themselves (public/js/live.js). One event per commit;
+  the pages debounce bursts.
 
 Bulk imports skip it per row and clear the totals once at the end, as before."""
 
@@ -20,6 +23,7 @@ import frappe
 from vertex_outreach import company_groups
 
 PANEL_CACHE = "vo_panel"  # one redis hash per company: {user: {"at", "data"}}
+REALTIME_EVENT = "vo_numbers_changed"
 
 
 def panel_key(main: str) -> str:
@@ -70,6 +74,21 @@ def _after_commit():
 	metrics.clear_cache()
 	for main in changed:
 		clear_panel(main)
+	notify(changed)
+
+
+def notify(changed: dict[str, set]):
+	"""The open pages' cue to refresh: team names and kinds of change only, never a company,
+	person, email or phone (every signed-in user gets it; each page then asks the server, which
+	checks what that user may see)."""
+	try:
+		teams = {t for t in frappe.get_all("Outreach Contact", filters={"name": ["in", list(changed)]},
+			pluck="owner_team") if t}
+		what = sorted({w for ws in changed.values() for w in ws} or {"company"})
+		frappe.publish_realtime(REALTIME_EVENT, {"teams": sorted(teams), "what": what}, after_commit=False)
+	except Exception:
+		# numbers still refresh on the 60-second fallback; a lost socket never breaks a save
+		frappe.log_error(title="vertex_outreach realtime")
 
 
 # doc_events

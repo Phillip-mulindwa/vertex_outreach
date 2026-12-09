@@ -375,6 +375,9 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 		vertex_outreach.open_company(new URL(this.href).searchParams.get("id"));
 	});
 
+	// the Fix list and Conflicts move by themselves (live.js); the other tabs keep what is ticked
+	vertex_outreach.live.watch("vertex-ops-lists", () => ["fix", "conflicts"].includes(state.tab) && !state.ticked.size && load());
+
 	wrapper.vo_take_route = function () {
 		const tab = (frappe.route_options || {}).tab || new URLSearchParams(window.location.search).get("tab");
 		frappe.route_options = null;

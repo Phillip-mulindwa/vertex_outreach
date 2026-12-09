@@ -26,7 +26,7 @@ from frappe.utils import getdate
 from vertex_outreach.meetings import DONE
 
 CACHE_PREFIX = "vo_ops_metrics"
-CACHE_SECONDS = 60
+CACHE_SECONDS = 30  # heavy totals; any change clears them at once (central/changes.py)
 
 MEETING, WIN, REPORT, DAY = "meeting", "win", "report", "day"
 MY_WORK_TEMPLATE = "My Work report"

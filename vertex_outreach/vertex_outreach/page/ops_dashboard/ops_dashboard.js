@@ -432,7 +432,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		frappe.call({
 			method: `${OPS_API}.get_dashboard`,
 			args: { date: state.date, team: state.team, period: state.period },
-			callback: (r) => r.message && render(r.message),
+			callback: (r) => r.message && vertex_outreach.live.around($body, () => render(r.message)),
 		});
 	}
 
@@ -516,6 +516,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	});
 
 	frappe.realtime.on("vo_operations_refresh", () => load());
+	// any change anywhere moves the numbers here (live.js)
+	vertex_outreach.live.watch("ops-dashboard", () => state.data && load());
 	wrapper.vo_ops_reload = () => state.data && load();
 	load();
 };

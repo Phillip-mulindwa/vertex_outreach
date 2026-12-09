@@ -176,6 +176,7 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 		});
 	}
 	wrapper.vo_goals_reload = () => state.data && load();
+	vertex_outreach.live.watch("vertex-goals", () => state.data && load());
 	load();
 };
 

@@ -818,11 +818,13 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		call("get_home", {}, { freeze: !state.home }).then((d) => {
 			if (!d) return;
 			state.home = d;
-			render_home();
+			vertex_outreach.live.around($main, render_home);
 			load_standings();
 		});
 	}
 	wrapper.vo_my_work_reload = () => state.home && state.view === "home" && load();
+	// numbers and "Needs your answer" move by themselves (live.js), only on the home view
+	vertex_outreach.live.watch("my-work", () => state.home && state.view === "home" && load());
 	load();
 };
 

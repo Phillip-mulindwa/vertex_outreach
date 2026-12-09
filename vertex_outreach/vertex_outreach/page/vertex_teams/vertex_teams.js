@@ -103,6 +103,7 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 		vertex_outreach.team_panel(this.dataset.figures, { period: "Week" });
 	});
 	wrapper.vo_reload = () => state.data && load();
+	vertex_outreach.live.watch("vertex-teams", () => state.data && load());
 	load();
 };
 

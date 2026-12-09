@@ -3123,3 +3123,24 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	}
 }
 
+/* A number that just changed by itself (live.js): a short highlight, none with reduced motion */
+.vertex-ui .vx-changed {
+	border-radius: 6px;
+	box-shadow: 0 0 0 2px var(--vx-follow);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.vertex-ui .vx-changed {
+		animation: vx-changed 1.6s ease-out forwards;
+	}
+	@keyframes vx-changed {
+		0% {
+			background: var(--vx-mint);
+			box-shadow: 0 0 0 3px var(--vx-follow);
+		}
+		100% {
+			background: transparent;
+			box-shadow: 0 0 0 0 transparent;
+		}
+	}
+}
+
