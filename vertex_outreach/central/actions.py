@@ -329,7 +329,11 @@ def open_rows(leads=None, teams=None, filters=None, limit: int = 5000) -> list:
 		f["lead"] = ["in", leads or [""]]
 	if teams is not None:
 		f["owner_team"] = ["in", teams or [""]]
-	return frappe.get_all(CHECK, filters=f, fields=ITEM_FIELDS, limit=limit, order_by="creation asc")
+	rows = frappe.get_all(CHECK, filters=f, fields=ITEM_FIELDS, limit=limit, order_by="creation asc")
+	# a company hidden as "Not a company" asks nothing more
+	hidden = set(frappe.get_all(CONTACT, filters={"not_a_company": 1, "name": ["in", list({r.lead for r in rows if r.lead}) or [""]]},
+		pluck="name"))
+	return [r for r in rows if r.lead not in hidden] if hidden else rows
 
 
 def team_items(teams: list[str], user: str | None = None) -> list[dict]:

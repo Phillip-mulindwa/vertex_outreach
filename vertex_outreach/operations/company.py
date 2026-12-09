@@ -255,6 +255,11 @@ def search(query: str | None = None, limit: int = MAX_RESULTS) -> dict:
 		values.update({"sc_teams": sc["teams"], "sc_users": sc["users"]})
 	rank = f"case when {' or '.join(exact)} then 0 else 1 end" if exact else "1"
 	values["candidates"] = CANDIDATES
+	# hidden as "Not a company": only Operations still find it (to bring it back)
+	from vertex_outreach.central.owner import is_manager
+
+	if not is_manager():
+		where = f"{where} and ifnull(c.`not_a_company`, 0) = 0"
 	rows = frappe.db.sql(
 		f"""select c.`name`, c.`company_group`, {rank} as `rank` from `tab{CONTACT}` c
 		{join}

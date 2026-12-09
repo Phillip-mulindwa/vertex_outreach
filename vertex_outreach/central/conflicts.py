@@ -57,12 +57,12 @@ def conflict_companies() -> dict[str, dict]:
 		return row
 
 	for c in frappe.db.sql(f"""select `name`, `owner_team`, `also_met_by`, `conflict_settled_teams` from `tab{CONTACT}`
-		where ifnull(`also_met_by`, '') != ''""", as_dict=True):  # noqa: S608
+		where ifnull(`also_met_by`, '') != '' and ifnull(`not_a_company`, 0) = 0""", as_dict=True):  # noqa: S608
 		settled = set(_also_met(c.conflict_settled_teams))
 		teams = [t for t in _also_met(c.also_met_by) if t != c.owner_team and t not in settled]
 		if teams:
 			add(c.name, "met_by_teams")
-	for name in frappe.get_all(CONTACT, filters={"ownership_check": 1}, pluck="name"):
+	for name in frappe.get_all(CONTACT, filters={"ownership_check": 1, "not_a_company": 0}, pluck="name"):
 		add(name, "ownership_check")
 	for r in actions.open_rows():
 		if actions.item_type(r) in actions.OPERATIONS_TYPES:

@@ -44,3 +44,17 @@ frappe.listview_settings["Outreach Contact"] = {
 		);
 	},
 };
+
+// The list's Dashboard view fails for everyone but System Managers: Frappe's own Dashboard Chart
+// permission query breaks for those roles (`report_name IN ()`). It holds no charts for this list,
+// so it sends them back to the list instead of showing an error.
+(function () {
+	const away = () => {
+		const r = frappe.get_route() || [];
+		if (r[0] === "List" && r[1] === "Outreach Contact" && r[2] === "Dashboard" && !frappe.user.has_role("System Manager")) {
+			frappe.set_route("List", "Outreach Contact", "List");
+		}
+	};
+	frappe.router.on("change", away);
+	away();
+})();

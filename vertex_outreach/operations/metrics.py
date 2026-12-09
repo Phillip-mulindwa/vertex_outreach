@@ -44,9 +44,12 @@ SOURCES = {
 }
 # Meetings and wins from the partner data export (is_imported) are history: they show on company
 # pages but never count towards goals, standings, the race or Today's targets.
+# Records hidden as "Not a company" (central/junk.py) count nowhere.
+HIDDEN = "select `name` from `tabOutreach Contact` where `not_a_company` = 1"
 BASE = {
-	MEETING: "`removed_from_source` = 0 and `is_imported` = 0",
-	WIN: "`removed_from_source` = 0 and `is_imported` = 0 and ifnull(`duplicate_of`, '') = '' "
+	MEETING: f"`removed_from_source` = 0 and `is_imported` = 0 and ifnull(`lead`, '') not in ({HIDDEN})",
+	WIN: f"`removed_from_source` = 0 and `is_imported` = 0 and ifnull(`partner`, '') not in ({HIDDEN}) "
+	"and ifnull(`duplicate_of`, '') = '' "
 	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded', 'Cancelled')",
 	REPORT: "`status` in ('Imported', 'Updated', 'Warning', 'Duplicate')",
 	DAY: f"`template` = '{MY_WORK_TEMPLATE}' and ifnull(`whatsapp_cleared`, '') != ''",
@@ -541,6 +544,7 @@ def portfolio_companies(owners: list[str] | None = None, day=None, mains: list[s
 	heads = frappe.db.sql(
 		f"""select {', '.join(f'`{f}`' for f in fields)} from `tabOutreach Contact`
 		where `owner_type` in ('Team', %(ops)s) and ifnull(`company_group`, '') = ''
+		and ifnull(`not_a_company`, 0) = 0
 		{'and `name` in %(mains)s' if mains is not None else ''}""",  # noqa: S608 - fixed column names only
 		{"ops": OPERATIONS_OWNER, "mains": tuple(mains or [""])},
 		as_dict=True,
