@@ -3182,3 +3182,20 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 		transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 	}
 }
+
+/* Gadgets card on the Ops Dashboard (vertex_inventory's summary, only when installed) */
+.vertex-ui .vx-gd-links { display: flex; gap: 16px; flex-wrap: wrap; }
+.vertex-ui .vx-gd-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 14px 0 18px; }
+.vertex-ui .vx-gd-tile { border: 1px solid var(--vx-line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.vertex-ui .vx-gd-tile b { font-size: 26px; line-height: 1.1; color: var(--vx-ink); }
+.vertex-ui .vx-gd-tile span { font-weight: 600; color: var(--vx-ink); }
+.vertex-ui .vx-gd-tile small { font-size: 12px; color: var(--vx-muted); }
+.vertex-ui .vx-gd-miss { font-style: normal; color: var(--vx-red-ink); font-weight: 600; }
+.vertex-ui .vx-gd-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.vertex-ui .vx-gd-cols h4 { font-size: 14px; font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.vertex-ui .vx-gd-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+@media (max-width: 720px) { .vertex-ui .vx-gd-cols { grid-template-columns: 1fr; } }
+
+/* "Your team's devices" line on My Work */
+.vertex-ui .vx-s-devices { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.vertex-ui .vx-s-devices .vx-s-what.miss { color: var(--vx-red-ink); }

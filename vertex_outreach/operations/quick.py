@@ -89,6 +89,14 @@ def london_time(value) -> str:
 # ---------------
 
 
+def _devices_line(user: str) -> dict | None:
+	if "Team Lead" not in frappe.get_roles(user) and "Inventory Team Lead" not in frappe.get_roles(user):
+		return None
+	from vertex_outreach.operations import inventory
+
+	return inventory.team_line()
+
+
 @frappe.whitelist()
 def get_home() -> dict:
 	only_for(roles())
@@ -130,6 +138,8 @@ def get_home() -> dict:
 		"work": team_work(user),
 		# Our portfolio (team leads and IT partners): their own team's cards and to-do list
 		"portfolio": portfolio.my_portfolio(),
+		# a team lead's "Your team's devices" line, when vertex_inventory is installed (else None)
+		"devices": _devices_line(user),
 		"can": {
 			"upload": bool(frappe.has_permission("Report Import", "create")),
 			# Send today's report: the team's day on one screen (operations.daily_report)

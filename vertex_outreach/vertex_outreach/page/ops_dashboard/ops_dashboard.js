@@ -59,6 +59,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<div class="vx-panel vx-journey-panel">${sk(5)}</div>
 		</section>
 		<section class="vx-row"><div class="vx-panel vx-teams">${sk(4)}</div></section>
+		<section class="vx-row vx-gadgets-row" hidden><div class="vx-panel vx-gadgets"></div></section>
 		<section class="vx-row"><div class="vx-panel vx-people">${sk(6)}</div></section>
 	</div>`).appendTo($main);
 	race.$race.find(".vx-race-title").html(sk(2));
@@ -427,7 +428,44 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		render_people(data);
 	}
 
+	// Gadgets: vertex_inventory's summary, when that app is installed and lets this user see it
+	// (operations/inventory.py). Anything else (missing app, refused, an error) hides the card.
+	function render_gadgets(card) {
+		const $row = $body.find(".vx-gadgets-row");
+		if (!card) return $row.prop("hidden", true);
+		const can = frappe.boot.page_info || {};
+		const link = (key, url, text) => (can[key] ? `<a class="vx-link" href="${url}">${esc(text)} →</a>` : "");
+		const tiles = card.gadgets
+			.map(
+				(g) => `<div class="vx-gd-tile"><b class="tn" data-live="gadget|${esc(g.label)}">${g.total}</b><span>${esc(g.label)}</span>
+					<small>${esc(__("{0} with people · {1} office / store", [g.with_people, g.store]))}${g.missing ? ` · <em class="vx-gd-miss">${esc(__("{0} missing", [g.missing]))}</em>` : ""}</small></div>`
+			)
+			.join("");
+		const b = card.blocks;
+		const arrow = { up: "bad", down: "up", same: "flat" }[b.trend];
+		$body.find(".vx-gadgets").html(`<div class="vx-ph"><div><h3>${__("Gadgets")}</h3><p>${__("Company phones, laptops and other kit, from Inventory")}</p></div>
+				<div class="vx-gd-links">${link("devices", card.links.devices, __("Devices"))}${link("inventory-overview", card.links.overview, __("Inventory overview"))}</div></div>
+			<div class="vx-gd-tiles">${tiles || `<p class="vx-muted">${__("No gadgets recorded yet.")}</p>`}</div>
+			<div class="vx-gd-cols">
+				<div><h4>${__("Missing right now")} <span class="vx-pill ${card.missing_count ? "miss" : "in"}" data-live="gadgets-missing">${card.missing_count}</span></h4>
+					${card.missing_count ? `<ul class="vx-gd-list">${card.missing.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>${card.missing_count > card.missing.length ? `<p class="vx-muted">${esc(__("and {0} more", [card.missing_count - card.missing.length]))}</p>` : ""}` : `<p class="vx-muted">${__("Everything is accounted for.")}</p>`}</div>
+				<div><h4>${__("Blocked numbers")} <span class="vx-pill ${card.blocked ? "warn" : "in"}" data-live="gadgets-blocked">${card.blocked}</span></h4>
+					<p>${esc(__("{0} blocked in {1}, {2} in {3}", [b.this_month, b.this_label, b.last_month, b.last_label]))} <span class="vx-d ${arrow}">${esc({ up: __("rising"), down: __("falling"), same: __("steady") }[b.trend])}</span></p>
+					${card.at_risk ? `<p class="vx-muted">${esc(__("{0} at risk", [card.at_risk]))}</p>` : ""}
+					${card.personal_phones ? `<p class="vx-muted">${esc(__("Personal phones holding company eSIMs: {0}", [card.personal_phones]))}</p>` : ""}</div>
+			</div>`);
+		$row.prop("hidden", false);
+	}
+	function load_gadgets() {
+		if (!(frappe.boot.inventory || {}).installed) return render_gadgets(null);
+		frappe
+			.call({ method: "vertex_outreach.operations.inventory.gadgets_card", type: "GET" })
+			.then((r) => render_gadgets(r && r.message))
+			.catch(() => render_gadgets(null));
+	}
+
 	function load() {
+		load_gadgets();
 		race.set({ date: state.date, period: state.period });
 		frappe.call({
 			method: `${OPS_API}.get_dashboard`,

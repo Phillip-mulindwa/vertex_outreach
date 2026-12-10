@@ -77,6 +77,7 @@ frappe.provide("vertex_outreach.ui");
 		down: svg('<path d="M3 7l6 6 4-4 8 8M21 11v6h-6"/>', 18, 2),
 		check: svg('<path d="m5 12 5 5L20 7"/>', 18, 2),
 		alert: svg('<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>', 18, 2),
+		devices: svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>', 18, 2),
 		people: svg('<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5"/><path d="M19 8v6M16 11h6"/>', 18, 2),
 	};
 
@@ -93,12 +94,15 @@ frappe.provide("vertex_outreach.ui");
 		{ key: "vertex-portfolio", label: __("Team portfolio"), icon: "reports", page: true },
 		{ key: "vertex-ops-lists", label: __("Company lists"), icon: "reports", page: true },
 		{ key: "vertex-import", label: __("Import data"), icon: "leads", page: true },
+		// vertex_inventory's Devices page: only when that app is installed (operations/inventory.py)
+		{ key: "devices", label: __("Devices"), icon: "devices", inventory: true },
 	];
 
 	function may_open(item) {
 		const checker_routes = frappe.boot.checker_routes; // a lead checker's route guard
 		if (checker_routes) return checker_routes.includes(item.key);
 		if (item.checkers_only) return false;
+		if (item.inventory) return !!(frappe.boot.inventory || {}).devices;
 		if (item.page) return !!(frappe.boot.page_info || {})[item.key];
 		return frappe.model.can_read(item.doctype);
 	}

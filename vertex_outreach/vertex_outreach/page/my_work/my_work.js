@@ -36,6 +36,13 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	// Home
 	// ----
 
+	// "Your team's devices" (vertex_inventory, when installed): one line, to Team Kit if they may open it
+	function devices_html(dv) {
+		const text = `<span class="vx-s-what ${dv.missing ? "miss" : ""}" data-live="team-devices">${esc(dv.text)}</span>`;
+		const go = (frappe.boot.page_info || {})["team-kit"] ? `<a class="vx-s-link" href="${dv.url}">${__("Team kit")} →</a>` : "";
+		return `<section class="vx-s-work vx-s-devices" aria-label="${__("Your team's devices")}"><div><h2>${__("Your team's devices")}</h2>${text}</div>${go}</section>`;
+	}
+
 	function render_home() {
 		const d = state.home;
 		state.view = "home";
@@ -48,6 +55,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 					${report_line(d, sent)}</p>
 			</section>
 			${d.portfolio ? portfolio_html(d.portfolio) : ""}
+			${d.devices ? devices_html(d.devices) : ""}
 			${d.can.search ? `<section class="vx-s-find" aria-label="${__("Find a company")}"></section>` : ""}
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
 				${
