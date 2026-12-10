@@ -408,7 +408,11 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 	// a link that names a tab (route options or ?tab=) opens it; showing the page again otherwise
 	// keeps the tab that was selected and refreshes it in place
 	wrapper.vo_take_route = function (again) {
-		const tab = (frappe.route_options || {}).tab || new URLSearchParams(window.location.search).get("tab");
+		const query = new URLSearchParams(window.location.search);
+		const tab = (frappe.route_options || {}).tab || query.get("tab");
+		// the dashboard's "Needs checking" link names the team for the Fix list
+		const fix_team = (frappe.route_options || {}).team || (tab === "fix" ? query.get("team") : null);
+		if (fix_team) state.fix.team = fix_team;
 		frappe.route_options = null;
 		const asked = tab && TABS.some((t) => t.key === tab) && tab !== state.tab ? tab : null;
 		if (asked) {

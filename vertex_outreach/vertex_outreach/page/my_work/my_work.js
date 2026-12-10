@@ -15,7 +15,10 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const SLA = "SLA signed";
 	const PORTAL = "Portal access given";
 	const TEMPLATE_URL = "/api/method/vertex_outreach.operations.setup.download_template";
-	const state = { home: null, view: "home", tab: "companies" };
+	const ANSWERS_PAGE = 10;
+	// answers_shown: how many "Needs your answer" items are on screen (10 at a time); kept when the
+	// numbers refresh by themselves
+	const state = { home: null, view: "home", tab: "companies", answers_shown: ANSWERS_PAGE };
 
 	const call = (method, args = {}, opts = {}) =>
 		frappe.call({ method: Q + method, args, ...opts }).then((r) => r && r.message);
@@ -48,12 +51,15 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		state.view = "home";
 		const sent = !!d.report_at;
 		const goal = d.goal && d.goal.main;
+		const answers = d.work ? d.work.checks_count : 0;
 		$main.html(`
 			<section class="vx-s-hello">
 				<h1>${ui.greeting_html()}</h1>
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
-					${report_line(d, sent)}</p>
+					${report_line(d, sent)}
+					${answers ? `<a href="#vx-s-answers" class="vx-s-answer-link" data-answer-link>${esc(answers === 1 ? __("1 needs your answer") : __("{0} need your answer", [answers]))}</a>` : ""}</p>
 			</section>
+			${d.work ? answers_html(d.work) : ""}
 			${d.portfolio ? portfolio_html(d.portfolio) : ""}
 			${d.devices ? devices_html(d.devices) : ""}
 			${d.can.search ? `<section class="vx-s-find" aria-label="${__("Find a company")}"></section>` : ""}
@@ -239,18 +245,47 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<p class="vx-s-small">${__("Record a contact or a meeting within 7 days, or the company goes back to the pool.")}</p>
 				<ul class="vx-s-list">${w.from_pool.map((c) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(c.vertex_id)}</span> ${link(c.organization, c.name)}
 					<small>${esc(__("Assigned {0} · {1} days left", [ui.uk_date(c.pool_assigned_on), c.days_left]))}</small></span></li>`).join("")}</ul></section>`);
-		if (w.checks_count)
-			parts.push(`<section class="vx-s-work vx-s-answers"><h2>${__("Needs your answer")} <span class="vx-cp-count" data-answer-count>${w.checks_count}</span></h2>
-				<p class="vx-s-small">${__("Answer each one with a button. It is saved with your name, and you can undo it for 10 minutes.")}</p>
-				${vertex_outreach.checks_list_html(w.checks)}
-				${w.checks_count > w.checks.length ? `<p class="vx-s-small">${esc(__("{0} more after these. They move up as you answer.", [w.checks_count - w.checks.length]))}</p>` : ""}</section>`);
 		return parts.join("");
 	}
+
+	// "Needs your answer", at the top of the page: highest severity first, 10 at a time, each a
+	// plain question about one company with the buttons that answer it
+	function answers_html(w) {
+		if (!w.checks_count) return "";
+		const shown = w.checks.slice(0, state.answers_shown);
+		const more_here = w.checks.length - shown.length;
+		const after = w.checks_count - w.checks.length;
+		return `<section class="vx-s-work vx-s-answers" id="vx-s-answers" aria-labelledby="vx-s-answers-h">
+			<h2 id="vx-s-answers-h">${__("Needs your answer")} <span class="vx-cp-count" data-answer-count>${w.checks_count}</span></h2>
+			<p class="vx-s-small">${__("Answer each one with a button. It is saved with your name, and you can undo it for 10 minutes.")}</p>
+			${vertex_outreach.checks_list_html(shown)}
+			${more_here > 0 ? `<button type="button" class="vx-s-btn vx-s-more" data-answers-more>${esc(__("Show {0} more", [Math.min(ANSWERS_PAGE, more_here)]))}</button>` : ""}
+			${!more_here && after > 0 ? `<p class="vx-s-small">${esc(__("{0} more after these. They move up as you answer.", [after]))}</p>` : ""}
+		</section>`;
+	}
+	$main.on("click", "[data-answers-more]", () => {
+		state.answers_shown += ANSWERS_PAGE;
+		const w = state.home && state.home.work;
+		if (w) $main.find(".vx-s-answers").replaceWith(answers_html(w));
+	});
+	$main.on("click", "[data-answer-link]", (e) => {
+		e.preventDefault();
+		const el = document.getElementById("vx-s-answers");
+		if (el) {
+			el.scrollIntoView({ block: "start" });
+			const first = el.querySelector("button");
+			if (first) first.focus({ preventScroll: true });
+		}
+	});
 	// the count goes down as each one is answered, before the page reloads
 	$(document).off("vx:checks-changed.mywork").on("vx:checks-changed.mywork", () => {
 		const w = (state.home && state.home.work) || {};
 		const done = $main.find(".vx-s-answers .vx-chk-done").length;
-		$main.find("[data-answer-count]").text(Math.max(0, (w.checks_count || 0) - done));
+		const left = Math.max(0, (w.checks_count || 0) - done);
+		$main.find("[data-answer-count]").text(left);
+		$main.find("[data-answer-link]").text(left === 1 ? __("1 needs your answer") : __("{0} need your answer", [left]));
+		if (left) $(".vx-nav-count").contents().first().replaceWith(String(left));
+		else $(".vx-nav-count").remove();
 	});
 	vertex_outreach.bind_checks($main, (name) => (((state.home && state.home.work) || {}).checks || []).find((c) => c.name === name), () => load());
 	$main.on("click", "a.vx-co-link", function (e) {

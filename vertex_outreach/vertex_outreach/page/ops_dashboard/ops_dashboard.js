@@ -354,7 +354,11 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 						card ? `<button type="button" class="n vx-linkbtn vo-team" data-team="${esc(card.team)}">${esc(name)}</button>` : `<div class="n">${esc(name)}</div>`
 					}<div class="s">${lead}${
 						card ? ` · <a class="vx-link" href="/app/vertex-portfolio?team=${encodeURIComponent(card.team)}">${__("Portfolio")}</a>` : ""
-					}</div></div></div></td>
+					}</div>${
+						card
+							? `<div class="s vx-tm-checks"><a class="vx-link" href="/app/vertex-ops-lists?tab=fix&team=${encodeURIComponent(card.team)}">${__("Needs checking")}</a>: <span class="tn" data-live="checks-open|${esc(card.team)}">${__("{0} open", [card.checks_open || 0])}</span> · <span class="tn" data-live="checks-cleared|${esc(card.team)}">${__("{0} cleared today", [card.checks_cleared_today || 0])}</span></div>`
+							: ""
+					}</div></div></td>
 					<td>${mix(s, { team })}</td>
 					<td class="r tn">${num("meetings_held", s.meetings_held, { team })}<small class="vx-muted"> / ${num("meetings_booked", s.meetings_booked || 0, { team, cls: "" })}</small></td>
 					<td class="r tn">${num("slas_signed", s.slas_signed, { team })}</td>

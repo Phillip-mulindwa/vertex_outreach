@@ -3199,3 +3199,27 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 /* "Your team's devices" line on My Work */
 .vertex-ui .vx-s-devices { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .vertex-ui .vx-s-devices .vx-s-what.miss { color: var(--vx-red-ink); }
+
+/* "Needs your answer": the count beside My Work in the rail, and the link in My Work's header */
+.vertex-ui .vx-nav-count {
+	margin-left: auto;
+	min-width: 22px;
+	padding: 0 6px;
+	border-radius: 11px;
+	background: var(--vx-lime);
+	color: var(--vx-forest);
+	font-size: 12px;
+	font-weight: 700;
+	text-align: center;
+	line-height: 20px;
+}
+.vertex-ui .vx-nav a.on:has(.vx-nav-count)::after {
+	display: none;
+}
+.vertex-ui .vx-s-answer-link {
+	margin-left: 8px;
+	font-weight: 600;
+}
+.vertex-ui .vx-s-answers .vx-s-more {
+	margin-top: 8px;
+}

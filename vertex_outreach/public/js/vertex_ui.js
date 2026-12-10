@@ -151,6 +151,11 @@ frappe.provide("vertex_outreach.ui");
 		$app.find(".vx-av").first().text(data.user.initials);
 		$app.find(".vx-me-name").text(data.user.first_name);
 		$app.find(".vx-me-role").text(data.user.role);
+		// "Needs your answer": how many wait, beside My Work
+		const $mw = $app.find('.vx-nav a[href="/app/my-work"]');
+		$mw.find(".vx-nav-count").remove();
+		if (data.answers)
+			$mw.append(`<span class="vx-nav-count" title="${esc(__("{0} need your answer", [data.answers]))}">${data.answers}<span class="sr-only"> ${esc(__("need your answer"))}</span></span>`);
 		const c = data.challenge;
 		if (!c) return $app.find(".vx-challenge-slot").empty();
 		// one square a day when it fits, otherwise a bar

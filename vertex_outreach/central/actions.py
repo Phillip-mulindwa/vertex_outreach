@@ -221,7 +221,20 @@ def question(kind: str, c, f, flav=None) -> str:
 		return _("Who should own {0}?").format(name)
 	if kind == JUNK:
 		return _("Is {0} a partner company?").format(name)
-	return _("Is this right for {0}?").format(name)
+	fix = parse_fix(c.get("recommended_resolution"))
+	if fix:
+		return _("Should the {0} of {1} be {2}?").format(field_label(fix[0]), name, fix[1])
+	problem = (c.get("problem") or "").strip().rstrip(".?")
+	return _("{0}: is this right for {1}?").format(problem, name) if problem else _("Is this right for {0}?").format(name)
+
+
+FIELD_LABELS = {"organization": "company name", "sla_ref": "SLA ref", "mcl_no": "MCL number",
+	"whatsapp": "WhatsApp number", "sla_status": "SLA status", "portal_status": "portal status",
+	"company_status": "status", "partner_type": "partner type"}
+
+
+def field_label(field: str) -> str:
+	return _(FIELD_LABELS.get(field, field.replace("_", " ")))
 
 
 def buttons(kind: str, c, f, labels: dict, manager: bool, flav=None) -> list[dict]:
@@ -795,6 +808,15 @@ def _scope_teams(user=None) -> list[str] | None:
 	from vertex_outreach.operations.panel import my_teams
 
 	return sorted(my_teams(user))
+
+
+def answer_count(user: str | None = None) -> int:
+	"""How many items wait for this person's team (the sidebar and My Work's header); 0 for
+	Operations, who use the Fix list."""
+	teams = _scope_teams(user)
+	if not teams:
+		return 0
+	return sum(1 for r in open_rows(teams=teams) if item_type(r) not in OPERATIONS_TYPES)
 
 
 @frappe.whitelist()

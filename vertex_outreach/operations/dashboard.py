@@ -130,7 +130,9 @@ def _build_payload(day, team, period, scope) -> dict:
 	leads = team_leads()
 	for r in rows:
 		r["team_label"] = leads.get(r["team"], {}).get("label", r["team"]) if r["team"] else ""
+	checks = checks_by_team()
 	for card in panels["team_cards"]:
+		card.update(checks.get(card["team"], {"checks_open": 0, "checks_cleared_today": 0}))
 		mine = reports["teams"].get(card["team"], {"in": 0, "expected": 0})
 		card["reports_in"] = mine["in"]
 		card["reports_expected"] = mine["expected"]
@@ -187,6 +189,29 @@ def _build_payload(day, team, period, scope) -> dict:
 		"sla_needed_per_day": math.ceil(sla_left / remaining_working_days(day, period)) if sla_left else 0,
 		"signed_no_portal": signed_without_portal(users),
 	}
+
+
+def checks_by_team() -> dict[str, dict]:
+	"""{team: {"checks_open", "checks_cleared_today"}}: the team's open Needs Checking items, and
+	how many the team answered today (closed by a person, not automatically), so Operations see
+	who is clearing theirs. Two grouped queries."""
+	from frappe.utils import add_days, getdate, nowdate
+
+	out: dict[str, dict] = {}
+
+	def slot(team):
+		return out.setdefault(team, {"checks_open": 0, "checks_cleared_today": 0})
+
+	for team, n in frappe.db.sql("""select owner_team, count(*) from `tabNeeds Checking`
+		where status = 'Open' and ifnull(owner_team, '') != '' group by owner_team"""):
+		slot(team)["checks_open"] = n
+	start = getdate(nowdate())
+	for team, n in frappe.db.sql("""select owner_team, count(*) from `tabNeeds Checking`
+		where status in ('Resolved', 'Not a problem') and ifnull(owner_team, '') != ''
+		and resolved_on >= %s and resolved_on < %s and ifnull(action_taken, '') != 'Closed automatically'
+		group by owner_team""", (start, add_days(start, 1))):
+		slot(team)["checks_cleared_today"] = n
+	return out
 
 
 def weekend_note(day) -> str | None:

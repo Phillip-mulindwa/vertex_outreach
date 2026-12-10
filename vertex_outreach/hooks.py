@@ -192,6 +192,8 @@ scheduler_events = {
 		"vertex_outreach.central.pool.daily",
 		# drafts of reports already sent (a late autosave) are deleted
 		"vertex_outreach.operations.daily_report.clear_sent_drafts",
+		# Needs Checking items the records have already answered are closed (central/recheck.py)
+		"vertex_outreach.central.recheck.daily",
 	],
 }
 
