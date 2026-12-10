@@ -70,7 +70,7 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 		frappe.call({ method: API + "get_teams" }).then((r) => {
 			if (!r || !r.message) return;
 			state.data = r.message;
-			render();
+			vertex_outreach.live.keep(render);
 		});
 	}
 

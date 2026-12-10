@@ -45,6 +45,7 @@ frappe.pages["vertex-portfolio"].on_page_load = function (wrapper) {
 	}
 	$tabs.on("click", "[data-tab]", function () {
 		state.tab = this.dataset.tab;
+		vertex_outreach.live.set_tab(state.tab);
 		load();
 	});
 
@@ -54,14 +55,18 @@ frappe.pages["vertex-portfolio"].on_page_load = function (wrapper) {
 
 	// numbers move by themselves after any change (live.js): portfolio and activity only, never
 	// a search being typed
-	vertex_outreach.live.watch("vertex-portfolio", () => state.tab !== "search" && load(true));
+	vertex_outreach.live.watch("vertex-portfolio", () => state.tab !== "meetings" && load(true));
 
+	const latest = vertex_outreach.live.latest();
 	function load(quiet) {
 		tabs();
 		if (!quiet) $panel.html(ui.skeleton(8));
+		const token = latest();
+		const tab = state.tab;
+		const mine = () => token.current() && tab === state.tab; // a newer request draws instead
 		if (state.tab === "portfolio") {
 			return call("get_portfolio").then((d) => {
-				if (!d) return;
+				if (!d || !mine()) return;
 				state.portfolio = d;
 				updated(d.updated);
 				vertex_outreach.live.around($panel, render_portfolio);
@@ -69,10 +74,10 @@ frappe.pages["vertex-portfolio"].on_page_load = function (wrapper) {
 		}
 		if (state.tab === "activity") {
 			return call("get_activity", { from_date: state.from_date, to_date: state.to_date, include_imported: state.include_imported ? 1 : 0 }).then((d) => {
-				if (!d) return;
+				if (!d || !mine()) return;
 				state.activity = d;
 				updated(d.updated);
-				render_activity();
+				quiet ? vertex_outreach.live.keep(render_activity) : render_activity();
 			});
 		}
 		if (!quiet) render_search_form();
@@ -335,25 +340,26 @@ frappe.pages["vertex-portfolio"].on_page_load = function (wrapper) {
 	});
 
 	// Live: refresh while the page is open and visible, and on coming back to it
-	setInterval(() => {
-		if (document.hidden || !$(wrapper).is(":visible") || state.tab === "meetings") return;
-		load(true);
-	}, REFRESH_MS);
-	$(window).on("focus", () => $(wrapper).is(":visible") && state.tab !== "meetings" && load(true));
+	const can_refresh = () => !document.hidden && $(wrapper).is(":visible") && state.tab !== "meetings" && !vertex_outreach.live.busy();
+	setInterval(() => can_refresh() && load(true), REFRESH_MS);
+	$(window).on("focus", () => can_refresh() && load(true));
 
-	wrapper.vo_take_route = function () {
+	// a link that names a tab or team opens it; showing the page again keeps the selected tab
+	wrapper.vo_take_route = function (again) {
 		const params = new URLSearchParams(window.location.search);
 		const opts = frappe.route_options || {};
 		frappe.route_options = null;
 		const tab = opts.tab || params.get("tab");
 		state.team = opts.team || params.get("team") || state.team;
-		if (tab && TABS.some((t) => t.key === tab)) state.tab = tab;
-		load();
+		const asked = tab && TABS.some((t) => t.key === tab) && tab !== state.tab ? tab : null;
+		if (asked) state.tab = asked;
+		vertex_outreach.live.set_tab(state.tab);
+		load(again && !asked && state.tab !== "meetings");
 	};
 	wrapper.vo_take_route();
 };
 
 frappe.pages["vertex-portfolio"].on_page_show = function (wrapper) {
-	if (wrapper.vo_loaded && wrapper.vo_take_route) wrapper.vo_take_route();
+	if (wrapper.vo_loaded && wrapper.vo_take_route) wrapper.vo_take_route(true);
 	wrapper.vo_loaded = true;
 };

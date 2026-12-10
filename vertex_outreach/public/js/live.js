@@ -7,6 +7,10 @@
 // the page on screen reloads its data, which the server serves from a 30-second cache cleared by
 // that same change. Numbers that changed get a short highlight and count to their new value.
 // Without events (a lost connection), pages refresh every 60 seconds while the tab is visible.
+//
+// A refresh only reloads data in place: it never changes the route, never resets the selected tab
+// (pages keep it in the address with live.set_tab), keeps the scroll position and ticked boxes, and
+// waits while someone is typing or has a dialog or side panel open.
 frappe.provide("vertex_outreach.live");
 
 (function (live) {
@@ -25,15 +29,49 @@ frappe.provide("vertex_outreach.live");
 		watchers[route] = { reload, last: Date.now() };
 	};
 
+	// someone typing in a field, or a dialog / side panel open: the refresh waits for the next one
+	const typing = () => {
+		const a = document.activeElement;
+		return !!a && (a.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !["checkbox", "radio", "button"].includes(a.type)));
+	};
+	live.busy = () => typing() || $(".modal.show").length > 0 || $(".vx-side-backdrop").length > 0;
+
+	// keep the reader where they were while a page re-renders
+	live.keep = function (render) {
+		const y = window.scrollY;
+		const out = render();
+		if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+		return out;
+	};
+
+	// remember the selected tab in the address (no route change), so anything that shows the page
+	// again keeps it instead of going back to the tab the page was first opened on
+	live.set_tab = function (tab) {
+		const url = new URL(window.location.href);
+		if (url.searchParams.get("tab") === tab) return;
+		url.searchParams.set("tab", tab);
+		window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+	};
+
+	// a page's latest request wins: live.latest() gives a token; token.current() is false once a newer
+	// request started (a slow answer for the previous tab never draws over the new one)
+	live.latest = function () {
+		let n = 0;
+		return () => {
+			const mine = ++n;
+			return { current: () => mine === n };
+		};
+	};
+
 	function run(change) {
 		const route = current();
 		const w = watchers[route];
-		if (w && visible()) {
+		if (w && visible() && !live.busy()) {
 			w.last = Date.now();
 			w.reload(change);
 		}
 		// the company panel, wherever it is open
-		if (vertex_outreach.reload_company_panel && $(".vx-cp-side").length) vertex_outreach.reload_company_panel();
+		if (vertex_outreach.reload_company_panel && $(".vx-cp-side").length && !typing()) vertex_outreach.reload_company_panel();
 	}
 
 	function flush() {
@@ -57,7 +95,7 @@ frappe.provide("vertex_outreach.live");
 
 	setInterval(() => {
 		const w = watchers[current()];
-		if (w && visible() && Date.now() - w.last >= FALLBACK_MS) {
+		if (w && visible() && !live.busy() && Date.now() - w.last >= FALLBACK_MS) {
 			w.last = Date.now();
 			w.reload({ teams: [], what: ["refresh"] });
 		}
@@ -107,7 +145,7 @@ frappe.provide("vertex_outreach.live");
 	live.around = function ($root, render) {
 		const before = live.snapshot($root);
 		const had = Object.keys(before).length > 0;
-		render();
+		live.keep(render);
 		if (had) live.highlight($root, before);
 	};
 })(vertex_outreach.live);

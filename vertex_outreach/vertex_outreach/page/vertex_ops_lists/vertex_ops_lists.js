@@ -39,19 +39,46 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 	$tabs.on("click", "[data-tab]", function () {
 		state.tab = this.dataset.tab;
 		state.ticked.clear();
+		vertex_outreach.live.set_tab(state.tab);
 		load();
 	});
 
-	function load() {
+	// quiet: a live refresh, drawn in place (no skeleton, same scroll, ticked boxes kept)
+	const latest = vertex_outreach.live.latest();
+	function load(quiet) {
 		tabs();
-		$panel.html(ui.skeleton(8));
+		if (!quiet) $panel.html(ui.skeleton(8));
+		const token = latest();
+		const tab = state.tab;
 		const method = { pool: "pool.get_pool", ops: "lists.get_ops_follow_ups", check: "lists.get_ownership_check", outcomes: "lists.get_unrecorded", fix: "actions.get_fix_list", conflicts: "conflicts.get_conflicts" }[state.tab];
 		const args = state.tab === "outcomes" ? state.filters : state.tab === "fix" ? state.fix : {};
 		frappe.call({ method: C + method, args, type: "GET" }).then((r) => {
-			if (!r || !r.message) return;
+			// a newer request (another tab, or a later refresh) draws instead
+			if (!r || !r.message || !token.current() || tab !== state.tab) return;
 			state.data = r.message;
-			({ pool: render_pool, ops: render_ops, check: render_check, outcomes: render_outcomes, fix: render_fix, conflicts: render_conflicts })[state.tab]();
+			const draw = () => ({ pool: render_pool, ops: render_ops, check: render_check, outcomes: render_outcomes, fix: render_fix, conflicts: render_conflicts })[tab]();
+			quiet ? vertex_outreach.live.keep(() => keep_fields(draw)) : draw();
 		});
+	}
+
+	// a refresh keeps what was picked but not yet saved (the pool's team, an outcome to set...)
+	const FIELDS = "select, input:not([type=checkbox]):not([type=radio])";
+	function keep_fields(draw) {
+		const picked = {};
+		$panel.find(FIELDS).each(function (i) {
+			picked[`${this.className}|${this.dataset.name || ""}|${i}`] = $(this).val();
+		});
+		draw();
+		$panel.find(FIELDS).each(function (i) {
+			const k = `${this.className}|${this.dataset.name || ""}|${i}`;
+			if (k in picked && picked[k] !== null && $(this).val() !== picked[k]) $(this).val(picked[k]);
+		});
+		// ticked rows that have since gone (assigned or answered elsewhere) drop out of the count
+		const shown = new Set($panel.find(".vx-tick, .vx-chk-tick").map(function () {
+			return this.dataset.name || this.dataset.chk;
+		}).get());
+		[...state.ticked].forEach((n) => shown.has(n) || state.ticked.delete(n));
+		$panel.find(".vx-ticked").text(__("{0} ticked", [state.ticked.size]));
 	}
 
 	function tick_box(name) {
@@ -375,19 +402,26 @@ frappe.pages["vertex-ops-lists"].on_page_load = function (wrapper) {
 		vertex_outreach.open_company(new URL(this.href).searchParams.get("id"));
 	});
 
-	// the Fix list and Conflicts move by themselves (live.js); the other tabs keep what is ticked
-	vertex_outreach.live.watch("vertex-ops-lists", () => ["fix", "conflicts"].includes(state.tab) && !state.ticked.size && load());
+	// every tab moves by itself (live.js), in place: the tab, scroll and ticked boxes stay
+	vertex_outreach.live.watch("vertex-ops-lists", () => state.data && load(true));
 
-	wrapper.vo_take_route = function () {
+	// a link that names a tab (route options or ?tab=) opens it; showing the page again otherwise
+	// keeps the tab that was selected and refreshes it in place
+	wrapper.vo_take_route = function (again) {
 		const tab = (frappe.route_options || {}).tab || new URLSearchParams(window.location.search).get("tab");
 		frappe.route_options = null;
-		if (tab && TABS.some((t) => t.key === tab)) state.tab = tab;
-		load();
+		const asked = tab && TABS.some((t) => t.key === tab) && tab !== state.tab ? tab : null;
+		if (asked) {
+			state.tab = asked;
+			state.ticked.clear();
+		}
+		vertex_outreach.live.set_tab(state.tab);
+		load(again && !asked);
 	};
 	wrapper.vo_take_route();
 };
 
 frappe.pages["vertex-ops-lists"].on_page_show = function (wrapper) {
-	if (wrapper.vo_loaded && wrapper.vo_take_route) wrapper.vo_take_route();
+	if (wrapper.vo_loaded && wrapper.vo_take_route) wrapper.vo_take_route(true);
 	wrapper.vo_loaded = true;
 };

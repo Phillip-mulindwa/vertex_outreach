@@ -172,7 +172,7 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 		frappe.call({
 			method: `${GOALS_API}.get_goals`,
 			args: { date: state.date, period: state.period },
-			callback: (r) => r.message && render(r.message),
+			callback: (r) => r.message && vertex_outreach.live.keep(() => render(r.message)),
 		});
 	}
 	wrapper.vo_goals_reload = () => state.data && load();
