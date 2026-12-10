@@ -177,7 +177,7 @@ the Whole company SLA goal, or the sum of the teams' goals when there is none.
 
 Each team lead reports for the whole team, so "Reports in" counts teams (a team has reported on a
 day when any member has a counted row for it), and a missing report names the team after its lead
-("Patience's team"). Staff without a team are listed only under "staff without a team". Saturdays
+("Jordan's team"). Staff without a team are listed only under "staff without a team". Saturdays
 and Sundays (UK) never count as missing; on a weekend "Today" shows Friday's reports with a note.
 
 The rail's Reports, Partner wins (with the duplicate review) and Teams are Vertex pages, and every
