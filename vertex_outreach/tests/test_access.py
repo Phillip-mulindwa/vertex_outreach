@@ -160,7 +160,8 @@ class TestCheckerDesk(CheckerTestCase):
 		frappe.set_user(MANAGER)  # not trimmed; lands on the Operations Dashboard
 		bootinfo = boot()
 		access.trim_checker_boot(bootinfo)
-		self.assertEqual(bootinfo, {**boot(), "outreach_home": access.DASHBOARD_PAGE})
+		self.assertEqual(bootinfo, {**boot(), "outreach_home": access.DASHBOARD_PAGE, "vertex_home": access.DASHBOARD_PAGE,
+			"vertex_home_from": list(access.LANDING_ROUTES)})
 
 
 def desk_opens(bootinfo, path):

@@ -3,7 +3,7 @@
 
 import frappe
 
-from vertex_outreach.access import restrict_standard_workspaces
+from vertex_outreach.access import hide_welcome_workspace, restrict_standard_workspaces
 from vertex_outreach.meetings import seed_options
 from vertex_outreach.operations import setup as operations_setup
 from vertex_outreach.operations.scope import OPERATIONS_ROLES
@@ -72,5 +72,6 @@ def setup_weekly_report():
 
 def after_migrate():
 	restrict_standard_workspaces()
+	hide_welcome_workspace()
 	seed_options()
 	operations_setup.after_migrate()

@@ -86,15 +86,16 @@ class TestReportingChecker(CheckerReportingTestCase):
 		finally:
 			frappe.set_user("Administrator")
 
-	def test_still_lands_on_check_leads(self):
-		self.assertEqual(access.home_route(CHECKER), access.CHECK_LEADS_ROUTE)
+	def test_lands_on_my_work(self):
+		# Team Lead and Daily Reporter come before Outreach User in get_vertex_home
+		self.assertEqual(access.home_route(CHECKER), access.MY_WORK_ROUTE)
 		frappe.set_user(CHECKER)
 		with (
 			patch.object(frappe, "request", SimpleNamespace(path="/api/method/login")),
 			patch.object(frappe.local, "response", frappe._dict(message="Logged In", home_page="/app")),
 		):
 			access.set_login_home_page()
-			self.assertEqual(frappe.local.response["home_page"], access.CHECK_LEADS_ROUTE)
+			self.assertEqual(frappe.local.response["home_page"], access.MY_WORK_ROUTE)
 
 	def test_opens_my_work_and_its_records_and_nothing_else(self):
 		bootinfo = self.boot()

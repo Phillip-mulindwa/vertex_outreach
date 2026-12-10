@@ -140,8 +140,10 @@ class TestVaManager(PanelTestCase):
 		install.ensure_role()
 		self.assertEqual(frappe.db.count("Role", {"name": P.VA_MANAGER}), 1)
 
-	def test_lands_on_check_leads(self):
-		self.assertEqual(access.home_route(self.va), access.CHECK_LEADS_ROUTE)
+	def test_lands_on_his_workspace_else_check_leads(self):
+		expected = "/app/va-manager" if frappe.db.exists("Workspace", access.VA_MANAGER_WORKSPACE) \
+			else access.CHECK_LEADS_ROUTE
+		self.assertEqual(access.home_route(self.va), expected)
 
 	def test_sees_any_company_with_no_contact_details_and_no_buttons(self):
 		frappe.get_doc({"doctype": "Company Contact Point", "parent": self.africo, "parenttype": "Outreach Contact",

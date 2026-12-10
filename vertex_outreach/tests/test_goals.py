@@ -623,7 +623,8 @@ class TestMyWork(GoalsTestCase):
 			{"doctype": "User", "email": "checker@vertex-vo.example", "first_name": "Check",
 				"roles": [{"role": "Outreach User"}, {"role": "Daily Reporter"}], "send_welcome_email": 0}
 		).insert(ignore_permissions=True)
-		self.assertEqual(access.home_route(checker.name), "/app/check-leads")
+		# a Daily Reporter lands on My Work, also when they check leads (first match wins)
+		self.assertEqual(access.home_route(checker.name), "/app/my-work")
 		self.assertTrue(self.as_user(self.amina, frappe.get_doc("Page", "my-work").is_permitted))
 		self.assertFalse(self.as_user(self.amina, frappe.get_doc("Page", "vertex-goals").is_permitted))
 		self.assertTrue(self.as_user(self.dina, frappe.get_doc("Page", "vertex-goals").is_permitted))

@@ -130,7 +130,7 @@ frappe.provide("vertex_outreach.ui");
 		const name = frappe.session.user_fullname || frappe.session.user;
 		const $app = $(`<div class="vx-app">
 			<aside class="vx-rail" aria-label="${__("Vertex navigation")}">
-				<a href="/app/${active}" aria-label="${__("Vertex International Recruitment")}">
+				<a href="/app/${esc(frappe.boot.vertex_home || active)}" class="vx-home" aria-label="${__("Vertex International Recruitment")}">
 					<img class="vx-logo" src="/assets/vertex_outreach/images/vertex-logo-horizontal-white.png" alt="${__("Vertex International Recruitment")}">
 				</a>
 				<nav class="vx-nav">${links}</nav>

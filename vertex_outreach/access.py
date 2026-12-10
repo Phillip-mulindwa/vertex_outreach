@@ -9,6 +9,8 @@ the desk from offering what a checker can't or shouldn't use.
 
 import frappe
 from frappe.desk.utils import slug
+from werkzeug.exceptions import HTTPException
+from werkzeug.utils import redirect
 
 OUTREACH_USER = "Outreach User"
 ADMIN_ROLES = ("System Manager", "Outreach Manager")
@@ -61,6 +63,17 @@ REPORTING_CHECKER_CREATE = ("Report Import", "Meeting Log")
 # records of these open only when the checker may read that one record (their own)
 OWN_RECORD_DOCTYPES = REPORTING_CHECKER_DOCTYPES
 CHECKER_HIDDEN_WORKSPACES = ("Operations",)
+VA_MANAGER = "VA Manager"
+# the VA Manager's own workspace, when his user record names none
+VA_MANAGER_WORKSPACE = "VA Manager"
+INVENTORY_ROLES = ("Inventory Manager", "Inventory Approver", "Inventory Clerk", "Inventory Team Lead")
+# any of these makes someone an outreach user, so inventory roles alone don't decide their landing
+ANY_OUTREACH_ROLE = (*MANAGER_ROLES, TEAM_LEAD, DAILY_REPORTER, VA_MANAGER, OUTREACH_USER, MEETING_LOGGER)
+DEVICES_ROUTE = "/app/devices"
+# the near-empty pages Frappe would open instead of the user's own: the bare desk, Frappe's welcome
+# page and the Outreach workspace (System Managers keep Outreach, it's their admin entry point)
+LANDING_ROUTES = ("", "welcome-workspace", "outreach")
+SYSTEM_LANDING_ROUTES = ("", "welcome-workspace")
 
 
 def is_va_reader(user: str | None = None) -> bool:
@@ -131,17 +144,52 @@ def without_hidden(pages, hidden: set[str] | None):
 	return [p for p in pages if (p.get("name") if isinstance(p, dict) else p.name) not in hidden]
 
 
-def home_route(user: str | None = None) -> str | None:
-	"""Where this user lands after logging in, when it isn't the desk's default."""
-	if is_checker(user) or is_va_reader(user):
-		return CHECK_LEADS_ROUTE
-	if lands_on_my_work(user):
-		return MY_WORK_ROUTE
-	if lands_on_dashboard(user):
+def get_vertex_home(user: str | None = None) -> str | None:
+	"""The one rule for where someone lands: after logging in, on the bare site address, on /app or
+	Frappe's near-empty workspaces, and from the logo. First match wins:
+
+	Operations Director, Outreach Manager -> the Operations Dashboard
+	Team Lead, Daily Reporter -> My Work
+	System Manager (with none of those) -> the normal desk (None)
+	VA Manager -> his own workspace ("VA Manager"), else Check Leads
+	inventory roles and no outreach role -> Devices, when vertex_inventory is installed
+	Outreach User (the VAs) -> Check Leads
+	Meeting Logger -> the Meeting Log
+	Administrator, and anyone else -> the normal desk (None)"""
+	user = user or frappe.session.user
+	if user in ("Administrator", "Guest"):
+		return None
+	roles = set(frappe.get_roles(user))
+	if roles & set(MANAGER_ROLES):
 		return DASHBOARD_ROUTE
-	if is_meeting_logger_only(user):
+	if roles & {TEAM_LEAD, DAILY_REPORTER}:
+		return MY_WORK_ROUTE
+	if WORKSPACE_ROLE in roles:
+		return None
+	if VA_MANAGER in roles:
+		return va_manager_home(user)
+	if roles & set(INVENTORY_ROLES) and roles.isdisjoint(ANY_OUTREACH_ROLE):
+		from vertex_outreach.operations import inventory
+
+		return DEVICES_ROUTE if inventory.installed() else None
+	if OUTREACH_USER in roles:
+		return CHECK_LEADS_ROUTE
+	if MEETING_LOGGER in roles:
 		return MEETING_LOG_ROUTE
 	return None
+
+
+def va_manager_home(user: str) -> str:
+	"""The VA Manager's workspace as it is set up (his user record's, else "VA Manager"); Check
+	Leads if there is none."""
+	name = frappe.db.get_value("User", user, "default_workspace") or VA_MANAGER_WORKSPACE
+	if frappe.db.exists("Workspace", name):
+		return f"/app/{slug(frappe.db.get_value('Workspace', name, 'title') or name)}"
+	return CHECK_LEADS_ROUTE
+
+
+# the older name, used by the tests and other modules
+home_route = get_vertex_home
 
 
 def restrict_standard_workspaces() -> list[str]:
@@ -154,7 +202,7 @@ def restrict_standard_workspaces() -> list[str]:
 	workspaces = [
 		ws.name
 		for ws in frappe.get_all("Workspace", filters={"public": 1}, fields=["name", "module"])
-		if ws.module != OWN_MODULE and ws.name != FALLBACK_WORKSPACE
+		if ws.module != OWN_MODULE
 	]
 	with_roles = set(
 		frappe.get_all(
@@ -172,27 +220,78 @@ def restrict_standard_workspaces() -> list[str]:
 	return restricted
 
 
+def hide_welcome_workspace() -> list[str]:
+	"""Frappe's Welcome Workspace (a header and a paragraph) only for System Managers: its roles
+	become exactly System Manager. Returns what changed; a second run changes nothing. Inserts and
+	deletes the Has Role rows directly, like restrict_standard_workspaces, so nothing is exported."""
+	if not frappe.db.exists("Workspace", FALLBACK_WORKSPACE):
+		return []
+	rows = frappe.get_all("Has Role", filters={"parenttype": "Workspace", "parent": FALLBACK_WORKSPACE},
+		fields=["name", "role"])
+	changed = []
+	for row in rows:
+		if row.role != WORKSPACE_ROLE:
+			frappe.db.delete("Has Role", {"name": row.name})
+			changed.append(f"removed role {row.role}")
+	if WORKSPACE_ROLE not in {r.role for r in rows}:
+		frappe.get_doc("Workspace", FALLBACK_WORKSPACE).append("roles", {"role": WORKSPACE_ROLE}).db_insert()
+		changed.append(f"added role {WORKSPACE_ROLE}")
+	if changed:
+		frappe.cache.delete_key("bootinfo")
+	return changed
+
+
 def after_app_install(app_name: str):
 	restrict_standard_workspaces()
 
 
-def set_login_home_page():
-	"""before_request: land checkers on Check Leads, Daily Reporters and Team Leads on My Work and
-	Meeting Loggers on the Meeting Log after logging in.
+class _Found(HTTPException):
+	"""A plain 302 (never a cached permanent redirect: one browser may be shared by two people)."""
 
-	Frappe sets the login response's home_page after the on_login and on_session_creation hooks,
-	but before before_request hooks."""
-	if frappe.request.path != "/api/method/login" and frappe.form_dict.get("cmd") != "login":
+	code = 302
+
+	def __init__(self, location: str):
+		super().__init__()
+		self.location = location
+
+	def get_response(self, environ=None, scope=None):
+		return redirect(self.location, 302)
+
+
+def set_login_home_page():
+	"""before_request: send each person to their own page (get_vertex_home).
+
+	- Logging in: Frappe v15 logs in while building the request (HTTPRequest, in init_request), so
+	  the login response, with home_page set by LoginManager.set_user_info (the user's
+	  default_workspace, else get_default_path() or "/app"), is already there when before_request
+	  hooks run; only home_page is replaced. The login page itself still prefers a ?redirect-to=
+	  link someone clicked, so those keep working.
+	- The bare site address: Frappe would render its "My Account" page for a desk user; a logged-in
+	  desk user with a page of their own is sent there instead."""
+	request = frappe.request
+	if request.path == "/api/method/login" or frappe.form_dict.get("cmd") == "login":
+		if frappe.local.response.get("message") == "Logged In" and (home := get_vertex_home()):
+			frappe.local.response["home_page"] = home
 		return
-	if frappe.local.response.get("message") == "Logged In" and (home := home_route()):
-		frappe.local.response["home_page"] = home
+	if request.method == "GET" and request.path in ("/", "/index") and frappe.session.user != "Guest" \
+		and frappe.get_cached_value("User", frappe.session.user, "user_type") == "System User" \
+		and (home := get_vertex_home()):
+		raise _Found(home)
 
 
 def trim_checker_boot(bootinfo):
 	"""boot_session: keep the awesome bar to the lead list and Check Leads.
 
 	Doesn't change any permission: it stops offering other lists, "New ..." items and pages.
-	Meeting Loggers only get the Meeting Log list as the page /app opens."""
+	Meeting Loggers only get the Meeting Log list as the page /app opens.
+
+	vertex_home (the page, without /app/) and vertex_home_from (the routes it replaces) are read
+	by checker_routes.js, so /app, Frappe's welcome page and the Outreach workspace open the
+	person's own page, and by the logo links."""
+	if home := get_vertex_home():
+		bootinfo["vertex_home"] = home.removeprefix("/app/")
+		system = WORKSPACE_ROLE in frappe.get_roles()
+		bootinfo["vertex_home_from"] = list(SYSTEM_LANDING_ROUTES if system else LANDING_ROUTES)
 	if lands_on_my_work():
 		bootinfo["outreach_home"] = MY_WORK_PAGE  # read by checker_routes.js
 		# staff upload on My Work and never open the Report Import form (checker_routes.js)

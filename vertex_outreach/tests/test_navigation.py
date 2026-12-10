@@ -208,7 +208,7 @@ class TestLandingAndWorkspaces(NavigationTestCase):
 		self.assertEqual(access.home_route(manager), "/app/ops-dashboard")
 		self.assertEqual(access.home_route(self.tess), "/app/my-work")
 		self.assertEqual(access.home_route(self.amina), "/app/my-work")
-		self.assertEqual(access.home_route(checker), "/app/check-leads")
+		self.assertEqual(access.home_route(checker), "/app/my-work")  # Daily Reporter wins over Outreach User
 		for user, home in ((self.dina, "ops-dashboard"), (self.tess, "my-work")):
 			frappe.set_user(user)
 			bootinfo = {"user": {}, "allowed_workspaces": []}
@@ -216,7 +216,7 @@ class TestLandingAndWorkspaces(NavigationTestCase):
 			self.assertEqual(bootinfo["outreach_home"], home, user)
 		frappe.set_user("Administrator")
 		guard = (JS / "checker_routes.js").read_text()
-		self.assertIn("if (!first && boot.outreach_home)", guard)
+		self.assertIn("landing_route(boot, parts)", guard)
 
 	def test_standard_workspaces_hidden_but_system_manager_sees_all(self):
 		system = make_user("sm.ws@vertex-vo.example", "System Manager", "Operations Director").name
@@ -275,3 +275,87 @@ class TestGoalsOrder(NavigationTestCase):
 		self.assertIn('ui.top($main, __("Goals"))', js)
 		self.assertIn('title: __("Goals")', js)
 		self.assertEqual(json.loads((PAGES / "vertex_goals" / "vertex_goals.json").read_text())["title"], "Goals")
+
+
+class TestVertexHome(NavigationTestCase):
+	"""get_vertex_home: one rule for login, the bare site address, /app and the logo."""
+
+	def test_first_match_wins_for_every_role(self):
+		from unittest.mock import patch
+
+		from vertex_outreach.operations import inventory
+
+		cases = {
+			("Operations Director",): "/app/ops-dashboard",
+			("Outreach Manager", "Outreach User"): "/app/ops-dashboard",
+			("Team Lead", "Daily Reporter", "Outreach User"): "/app/my-work",
+			("Daily Reporter", "Outreach User"): "/app/my-work",
+			("Outreach User",): "/app/check-leads",
+			("Inventory Clerk",): "/app/devices",
+			("Inventory Manager", "Outreach User"): "/app/check-leads",  # an outreach role decides
+			("System Manager",): None,
+			("System Manager", "Outreach User"): None,
+			("Meeting Logger",): "/app/meeting-log",
+		}
+		with patch.object(inventory, "installed", return_value=True):
+			for i, (roles, home) in enumerate(cases.items()):
+				user = make_user(f"home{i}@vertex-vo.example", *roles).name
+				self.assertEqual(access.get_vertex_home(user), home, roles)
+		self.assertIsNone(access.get_vertex_home("Administrator"))
+		# without vertex_inventory the inventory-only user keeps the normal desk
+		with patch.object(inventory, "installed", return_value=False):
+			self.assertIsNone(access.get_vertex_home(make_user("inv@vertex-vo.example", "Inventory Clerk").name))
+
+	def test_va_manager_keeps_his_workspace(self):
+		va = make_user("va.home@vertex-vo.example", "VA Manager").name
+		if not frappe.db.exists("Workspace", access.VA_MANAGER_WORKSPACE):
+			self.assertEqual(access.get_vertex_home(va), access.CHECK_LEADS_ROUTE)
+			ws = frappe.new_doc("Workspace")
+			ws.update({"name": "VA Manager", "label": "VA Manager", "title": "VA Manager", "public": 1,
+				"module": access.OWN_MODULE, "content": "[]"})
+			ws.flags.name_set = True
+			ws.db_insert()
+		frappe.db.set_value("User", va, "default_workspace", "VA Manager")
+		self.assertEqual(access.get_vertex_home(va), "/app/va-manager")
+
+	def test_login_and_the_site_address_send_people_home(self):
+		from types import SimpleNamespace
+		from unittest.mock import patch
+
+		frappe.set_user(self.tess)
+		try:
+			with (
+				patch.object(frappe, "request", SimpleNamespace(path="/api/method/login", method="POST")),
+				patch.object(frappe.local, "response", frappe._dict(message="Logged In", home_page="/app")),
+			):
+				access.set_login_home_page()
+				self.assertEqual(frappe.local.response["home_page"], "/app/my-work")
+			with patch.object(frappe, "request", SimpleNamespace(path="/", method="GET")):
+				with self.assertRaises(access._Found) as found:
+					access.set_login_home_page()
+				self.assertEqual(found.exception.location, "/app/my-work")
+				self.assertEqual(found.exception.get_response().status_code, 302)
+			# any other page, opened or refreshed, is left alone
+			with patch.object(frappe, "request", SimpleNamespace(path="/app/meeting-log/ML-1", method="GET")):
+				access.set_login_home_page()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_boot_names_the_home_and_the_pages_it_replaces(self):
+		frappe.set_user(self.tess)
+		bootinfo = {"user": {}, "allowed_workspaces": []}
+		access.trim_checker_boot(bootinfo)
+		frappe.set_user("Administrator")
+		self.assertEqual(bootinfo["vertex_home"], "my-work")
+		self.assertEqual(bootinfo["vertex_home_from"], ["", "welcome-workspace", "outreach"])
+		guard = (JS / "checker_routes.js").read_text()
+		self.assertIn('$(".navbar-home").attr("href", home_href(frappe.boot || {}))', guard)
+		self.assertIn("frappe.route_flags.replace_route = true;\n\t\treturn frappe.set_route(boot.vertex_home);", guard)
+		self.assertIn("frappe.boot.vertex_home || active", (JS / "vertex_ui.js").read_text())
+
+	def test_welcome_workspace_only_for_system_managers(self):
+		access.hide_welcome_workspace()
+		roles = frappe.get_all("Has Role", filters={"parenttype": "Workspace", "parent": access.FALLBACK_WORKSPACE},
+			pluck="role")
+		self.assertEqual(roles, ["System Manager"])
+		self.assertEqual(access.hide_welcome_workspace(), [])  # safe to run again
