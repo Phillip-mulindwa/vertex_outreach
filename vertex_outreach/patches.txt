@@ -26,3 +26,4 @@ vertex_outreach.patches.v1_11.dedupe_partner_wins
 vertex_outreach.patches.v1_12.stamp_record_teams
 vertex_outreach.patches.v1_13.central_database
 vertex_outreach.patches.v1_13.raise_event_series
+vertex_outreach.patches.v1_14.clear_sent_report_drafts

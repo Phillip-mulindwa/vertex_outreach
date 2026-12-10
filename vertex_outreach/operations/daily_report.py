@@ -49,7 +49,11 @@ metrics.py counts them.
 Drafts: while the report is open the page saves it as a Report Draft (per team and date) every few
 seconds and on each change; opening it again restores the draft over the day's rows (the user's
 choices on top of what is recorded now, companies added in the draft, and meetings booked or wins
-recorded since, in both sections), and sending it removes the draft.
+recorded since, in both sections). Sending it removes the draft in the same call, once the Report
+Import is saved with no problems (a send with problems keeps it, so the rows can be fixed). A draft
+is never saved or restored for a day whose report is Done: after sending, the screen shows "Today's
+report sent at <time> by <name>" instead of the rows, and the team's other open screens are told
+(realtime "vo_report_sent") to stop saving and show the same.
 
 Excel upload stays as the other way to report."""
 
@@ -98,6 +102,7 @@ STATUS_OF = {v: k for k, v in MEETING_LOG_STATUS.items()}  # Meeting Log status 
 CLAIM_REASON = "Sent with the daily report from My Work"
 CORRECTION = "Report Correction"
 DRAFT = "Report Draft"
+SENT_EVENT = "vo_report_sent"
 # the report's two sections: Today's meetings (Meeting Logs) and SLAs signed and portals given
 # (Partner Wins only, never a Meeting Log)
 MEETINGS, WINS = "meetings", "wins"
@@ -184,9 +189,14 @@ def sent_report(team: str, day):
 	return frappe.db.get_value(
 		importer.REPORT_IMPORT,
 		{"template": TEMPLATE, "source_fingerprint": fingerprint(team, day)},
-		["name", "creation", "uploaded_by", "modified", "whatsapp_cleared", "whatsapp_open"],
+		["name", "creation", "uploaded_by", "modified", "whatsapp_cleared", "whatsapp_open", "status"],
 		as_dict=True,
 	)
+
+
+def is_done(report) -> bool:
+	"""Sent with no problems: the day's draft is finished with."""
+	return bool(report) and report.status == importer.DONE
 
 
 def london_now() -> datetime:
@@ -529,7 +539,8 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 	can_change = editable(report, day)
 	requests = open_requests(team, day)
 	rows, win_rows = team_rows(team, day)
-	draft = read_draft(team, day) if can_change else None
+	# a draft only for a day not sent yet (or sent with problems to fix); never a finished day's
+	draft = read_draft(team, day) if can_change and not is_done(report) else None
 	if draft:
 		data = draft["data"]
 		rows = restore(rows, data.get("rows"), data.get("removed"), MEETINGS)
@@ -549,9 +560,7 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		"is_today": day == today,
 		"team": team,
 		"team_label": display_team(team),
-		"sent": {"at": quick.london_time(report.modified), "first_at": quick.london_time(report.creation),
-			"by": first_name_of(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified_by"))} if report
-		else None,
+		"sent": sent_info(report, team, day) if report else None,
 		"editable": can_change,
 		# a manager's change needs a reason (Correct report)
 		"correction": is_correction(report, day, team),
@@ -571,6 +580,20 @@ def get_report(date: str | None = None, team: str | None = None) -> dict:
 		"rows": rows,
 		"win_rows": win_rows,
 	}
+
+
+def sent_info(report, team: str, day) -> dict:
+	"""When and by whom the report was last sent, and its two summary lines."""
+	from vertex_outreach.operations.setup import full_names_of
+
+	by_user = frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified_by")
+	by = full_names_of({by_user}).get(by_user) or first_name_of(by_user)
+	rows = [frappe._dict(r) for r in sent_rows(team, day).values()]
+	counts = counts_of([r for r in rows if r.get("section", MEETINGS) == MEETINGS and r.get("company")],
+		[r for r in rows if r.get("section") == WINS])
+	is_today = getdate(day) == goals.london_today()
+	return {"at": quick.london_time(report.modified), "first_at": quick.london_time(report.creation), "by": by,
+		"done": is_done(report), "summary": meetings_text(counts, is_today), "wins_summary": wins_text(counts)}
 
 
 def section_of(section: str | None) -> str:
@@ -1221,7 +1244,9 @@ def _send(s) -> dict:
 		"whatsapp_cleared": s.answer[0],
 		"whatsapp_open": s.answer[1],
 	})
-	frappe.db.delete(DRAFT, {"name": draft_name(team, day)})  # sent: the draft is done
+	if not problems:
+		# sent, and the Report Import is saved: the draft is done (kept when rows still need fixing)
+		frappe.db.delete(DRAFT, {"name": draft_name(team, day)})
 	if s.correction:
 		changes = describe_changes(s.before, sent + sent_wins, s.outs)
 		if s.answer != s.before_answer:
@@ -1231,6 +1256,16 @@ def _send(s) -> dict:
 	_commit()
 	metrics.clear_cache()
 	frappe.publish_realtime("vo_operations_refresh", {"report_import": report.name})
+	sent_at = quick.london_time(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified"))
+	from vertex_outreach.central.changes import REALTIME_EVENT
+	from vertex_outreach.operations.setup import full_names_of
+
+	by = full_names_of({frappe.session.user}).get(frappe.session.user) or frappe.session.user
+	# every number on every open page (reports in, held, SLAs, portals, goals)
+	frappe.publish_realtime(REALTIME_EVENT, {"teams": [team], "what": ["report"]})
+	# the team's other open report screens stop saving their draft and show it was sent
+	frappe.publish_realtime(SENT_EVENT, {"team": team, "date": str(getdate(day)), "done": not problems,
+		"at": sent_at, "by": by})
 	extra = []
 	if review:
 		extra.append(_("1 sent to Operations to check") if review == 1 else _("{0} sent to Operations to check").format(review))
@@ -1246,7 +1281,9 @@ def _send(s) -> dict:
 		"notes": extra,
 		"problems": problems,
 		"counts": {**counts, "review": review, "already": already, "removed": removed, "taken_out": len(s.outs)},
-		"sent_at": quick.london_time(frappe.db.get_value(importer.REPORT_IMPORT, report.name, "modified")),
+		"sent_at": sent_at,
+		"sent_by": by,
+		"is_today": is_today,
 	}
 
 
@@ -1270,6 +1307,25 @@ def read_draft(team: str, day) -> dict | None:
 
 	by = full_names_of({d.saved_by}).get(d.saved_by) or d.saved_by
 	return {"data": data if isinstance(data, dict) else {}, "saved_at": quick.london_time(d.modified), "by": by}
+
+
+def sent_drafts() -> tuple[list[str], list[str]]:
+	"""(drafts whose team and date have a Done report, drafts never sent), by name."""
+	done, unsent = [], []
+	for d in frappe.get_all(DRAFT, fields=["name", "team", "report_date"], order_by="report_date, name"):
+		report = sent_report(d.team, d.report_date) if d.team and d.report_date else None
+		(done if is_done(report) else unsent).append(d.name)
+	return done, unsent
+
+
+def clear_sent_drafts(dry_run: bool = False) -> dict:
+	"""Delete the drafts of reports already sent with no problems. Safe to run again: a second run
+	finds nothing to delete. Drafts never sent are kept and listed."""
+	done, unsent = sent_drafts()
+	if not dry_run:
+		for name in done:
+			frappe.delete_doc(DRAFT, name, ignore_permissions=True, force=True)
+	return {"deleted": done, "kept": unsent}
 
 
 def restore(fresh: list[dict], rows, removed, section: str = MEETINGS) -> list[dict]:
@@ -1307,9 +1363,13 @@ def save_draft(rows, date: str | None = None, team: str | None = None, lines=Non
 	only_for(REPORT_ROLES)
 	team = report_team(team)
 	day = report_day(date)
-	if not editable(sent_report(team, day), day):
+	report = sent_report(team, day)
+	if not editable(report, day):
 		frappe.throw(_("This report can no longer be changed here. Ask Operations to correct it."),
 			frappe.PermissionError, title=_("Report closed"))
+	if is_done(report):
+		# sent meanwhile (from another laptop, or a save that left before the send): no draft
+		return {"saved_at": None, "sent": True}
 	rows, lines, removed = parse_list(rows), parse_list(lines), parse_list(removed)
 	win_rows, win_lines, removed_wins = parse_list(win_rows), parse_list(win_lines), parse_list(removed_wins)
 	taken_out = [t for t in parse_list(taken_out) if isinstance(t, dict) and t.get("meeting")]

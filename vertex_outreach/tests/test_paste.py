@@ -243,6 +243,49 @@ class TestDraft(PasteTestCase):
 			self.draft(rows, date=FRIDAY)
 		frappe.clear_messages()
 
+	def test_a_save_after_sending_never_brings_the_draft_back(self):
+		self.booked(self.amina, "hello@kite-pt.example", "Kite School")
+		rows = self.report()["rows"]
+		self.draft(rows)
+		result = self.send(rows, whatsapp_cleared="Yes")
+		self.assertTrue(result["ok"])
+		self.assertTrue(result["sent_at"])
+		self.assertIn(result["sent_by"], ("Tess Lead", frappe.db.get_value("User", self.tess, "full_name")))
+		# an autosave that left before the send, or another laptop still open on the report
+		self.assertEqual(self.draft(rows), {"saved_at": None, "sent": True})
+		self.assertFalse(frappe.db.exists(DR.DRAFT, DR.draft_name("Team 1", FRIDAY)))
+
+	def test_a_sent_day_shows_when_and_by_whom_and_never_its_draft(self):
+		self.booked(self.amina, "hello@kite-pt.example", "Kite School")
+		rows = self.report()["rows"]
+		self.send(rows, whatsapp_cleared="Yes")
+		# a draft left behind by the old page: never restored over a sent day
+		frappe.get_doc({"doctype": DR.DRAFT, "name": DR.draft_name("Team 1", FRIDAY), "team": "Team 1",
+			"report_date": FRIDAY, "saved_by": self.tess, "data": json.dumps({"rows": rows})}).insert(
+			ignore_permissions=True)
+		d = self.report()
+		self.assertIsNone(d["draft"])
+		self.assertTrue(d["sent"]["done"])
+		self.assertTrue(d["sent"]["at"])
+		self.assertIn("Meetings", d["sent"]["summary"])
+		self.assertIn("SLAs signed", d["sent"]["wins_summary"])
+
+	def test_the_cleanup_deletes_only_drafts_of_sent_days(self):
+		self.booked(self.amina, "hello@kite-pt.example", "Kite School")
+		rows = self.report()["rows"]
+		self.send(rows, whatsapp_cleared="Yes")
+		for team, day in (("Team 1", FRIDAY), ("Team 2", FRIDAY)):
+			frappe.get_doc({"doctype": DR.DRAFT, "name": DR.draft_name(team, day), "team": team, "report_date": day,
+				"saved_by": self.tess, "data": "{}"}).insert(ignore_permissions=True)
+		dry = DR.clear_sent_drafts(dry_run=True)
+		self.assertEqual(dry["deleted"], [DR.draft_name("Team 1", FRIDAY)])
+		self.assertTrue(frappe.db.exists(DR.DRAFT, DR.draft_name("Team 1", FRIDAY)))
+		self.assertEqual(DR.clear_sent_drafts(), {"deleted": [DR.draft_name("Team 1", FRIDAY)],
+			"kept": [DR.draft_name("Team 2", FRIDAY)]})
+		# safe to run again: nothing more to delete, the unsent draft stays
+		self.assertEqual(DR.clear_sent_drafts()["deleted"], [])
+		self.assertTrue(frappe.db.exists(DR.DRAFT, DR.draft_name("Team 2", FRIDAY)))
+
 
 class TestPartnerCountry(PasteTestCase):
 	"""A number without a country code is read in the PARTNER's country, not the team's."""

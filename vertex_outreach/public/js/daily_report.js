@@ -85,11 +85,17 @@ frappe.provide("vertex_outreach");
 	// a row of SLAs signed and portals given needs at least one tick
 	const unticked = (r) => !r.sla && !r.portal;
 
+	// the report screen on show, told by the server when its team's report is sent elsewhere
+	let active = null;
+	if (frappe.realtime) frappe.realtime.on("vo_report_sent", (data) => active && active.sent_elsewhere(data));
+
 	vertex_outreach.daily_report = function ($main, opts = {}) {
 		const ui = vertex_outreach.ui;
 		const esc = ui.esc;
 		const blank = () => ({ rows: [], lines: [], merged: 0, removed: [] });
-		const state = { data: null, date: opts.date || null, whatsapp: { cleared: null, open: 0 }, taken_out: [], s: { [MEETINGS]: blank(), [WINS]: blank() } };
+		// picked: the user chose the date; otherwise the server picks today each time (a screen left
+		// open overnight never shows yesterday's rows)
+		const state = { data: null, date: opts.date || null, picked: !!opts.date, whatsapp: { cleared: null, open: 0 }, taken_out: [], s: { [MEETINGS]: blank(), [WINS]: blank() } };
 		const team = opts.team || "";
 		const draft = { timer: null, every: null, dirty: false, sending: false };
 		const sec = (el) => $(el).closest("[data-section]").data("section");
@@ -165,10 +171,48 @@ frappe.provide("vertex_outreach");
 			return out.join("");
 		}
 
-		function load(date) {
+		// "Today's report sent at 17:40 by Grace Achieng"
+		function sent_line(d, at, by) {
+			const what = d.is_today ? __("Today's report") : __("{0}'s report", [d.weekday]);
+			return by ? __("{0} sent at {1} by {2}", [what, at, by]) : __("{0} sent at {1}", [what, at]);
+		}
+
+		// a finished day: no rows, no draft; what was sent, and a way to ask for a correction
+		function sent_view(d, extra = {}) {
+			stop_drafts();
+			state.s = { [MEETINGS]: blank(), [WINS]: blank() };
+			state.taken_out = [];
+			const s = d.sent || {};
+			const problems = extra.problems || [];
+			$main.html(`<div class="vx-dr vx-dr-done" role="status">
+				<div class="vx-s-head">
+					<button type="button" class="vx-s-btn ghost vx-dr-back">← ${__("Back")}</button>
+					<h1>${esc(sent_line(d, s.at, s.by))}</h1>
+				</div>
+				<p class="vx-muted">${esc(d.team_label || "")}</p>
+				<p class="vx-dr-summary">${esc(extra.summary || s.summary || "")}</p>
+				<p class="vx-dr-summary">${esc(extra.wins_summary || s.wins_summary || "")}</p>
+				${(extra.notes || []).map((n) => `<p class="vx-s-small">${esc(n)}</p>`).join("")}
+				${problems.length ? `<ul class="vx-s-fix">${problems.map((p) => `<li>${esc(p.company ? `${p.company}: ${p.reason}` : p.reason)}</li>`).join("")}</ul>` : ""}
+				${(d.asked || []).map((a) => `<p class="vx-dr-note vx-muted" role="note">${__("Asked Operations to correct it")}: ${esc(a.request)}</p>`).join("")}
+				<div class="vx-s-row">
+					<button type="button" class="vx-s-btn pri vx-dr-back">${esc(opts.back_label || __("Back to My Work"))}</button>
+					${d.editable || problems.length ? `<button type="button" class="vx-s-btn vx-dr-again">${problems.length ? __("Fix the report") : __("Change the report")}</button>` : ""}
+					<a href="#" class="vx-dr-ask">${__("Request a correction")}</a>
+				</div>
+			</div>`);
+		}
+
+		function load(date, opts_ = {}) {
 			$main.html(`<div class="vx-dr">${ui.skeleton(6)}</div>`);
-			call("get_report", { date: date || state.date || "", team }).then((d) => {
+			if (date) state.date = date;
+			call("get_report", { date: date || (state.picked ? state.date : "") || "", team }).then((d) => {
 				if (!d) return;
+				if (d.sent && d.sent.done && !opts_.change) {
+					state.data = d;
+					state.date = d.date;
+					return sent_view(d);
+				}
 				const kept = d.draft || {};
 				state.data = d;
 				state.date = d.date;
@@ -233,7 +277,14 @@ frappe.provide("vertex_outreach");
 			</div>`);
 			const $date = $main.find(".vx-dr-date");
 			if (d.can_pick_date) {
-				ui.uk_date_input({ value: d.date, min: d.earliest, max: d.today, label: __("Report date"), on_change: (iso) => iso !== state.date && load(iso) }).$el.appendTo($date);
+				ui.uk_date_input({
+					value: d.date, min: d.earliest, max: d.today, label: __("Report date"),
+					on_change: (iso) => {
+						if (iso === state.date) return;
+						state.picked = true;
+						load(iso);
+					},
+				}).$el.appendTo($date);
 			} else {
 				$date.append(`<b>${esc(ui.uk_date(d.date))}</b>`);
 			}
@@ -242,12 +293,14 @@ frappe.provide("vertex_outreach");
 			draw_lines(MEETINGS);
 			draw_lines(WINS);
 			draw_day();
-			if (d.editable && !draft.every) draft.every = setInterval(save_draft, 5000);
+			// a report already sent with no problems keeps no draft (changing it means sending again)
+			if (d.editable && !(d.sent && d.sent.done) && !draft.every) draft.every = setInterval(save_draft, 5000);
 		}
 
 		// Drafts: saved a moment after each change and every few seconds while something changed
 		function changed() {
 			if (!state.data || !state.data.editable) return;
+			if (state.data.sent && state.data.sent.done) return;
 			draft.dirty = true;
 			clearTimeout(draft.timer);
 			draft.timer = setTimeout(save_draft, 1500);
@@ -284,7 +337,12 @@ frappe.provide("vertex_outreach");
 					},
 					error: () => stop_drafts(), // closed meanwhile: say it once, not every few seconds
 				})
-				.then((r) => r && r.message && $main.find(".vx-dr-draft").text(__("Draft saved at {0}", [r.message.saved_at])));
+				.then((r) => {
+					const m = r && r.message;
+					if (!m) return;
+					if (m.sent) return stop_drafts(); // sent from another laptop: vo_report_sent shows it
+					$main.find(".vx-dr-draft").text(__("Draft saved at {0}", [m.saved_at]));
+				});
 		}
 
 		// "All partner WhatsApp chats answered?" Yes / No, and with No how many are still open
@@ -693,25 +751,35 @@ frappe.provide("vertex_outreach");
 					if (opts.on_sent) opts.on_sent(r);
 				});
 		});
-		$main.on("click.vxdr", ".vx-dr-again", () => load(state.date));
-		$main.on("click.vxdr", ".vx-dr-ask", () => ask_operations());
+		$main.on("click.vxdr", ".vx-dr-again", () => load(state.date, { change: true }));
+		$main.on("click.vxdr", ".vx-dr-ask", (e) => {
+			e.preventDefault();
+			ask_operations();
+		});
 
+		// sent: the list empties at once (no refresh), with when, by whom and what was sent
 		function done(r) {
-			$main.html(`<div class="vx-dr vx-dr-done" role="status">
-				<h1>${esc(r.message)}</h1>
-				<p class="vx-dr-summary">${esc(r.summary)}</p>
-				<p class="vx-dr-summary">${esc(r.wins_summary)}</p>
-				${r.notes.map((n) => `<p class="vx-s-small">${esc(n)}</p>`).join("")}
-				${r.problems.length ? `<ul class="vx-s-fix">${r.problems.map((p) => `<li>${esc(p.company ? `${p.company}: ${p.reason}` : p.reason)}</li>`).join("")}</ul>` : ""}
-				<div class="vx-s-row">
-					<button type="button" class="vx-s-btn pri vx-dr-back">${esc(opts.back_label || __("Back to My Work"))}</button>
-					<button type="button" class="vx-s-btn vx-dr-again">${__("Change the report")}</button>
-				</div>
-			</div>`);
+			const d = state.data || {};
+			d.sent = { ...(d.sent || {}), at: r.sent_at, by: r.sent_by, done: r.ok };
+			d.is_today = r.is_today;
+			sent_view(d, r);
 		}
 
+		// sent from another laptop of the team: this screen stops saving and shows it was sent
+		active = {
+			sent_elsewhere(data) {
+				const d = state.data;
+				if (!d || draft.sending || !data || !data.done) return;
+				if (data.team !== d.team || data.date !== state.date) return;
+				if (!$main.find(".vx-dr-rows").length) return; // not on the rows (already sent view or left)
+				stop_drafts();
+				frappe.show_alert({ message: esc(sent_line(d, data.at, data.by)), indicator: "green" }, 6);
+				load(state.date);
+			},
+		};
+
 		load();
-		return { reload: () => load(state.date) };
+		return { reload: () => load(state.picked ? state.date : null) };
 	};
 
 	// for the Node tests
