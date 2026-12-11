@@ -137,12 +137,19 @@ permission_query_conditions = {
 	"Report Import Row": "vertex_outreach.operations.scope.import_row_conditions",
 	# staff see their own and their team's goals
 	"Vertex Goal": "vertex_outreach.operations.goals.goal_query_conditions",
+	# team users read and write their own team's company records only (P8)
+	"Outreach Contact": "vertex_outreach.operations.scope.company_conditions",
+	"Needs Checking": "vertex_outreach.operations.scope.check_conditions",
+	"Company Event": "vertex_outreach.operations.scope.event_conditions",
 }
 has_permission = {
 	"Meeting Log": "vertex_outreach.operations.scope.meeting_log_permission",
 	"Partner Win": "vertex_outreach.operations.scope.partner_win_permission",
 	"Report Import Row": "vertex_outreach.operations.scope.import_row_permission",
 	"Vertex Goal": "vertex_outreach.operations.goals.goal_permission",
+	"Outreach Contact": "vertex_outreach.operations.scope.company_permission",
+	"Needs Checking": "vertex_outreach.operations.scope.check_permission",
+	"Company Event": "vertex_outreach.operations.scope.event_permission",
 }
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",

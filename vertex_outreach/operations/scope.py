@@ -121,3 +121,86 @@ def partner_win_permission(doc, ptype=None, user=None) -> bool | None:
 
 def import_row_permission(doc, ptype=None, user=None) -> bool | None:
 	return _has_permission(doc, user, "staff")
+
+
+# Company records (P8): a team user reads and writes their own team's companies only
+# -----------------------------------------------------------------------------------
+# "Team user" = Team Lead or Daily Reporter without a role that sees everyone. Operations see everything;
+# everyone else is left to the role permissions (VA Manager has none on these records: read-only views
+# go through the pages' own methods). Another team's company is reached through the status search and
+# "Take this company", never by editing it directly.
+
+TEAM_USER_ROLES = (TEAM_LEAD, DAILY_REPORTER)
+
+
+def is_team_user(user: str | None = None) -> bool:
+	user = user or frappe.session.user
+	return not sees_everyone(user) and not set(TEAM_USER_ROLES).isdisjoint(frappe.get_roles(user))
+
+
+def record_teams(user: str | None = None) -> list[str]:
+	"""The teams whose company records `user` works on (their Staff Profile team, the teams they pair)."""
+	from vertex_outreach.operations.panel import my_teams
+
+	return sorted(my_teams(user or frappe.session.user))
+
+
+def _in(values) -> str:
+	return ", ".join(frappe.db.escape(v) for v in values) or "''"
+
+
+def company_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not is_team_user(user):
+		return ""
+	me = frappe.db.escape(user)
+	return (f"((`tabOutreach Contact`.`owner_type` = 'Team' and `tabOutreach Contact`.`owner_team` in ({_in(record_teams(user))}))"
+		f" or `tabOutreach Contact`.`uploaded_by` = {me} or `tabOutreach Contact`.`owner` = {me})")
+
+
+def company_permission(doc, ptype=None, user=None) -> bool | None:
+	user = user or frappe.session.user
+	if not is_team_user(user):
+		return None
+	if getattr(doc, "is_new", None) and doc.is_new():
+		return True
+	if doc.get("owner_type") == "Team" and doc.get("owner_team") in record_teams(user):
+		return True
+	return user in (doc.get("uploaded_by"), doc.get("owner"))
+
+
+def check_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not is_team_user(user):
+		return ""
+	return f"`tabNeeds Checking`.`owner_team` in ({_in(record_teams(user))})"
+
+
+def check_permission(doc, ptype=None, user=None) -> bool | None:
+	user = user or frappe.session.user
+	if not is_team_user(user):
+		return None
+	return doc.get("owner_team") in record_teams(user)
+
+
+def event_conditions(user: str | None = None, doctype: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not is_team_user(user):
+		return ""
+	teams = _in(record_teams(user))
+	return (f"(`tabCompany Event`.`team` in ({teams}) or `tabCompany Event`.`entered_by` = {frappe.db.escape(user)}"
+		f" or `tabCompany Event`.`lead` in (select `name` from `tabOutreach Contact`"
+		f" where `owner_type` = 'Team' and `owner_team` in ({teams})))")
+
+
+def event_permission(doc, ptype=None, user=None) -> bool | None:
+	user = user or frappe.session.user
+	if not is_team_user(user):
+		return None
+	if getattr(doc, "is_new", None) and doc.is_new():
+		return True
+	teams = record_teams(user)
+	if doc.get("team") in teams or doc.get("entered_by") == user:
+		return True
+	head = frappe.db.get_value("Outreach Contact", doc.get("lead"), ["owner_type", "owner_team"], as_dict=True) or {}
+	return head.get("owner_type") == "Team" and head.get("owner_team") in teams

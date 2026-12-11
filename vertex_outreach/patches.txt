@@ -30,3 +30,4 @@ vertex_outreach.patches.v1_14.clear_sent_report_drafts
 vertex_outreach.patches.v1_14.hide_welcome_workspace
 vertex_outreach.patches.v1_15.fill_lifecycle
 vertex_outreach.patches.v1_15.normalise_identity
+vertex_outreach.patches.v1_15.ensure_team_permissions
