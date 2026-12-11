@@ -72,6 +72,9 @@ class StaffProfile(Document):
 		grant_lead_roles(self.team_lead)
 
 	def validate(self):
+		# the lead comes from the Team record, the one place it is set (P9)
+		lead = frappe.db.get_value("Team", self.team, "team_lead") if self.team else None
+		self.team_lead = lead if lead and lead != self.user else None
 		if not self.full_name:
 			self.full_name = frappe.db.get_value("User", self.user, "full_name")
 		if (

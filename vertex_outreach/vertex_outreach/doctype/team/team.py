@@ -32,6 +32,15 @@ class Team(Document):
 		# both of the pair record the team's work on My Work: Team Lead and Daily Reporter
 		for field in PAIR_FIELDS:
 			grant_lead_roles(self.get(field))
+		if self.has_value_changed("team_lead"):
+			follow_lead(self.name, self.team_lead)
+
+
+def follow_lead(team: str, lead: str | None):
+	"""The Team record is the one place a lead is set (P9): every Staff Profile in the team shows it."""
+	for name, user in frappe.get_all("Staff Profile", filters={"team": team}, fields=["name", "user"], as_list=True):
+		frappe.db.set_value("Staff Profile", name, "team_lead", lead if lead and lead != user else None,
+			update_modified=False)
 
 
 def pair(team: str | None) -> list[str]:

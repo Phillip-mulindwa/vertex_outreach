@@ -53,9 +53,10 @@ class TestLeadRoles(LeadTestCase):
 	def test_the_lead_on_a_staff_profile_and_the_team_lead_role_count_too(self):
 		named = make_user("named.lead@vertex-vo.example").name
 		frappe.get_doc({"doctype": "Staff Profile", "user": named, "team": "Team 2", "status": "Active"}).insert()
-		profile = frappe.get_doc("Staff Profile", self.chloe)
-		profile.team_lead = named
-		profile.save()
+		team = frappe.get_doc("Team", "Team 2")  # the lead is set on the Team (P9); profiles follow it
+		team.team_lead = named
+		team.save()
+		self.assertEqual(frappe.db.get_value("Staff Profile", self.chloe, "team_lead"), named)
 		self.assertTrue({"Team Lead", "Daily Reporter"} <= roles(named))
 		with_role = make_user("role.lead@vertex-vo.example", "Team Lead").name
 		frappe.get_doc({"doctype": "Staff Profile", "user": with_role, "team": "Team 2", "status": "Active"}).insert()
