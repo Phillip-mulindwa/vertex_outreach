@@ -9,11 +9,17 @@ vertex_inventory ("Vertex Operations").
   vertex_outreach + vertex_inventory. Live System time zone Europe/London (leave it); teams work in
   Uganda (UTC+3).
 - Dev bench ~/frappe-bench, branch ops-fixes (from main). Sites:
-  - vertex.localhost: manual testing only. NEVER run tests here.
+  - vertex.localhost: manual testing and the live copy. NEVER run tests here.
   - tests.localhost: automated tests ONLY. `bench --site tests.localhost run-tests --app vertex_outreach`
     (the before_tests hook refuses any other site).
-  - livecopy.localhost: restored live backup, scheduler paused, emails muted. Backups live in
-    ~/vertex_data/backups and are never committed.
+  - vertex.localhost is also the live copy ("livecopy" in the brief means vertex.localhost; there is
+    no livecopy.localhost): restored from the live backup, with `pause_scheduler 1` and
+    `mute_emails 1` set before anything runs on it. Backups live in ~/vertex_data/backups and are
+    never committed. Dry runs and click-throughs happen here; tests never do.
+- Fresh install: `bench new-site X --install-app vertex_outreach`, then vertex_inventory. Inventory's
+  `required_apps = ["vertex_outreach"]` makes Frappe look the name up on GitHub (frappe/ and erpnext/
+  orgs) and fail with InvalidRemoteException until inventory changes it to
+  "Phillip-mulindwa/vertex_outreach". This app has no required_apps and must never require inventory.
 - Redis may be down: from the bench dir `redis-server config/redis_cache.conf --daemonize yes`
   (and redis_queue.conf) before migrate or tests.
 - `bench backup` deletes older backups in private/backups: copy what you need out first.
@@ -89,7 +95,7 @@ P11. Performance on a small plan.
 - Measure slow endpoints (log anything over 1 s) and fix them.
 - No page should need more than about 3 requests to load.
 
-P12. Safe changes. Every patch is idempotent, prints what it changed, has a dry run where it touches data, and is tested on livecopy.localhost before live. A fresh install of both apps on an empty site must always work. The CI-style check is: new site → install → migrate → run tests.
+P12. Safe changes. Every patch is idempotent, prints what it changed, has a dry run where it touches data, and is tested on livecopy (vertex.localhost) before live. A fresh install of both apps on an empty site must always work. The CI-style check is: new site → install → migrate → run tests.
 
 =====================================================================
 3. QUALITY BAR (check every screen before saying done)

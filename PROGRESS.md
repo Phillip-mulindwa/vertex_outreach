@@ -2,12 +2,16 @@
 
 Branch ops-fixes. Resume from the first unchecked item. One commit per item. Choices go in DECISIONS.md.
 
+## Sites
+- tests.localhost: automated tests only (both apps installed; inventory installed with the GitHub
+  lookup bypassed in a console, see A1).
+- "livecopy" = vertex.localhost (user's decision, 11 Dec): restore it from the live backup, set
+  pause_scheduler 1 and mute_emails 1, then migrate. No livecopy.localhost.
+
 ## Blocked on the user
-- tests.localhost and livecopy.localhost don't exist, and MariaDB root is not reachable from this
-  session (root needs a password; no sudo). The user must create them or give the root password.
-- No live backup in ~/vertex_data/backups. The 1 Dec vertex.localhost backup was deleted on 10 Dec
-  by `bench backup`; the only one left (10 Dec 09:47) is from after the test wipe. Restoring
-  vertex.localhost needs the live backup instead (user to decide).
+- The live backup is not on the VM yet (~/vertex_data/backups does not exist). The user's file is
+  20261210_231520-vertex-outreach_l_frappe_cloud-stream-database.sql.gz on their own machine. Until it
+  arrives, vertex.localhost is not restored and the livecopy dry runs and click-through wait.
 
 ## A. Foundations
 - [x] Docs: CLAUDE.md (sections 2–4), PROGRESS.md, DECISIONS.md
@@ -54,4 +58,9 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [ ] Seeded dataset fixture  - [ ] role tests  - [ ] livecopy click-through and dry runs
 
 ## For the inventory session
-(nothing yet)
+- Fresh installs fail because of inventory's hooks.py `required_apps = ["vertex_outreach"]`: Frappe's
+  installer (parse_app_name -> find_org) looks a bare name up as github.com/frappe/vertex_outreach and
+  github.com/erpnext/vertex_outreach, gets 404 and raises InvalidRemoteException, even though the app is
+  on the bench. Change it to `required_apps = ["Phillip-mulindwa/vertex_outreach"]`: an "org/repo"
+  value is parsed without any network call, and the installer then finds vertex_outreach already
+  installed (or installs it from the bench).
