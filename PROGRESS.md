@@ -15,8 +15,15 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 
 ## A. Foundations
 - [x] Docs: CLAUDE.md (sections 2–4), PROGRESS.md, DECISIONS.md
-- [ ] A1 Fresh install works (reproduce on tests.localhost); test-site guard [guard done]; restore vertex.localhost
-- [ ] A2 Lifecycle (P2), recompute_company (P3), one metrics module (P1); Check numbers command/button/nightly
+- [x] A1 Test-site guard (c999075). Fresh-install cause found: it is inventory's required_apps (see "For the
+  inventory session"); outreach alone installs fine. Inventory installed on tests.localhost through a console
+  that bypasses the GitHub lookup. [ ] Restore vertex.localhost from the live backup: waits for the backup
+  (see Blocked).
+- [x] A2 lifecycle.py (P2), central/recompute.py (P3), central/numbers.py (check numbers: bench
+  vertex-check-numbers, Ops Dashboard button + attention line, nightly), Auto re-check switch, patch
+  v1_15.fill_lifecycle, dashboard counts made one with the portfolio / My Work, search shows the one stage.
+  Still to move onto lifecycle_stage: the company page's own 4-step JOURNEY bar (operations/company.py) —
+  replaced in C2 by the step bar.
 - [ ] A3 Identity: normalisation, indexes, shared matcher, Merge tool, dry-run patch
 - [ ] A4 Permissions in code; patch for Custom DocPerm rows; no role_profile_name; JSON matches live
 - [ ] A5 Patience → Jordan (code already clean as of 0c70285); team lead / IT partner from Team only

@@ -13,6 +13,47 @@ frappe.provide("vertex_outreach");
 	const esc = (v) => vertex_outreach.ui.esc(v);
 	const day_text = (d) => vertex_outreach.uk_date.format(d);
 
+	// The numbers check (central/numbers.py): every total worked out again from the records and
+	// compared with what the pages show. Operations only; it changes nothing.
+	vertex_outreach.numbers_panel = function (last, after) {
+		const panel = ui().side_panel(__("Do the numbers match?"), {
+			sub: __("Every total worked out again from the records and compared with what the pages show"),
+		});
+		function show(r) {
+			if (!r || !r.at) {
+				panel.$body.html(`<p class="vx-muted">${__("Not checked yet. Check now to compare every number with the records.")}</p>${again()}`);
+				return;
+			}
+			const when = __("Checked {0}", [esc(frappe.datetime.prettyDate(r.at))]);
+			const rows = (r.rows || [])
+				.map(
+					(x) => `<li><div><b>${esc(x.kind)}</b> · ${esc(x.where)}${x.note ? ` <small class="vx-muted">${esc(x.note)}</small>` : ""}</div>
+					<p class="vx-small">${__("Shown: {0} · Records say: {1}", [esc(String(x.shown ?? "")), esc(String(x.records ?? ""))])}
+					${x.link ? ` · <a href="${esc(x.link)}">${__("Open the records")}</a>` : ""}</p></li>`
+				)
+				.join("");
+			const more = r.differences > (r.rows || []).length ? `<p class="vx-small vx-muted">${__("Showing the first {0} of each kind.", [50])}</p>` : "";
+			panel.$body.html(
+				r.differences
+					? `<p>${__("{0} differences.", [r.differences])} <small class="vx-muted">${when}</small></p><ul class="vx-side-list">${rows}</ul>${more}${again()}`
+					: `<p>${__("Every number matches the records.")} <small class="vx-muted">${when}</small></p>${again()}`
+			);
+		}
+		const again = () => `<div class="vx-row-btns"><button type="button" class="vx-btn pri vo-check-again">${__("Check now")}</button></div>`;
+		panel.$body.on("click", ".vo-check-again", function () {
+			const $b = $(this);
+			$b.text(__("Checking…"));
+			ui()
+				.busy(this, () => call("vertex_outreach.central.numbers.check_numbers"))
+				.then((r) => {
+					show(r);
+					if (after) after(r);
+				})
+				.catch(() => $b.text(__("Check now")));
+		});
+		show(last);
+	};
+
 	// The duplicate review: each claim beside the win it would replace, Approve or Reject in place.
 	vertex_outreach.review_panel = function (after) {
 		const panel = ui().side_panel(__("Claims to decide"), { sub: __("The same company and win claimed twice") });

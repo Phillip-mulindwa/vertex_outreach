@@ -72,7 +72,7 @@ class TestSearch(CompanyTestCase):
 	def test_a_result_line_has_what_the_list_shows(self):
 		r = next(r for r in self.search("afrique conseil") if r["id"] == self.africo)
 		self.assertEqual((r["company"], r["email"], r["stage"], r["team"]), ("Afrique Conseil",
-			"contact@cabinet-africo-vo.example", "Meeting held", "Team 1"))
+			"contact@cabinet-africo-vo.example", "Met", "Team 1"))
 		self.assertEqual(r["last_activity"], "2026-11-24")
 		self.assertTrue(r["team_label"])
 

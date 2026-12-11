@@ -1105,9 +1105,14 @@ def run(path: str, dry_run: bool = True) -> dict:
 	if not dry_run:
 		frappe.flags.vo_central_import = True
 		try:
-			return importer.run()
+			report = importer.run()
 		finally:
 			frappe.flags.vo_central_import = False
+		# the rows skipped the after-change hook: work every company out once, at the end
+		from vertex_outreach.central.recompute import recompute_all
+
+		recompute_all(log=False)
+		return report
 	savepoint = "vo_central_dry_run"
 	frappe.db.savepoint(savepoint)
 	try:

@@ -96,7 +96,18 @@
   "source",
   "email_upload",
   "column_break_source",
-  "domain"
+  "domain",
+  "lifecycle_section",
+  "lifecycle_stage",
+  "next_step",
+  "next_step_due",
+  "todo_group",
+  "lifecycle_column",
+  "whatsapp_group",
+  "responding",
+  "met_on",
+  "snoozed_until",
+  "recomputed_on"
  ],
  "fields": [
   {
@@ -694,6 +705,80 @@
    "fieldname": "latest_note",
    "fieldtype": "Small Text",
    "label": "Latest note (team sheet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lifecycle_section",
+   "fieldtype": "Section Break",
+   "label": "Lifecycle (worked out from the records)",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "lifecycle_stage",
+   "fieldtype": "Select",
+   "label": "Stage",
+   "options": "New\nContacted\nResponding\nMet\nFollowing up\nSLA sent\nSLA signed\nPortal active\nDeclined\nDo Not Contact\nNot a company\nMerged",
+   "read_only": 1,
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "description": "Worked out from the company's meetings, replies, SLA and portal records. It only moves forward; Operations can correct it."
+  },
+  {
+   "fieldname": "next_step",
+   "fieldtype": "Data",
+   "label": "Next step",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_step_due",
+   "fieldtype": "Date",
+   "label": "Next step due",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "todo_group",
+   "fieldtype": "Select",
+   "label": "To do",
+   "options": "\nDue today\nOverdue\nWaiting on partner\nCold",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "lifecycle_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "whatsapp_group",
+   "fieldtype": "Check",
+   "label": "WhatsApp group created",
+   "read_only": 1,
+   "search_index": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "responding",
+   "fieldtype": "Check",
+   "label": "Responding",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "met_on",
+   "fieldtype": "Date",
+   "label": "Last met",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snoozed_until",
+   "fieldtype": "Date",
+   "label": "Snoozed until",
+   "read_only": 1
+  },
+  {
+   "fieldname": "recomputed_on",
+   "fieldtype": "Datetime",
+   "label": "Worked out on",
    "read_only": 1
   }
  ],

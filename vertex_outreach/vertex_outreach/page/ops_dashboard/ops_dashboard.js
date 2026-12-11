@@ -43,6 +43,14 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		.attr("title", __("Export to XLSX"))
 		.appendTo($ctrl);
 	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(load) }).appendTo($ctrl);
+	// Operations only: the server sends numbers_check to them alone
+	const $numbers = ui.button(__("Check numbers"), {
+		icon: "check",
+		click: () => vertex_outreach.numbers_panel(state.data && state.data.numbers_check, () => load()),
+	})
+		.attr("title", __("Compare every number with the records"))
+		.prop("hidden", true)
+		.appendTo($ctrl);
 	// find any company and open everything it has been through (operations/company.py)
 	vertex_outreach.company_search($(`<section class="vx-cs-bar"></section>`).appendTo($main));
 
@@ -224,6 +232,15 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		if (cf.ownership_check) item("a", I.swap, __("{0} companies on the ownership check", [cf.ownership_check]), __("A team met a company someone else owns"), lists("check", __("Check")));
 		if (cf.returned_to_pool) item("a", I.people, __("{0} companies returned to the pool", [cf.returned_to_pool]), __("No contact within 7 days of the assignment"), lists("pool", __("Open the pool")));
 		if (cf.unrecorded) item("a", I.file, __("{0} imported meetings with no outcome", [cf.unrecorded]), __("Confirm their outcomes in bulk"), lists("outcomes", __("Confirm")));
+		const nc = data.numbers_check;
+		if (nc && nc.differences)
+			item(
+				"r",
+				I.alert,
+				nc.differences === 1 ? __("1 number doesn't match the records") : __("{0} numbers don't match the records", [nc.differences]),
+				__("Found by the numbers check, {0}", [esc(frappe.datetime.prettyDate(nc.at))]),
+				`<button type="button" class="vx-go vx-linkbtn vo-numbers">${__("See them")}</button>`
+			);
 		if (a.no_team.length) {
 			item(
 				"a",
@@ -422,6 +439,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 
 	function render(data) {
 		state.data = data;
+		$numbers.prop("hidden", !data.numbers_check);
 		render_head(data);
 		if (race.data) render_race_head(race.data, race.$race, race.metric);
 		render_strip(data);
@@ -537,6 +555,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		vertex_outreach.report_rows_panel({ day: state.data.attention.report_day }, __("Rows worth a look, {0}", [ui.uk_date(state.data.attention.report_day)]))
 	);
 	$main.on("click", ".vo-assign", () => vertex_outreach.assign_panel(load));
+	$main.on("click", ".vo-numbers", () => vertex_outreach.numbers_panel(state.data && state.data.numbers_check, () => load()));
 	$main.on("click", ".vo-correct", function () {
 		const q = state.data.attention.correction_requests[Number(this.dataset.i)];
 		if (q.win) {

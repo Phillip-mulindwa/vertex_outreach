@@ -178,10 +178,11 @@ has_permission = {
 # Every change updates every number: one shared after-change hook (central/changes.py)
 _CHANGES = "vertex_outreach.central.changes."
 doc_events = {
-	"Outreach Contact": {"on_update": _CHANGES + "on_company", "on_trash": _CHANGES + "on_company"},
-	"Meeting Log": {"on_update": _CHANGES + "on_meeting", "on_trash": _CHANGES + "on_meeting"},
-	"Partner Win": {"on_update": _CHANGES + "on_win", "on_trash": _CHANGES + "on_win"},
-	"Company Event": {"after_insert": _CHANGES + "on_event", "on_trash": _CHANGES + "on_event"},
+	# after_delete, not on_trash: the record is gone when the company is worked out again
+	"Outreach Contact": {"on_update": _CHANGES + "on_company", "after_delete": _CHANGES + "on_company"},
+	"Meeting Log": {"on_update": _CHANGES + "on_meeting", "after_delete": _CHANGES + "on_meeting"},
+	"Partner Win": {"on_update": _CHANGES + "on_win", "after_delete": _CHANGES + "on_win"},
+	"Company Event": {"after_insert": _CHANGES + "on_event", "after_delete": _CHANGES + "on_event"},
 	"Needs Checking": {"on_update": _CHANGES + "on_check"},
 }
 
@@ -192,8 +193,11 @@ scheduler_events = {
 		"vertex_outreach.central.pool.daily",
 		# drafts of reports already sent (a late autosave) are deleted
 		"vertex_outreach.operations.daily_report.clear_sent_drafts",
-		# Needs Checking items the records have already answered are closed (central/recheck.py)
+		# Needs Checking items the records have already answered: closed only while Auto re-check is on,
+		# otherwise previewed (central/recheck.py)
 		"vertex_outreach.central.recheck.daily",
+		# every total checked against the records, then every company worked out for the new day
+		"vertex_outreach.central.numbers.nightly",
 	],
 }
 

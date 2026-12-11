@@ -71,7 +71,21 @@ def get_dashboard(date: str | None = None, team: str | None = None, period: str 
 	check_team(team)
 	scope = allowed_users()
 	key = metrics.cache_key("dashboard", day, team, period, scope)
-	return metrics.cached(key, lambda: _build(day, team, period, scope))
+	data = metrics.cached(key, lambda: _build(day, team, period, scope))
+	return {**data, "numbers_check": numbers_check_summary()}
+
+
+def numbers_check_summary() -> dict | None:
+	"""The last numbers check (central/numbers.py), for Operations only: outside the cached payload, so
+	it is always the latest."""
+	from vertex_outreach.central import numbers
+	from vertex_outreach.central.owner import is_manager
+
+	if not is_manager():
+		return None
+	last = numbers.last()
+	return {"can_run": True, "at": last["at"] if last else None, "differences": last["differences"] if last else None,
+		"rows": last["rows"] if last else [], "by_kind": last["by_kind"] if last else {}}
 
 
 def _build(day, team, period, scope) -> dict:
@@ -187,7 +201,7 @@ def _build_payload(day, team, period, scope) -> dict:
 		"week": meetings_by_day(day, users),
 		"series": daily_series(day, period, users),
 		"sla_needed_per_day": math.ceil(sla_left / remaining_working_days(day, period)) if sla_left else 0,
-		"signed_no_portal": signed_without_portal(users),
+		"signed_no_portal": signed_without_portal(team, scope),
 	}
 
 
@@ -202,8 +216,11 @@ def checks_by_team() -> dict[str, dict]:
 	def slot(team):
 		return out.setdefault(team, {"checks_open": 0, "checks_cleared_today": 0})
 
-	for team, n in frappe.db.sql("""select owner_team, count(*) from `tabNeeds Checking`
-		where status = 'Open' and ifnull(owner_team, '') != '' group by owner_team"""):
+	# the same items My Work lists (central/actions.open_rows): none on a company hidden as "Not a company"
+	for team, n in frappe.db.sql("""select nc.owner_team, count(*) from `tabNeeds Checking` nc
+		left join `tabOutreach Contact` c on c.name = nc.lead
+		where nc.status = 'Open' and ifnull(nc.owner_team, '') != '' and ifnull(c.not_a_company, 0) = 0
+		group by nc.owner_team"""):
 		slot(team)["checks_open"] = n
 	start = getdate(nowdate())
 	for team, n in frappe.db.sql("""select owner_team, count(*) from `tabNeeds Checking`
@@ -293,15 +310,17 @@ def meetings_by_day(day, users: list[str] | None) -> list[dict]:
 	return [{"date": str(d), **v} for d, v in sorted(days.items())]
 
 
-def signed_without_portal(users: list[str] | None) -> int:
-	"""Partners with a counted SLA (credited to someone in view) and no counted portal access."""
-	where, values = metrics._where(metrics.WIN, "2000-01-01", "2999-12-31", users)
+def signed_without_portal(team: str | None, scope: list[str] | None) -> int:
+	"""Signed companies with no portal access yet, owned by the teams in view: the companies whose stage
+	(vertex_outreach/lifecycle.py, kept by central/recompute.py) is "SLA signed". One indexed count; the
+	numbers check (central/numbers.py) keeps it equal to the portfolio's "Signed, portal pending"."""
+	teams = [team] if team else (None if scope is None else (allowed_teams() or [""]))
+	condition = "`owner_type` in ('Team', 'Operations')" if teams is None else \
+		"`owner_type` = 'Team' and `owner_team` in %(teams)s"
 	return frappe.db.sql(
-		f"""select count(distinct `partner`) from `tabPartner Win`
-		where {where} and `win_type` = 'SLA signed' and `partner` not in (
-			select `partner` from `tabPartner Win` where {metrics.BASE[metrics.WIN]}
-			and `win_type` = 'Portal access given' and `partner` is not null)""",  # noqa: S608
-		values,
+		f"""select count(*) from `tabOutreach Contact` where `lifecycle_stage` = 'SLA signed'
+		and ifnull(`company_group`, '') = '' and ifnull(`not_a_company`, 0) = 0 and {condition}""",  # noqa: S608
+		{"teams": tuple(teams or [""])},
 	)[0][0]
 
 

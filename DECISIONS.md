@@ -5,3 +5,42 @@ Choices made where the brief left room. One line each: decision — why.
 ## Ops brief of 10–11 Dec 2026
 - The test guard is a `before_tests` hook that refuses any site but tests.localhost — Frappe runs it for
   `--app` and `--module` runs alike, before any test module is imported.
+- Fresh-install failure is in vertex_inventory, not here: its `required_apps = ["vertex_outreach"]` makes
+  Frappe look the bare name up on GitHub (frappe/ and erpnext/ orgs) and raise InvalidRemoteException.
+  Inventory must say "Phillip-mulindwa/vertex_outreach" (no network call). Noted for the inventory session;
+  this app keeps no required_apps.
+
+## A2 lifecycle, recompute, numbers
+- The lifecycle lives in vertex_outreach/lifecycle.py as pure functions of a company's facts — so the rules
+  are readable and tested without a database.
+- New read-only fields on Outreach Contact hold what recompute works out: lifecycle_stage, next_step,
+  next_step_due, todo_group, whatsapp_group, responding, met_on, snoozed_until, recomputed_on — additive, no
+  existing field changes, so nothing to migrate back.
+- company_status is NOT rewritten by recompute — it also carries the pool's and the import's "Needs
+  follow-up" markers that lists depend on. It stays the recorded status and counts as evidence;
+  lifecycle_stage is the derived stage pages read.
+- The stored stage is a floor: evidence that reads lower never moves a company back. Operations correct a
+  stage backwards only after correcting the evidence (cancel the win, change the meeting).
+- Merged = a record grouped under another (company_group): the existing grouping is the merge.
+- Recompute runs synchronously in the after-change hook (not before_commit), so a button's reply already has
+  the new values, and it works inside tests (which never commit). A per-request set stops it re-entering for
+  the same company when its own Company Event fires the hook.
+- Deletes use after_delete instead of on_trash, so the deleted record no longer counts.
+- Recompute closes stale Needs Checking items on every change, except while an answer is being saved
+  (the answer closes what it answers itself and keeps them for Undo) or a re-check is closing items. A
+  newly raised item is never closed on the spot (Needs Checking changes don't trigger a recompute).
+- The scheduled re-check is now behind Outreach Settings "Auto re-check" (default OFF; it used to run on
+  live unconditionally). Off, it previews and records the counts.
+- A nightly job runs the numbers check, then recomputes every company (To do groups and due dates move
+  with the date). It closes items only while Auto re-check is on.
+- The numbers check compares: stored lifecycle fields vs the records; the Ops Dashboard's cached payload vs a
+  fresh build; the portfolio's signed counts vs stored stages; open Needs Checking per team on the dashboard
+  vs My Work.
+- Two counts that disagreed were made one: the dashboard's "Signed, no portal" now reads the portfolio's
+  "Signed, portal pending" (it used Partner Wins only), and its open Needs Checking per team now leaves out
+  companies hidden as "Not a company", like My Work.
+- "Signed, no portal" on the dashboard counts stored lifecycle_stage = "SLA signed" (one indexed count);
+  reading the whole portfolio doubled the dashboard's time. The numbers check keeps it equal to the portfolio.
+- The test fixture (operations/demo.setup_staff) now sets Team 1's team_lead on the Team record when empty:
+  on a fresh site nothing else did, and every page reads the lead from Team (P9). Earlier runs passed only
+  because vertex.localhost already had one.

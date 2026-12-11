@@ -16,7 +16,7 @@ undo, and:
   so open pages refresh their numbers by themselves (public/js/live.js). One event per commit;
   the pages debounce bursts.
 
-Bulk imports skip it per row and clear the totals once at the end, as before."""
+Bulk imports skip it per row and call recompute.recompute_many once at the end."""
 
 import frappe
 
@@ -39,10 +39,15 @@ def _bulk() -> bool:
 		or frappe.flags.in_install)
 
 
-def touch(lead: str | None, what: str = ""):
-	"""Record that `lead`'s company changed: clear what depends on it now and after the commit."""
+def touch(lead: str | None, what: str = "", recompute: bool = True):
+	"""Record that `lead`'s company changed: work its derived fields out again (central/recompute.py),
+	and clear what depends on it now and after the commit."""
 	if not lead or _bulk():
 		return
+	if recompute:
+		from vertex_outreach.central.recompute import recompute_company
+
+		recompute_company(lead)
 	from vertex_outreach.operations import metrics
 
 	changed = getattr(frappe.local, "vo_changed", None)
@@ -97,7 +102,7 @@ def notify(changed: dict[str, set]):
 
 def _answered(doctype: str, doc, method):
 	"""Close the open needs-checking items this change has answered (central/actions.py)."""
-	if method == "on_trash" or _bulk():
+	if method in ("on_trash", "after_delete") or _bulk():
 		return
 	from vertex_outreach.central import actions
 
@@ -105,7 +110,13 @@ def _answered(doctype: str, doc, method):
 
 
 def on_company(doc, method=None):
-	touch(doc.name, "company")
+	if method != "after_delete" and not _bulk():
+		from vertex_outreach.central.recompute import recompute_company
+
+		# keep the caller's copy in step, so a second save doesn't write old values back
+		for field, value in recompute_company(doc.name).items():
+			doc.set(field, value)
+	touch(doc.name, "company", recompute=method == "after_delete")
 	if doc.get("company_group"):
 		touch(doc.company_group, "company")
 	_answered("Outreach Contact", doc, method)
@@ -127,4 +138,5 @@ def on_event(doc, method=None):
 
 
 def on_check(doc, method=None):
-	touch(doc.get("lead"), "check")
+	# an item opened or answered changes counts, not the company: a new item is never closed on the spot
+	touch(doc.get("lead"), "check", recompute=False)

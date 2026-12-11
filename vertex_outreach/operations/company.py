@@ -278,19 +278,6 @@ def search(query: str | None = None, limit: int = MAX_RESULTS) -> dict:
 # -------------------------------------------------------------------------------------
 
 
-def _stage_of(stored: list[str], held: bool, sla: bool, portal: bool) -> str:
-	"""The furthest of the stored stages and what the records show."""
-	found = [s for s in stored if s in STAGES]
-	if portal:
-		found.append(PORTAL_ACTIVE)
-	if sla:
-		found.append(STAGE_SLA)
-	if held:
-		found.append(MEETING_HELD)
-	best = max(found, key=STAGES.index, default="")
-	return best or PROSPECT
-
-
 def _counts(win) -> bool:
 	return (not win.removed_from_source and not win.duplicate_of
 		and (win.review_status or "") not in NOT_COUNTED)
@@ -314,7 +301,7 @@ def _load(mains) -> tuple[dict, dict, dict, dict]:
 	contacts = {
 		c.name: c
 		for c in frappe.get_all(CONTACT, filters={"name": ["in", every or [""]]},
-			fields=["name", "organization", "email", "whatsapp", "country", "whatsapp_country", "partner_stage",
+			fields=["name", "organization", "email", "whatsapp", "country", "whatsapp_country", "partner_stage", "lifecycle_stage",
 				"company_group", "claimed_on", "last_contacted_on", "domain", "creation", *COMPANY_FIELDS])
 	}
 	main_of = {m: main for main in mains for m in groups.get(main, [main])}
@@ -347,7 +334,6 @@ def _dates(meetings: list, won: list, records: list) -> list:
 
 def _summary(main: str, records: list, meetings: list, won: list, labels: dict, user_teams: dict) -> dict:
 	counted = [w for w in won if _counts(w)]
-	held = any(m.status == DONE and not m.removed_from_source for m in meetings)
 	first = records[0]
 	# the company's owner (Team, Operations, Unassigned); records from before owners: the old rule
 	team = first.owner_team or ("" if first.owner_type in (OPERATIONS, UNASSIGNED) and first.vertex_id else
@@ -361,8 +347,8 @@ def _summary(main: str, records: list, meetings: list, won: list, labels: dict, 
 		"company": first.organization or next((r.organization for r in records if r.organization), "") or "",
 		"email": first.email or next((r.email for r in records if r.email), "") or "",
 		"country": next((r.country or r.whatsapp_country for r in records if r.country or r.whatsapp_country), "") or "",
-		"stage": _stage_of([r.partner_stage for r in records], held,
-			any(w.win_type == SLA_SIGNED for w in counted), any(w.win_type == PORTAL_GIVEN for w in counted)),
+		# the one lifecycle (vertex_outreach/lifecycle.py), worked out by central/recompute.py
+		"stage": first.lifecycle_stage or "New",
 		"team": team,
 		"team_label": labels.get(team, team) if team else "",
 		"last_activity": str(max(dates)) if dates else None,

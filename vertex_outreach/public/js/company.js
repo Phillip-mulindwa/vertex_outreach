@@ -37,8 +37,12 @@ frappe.provide("vertex_outreach");
 	// a search result: shown in place on the company page, in the panel anywhere else
 	const pick = (id) => (frappe.get_route()[0] === "vertex-company" ? route_to(id) : vertex_outreach.open_company(id));
 
-	const STAGE_PILL = { Prospect: "off", "Meeting held": "warn", "SLA signed": "in", "Portal active": "in" };
-	vertex_outreach.stage_pill = (stage) => `<span class="vx-pill ${STAGE_PILL[stage] || "off"}">${esc(__(stage || "Prospect"))}</span>`;
+	// the lifecycle's stages (vertex_outreach/lifecycle.py)
+	const STAGE_PILL = {
+		New: "off", Contacted: "off", Responding: "warn", Met: "warn", "Following up": "warn", "SLA sent": "warn",
+		"SLA signed": "in", "Portal active": "in", Declined: "miss", "Do Not Contact": "miss", "Not a company": "miss", Merged: "off",
+	};
+	vertex_outreach.stage_pill = (stage) => `<span class="vx-pill ${STAGE_PILL[stage] || "off"}">${esc(__(stage || "New"))}</span>`;
 
 	// The search box. opts: { placeholder, compact }. Returns the jQuery element.
 	vertex_outreach.company_search = function ($parent, opts = {}) {
@@ -74,7 +78,7 @@ frappe.provide("vertex_outreach");
 						(r, i) => `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
 							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
-							<span class="vx-cs-side"><span class="vx-pill ${r.owner_kind === "assigned" ? "warn" : r.owner_kind === "unassigned" ? "miss" : "in"}">${esc(__(r.company_status || r.stage || "New"))}</span>
+							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}
 								<small>${esc([r.owner_line, (r.also_met_by || []).length ? __("Also met by: {0}", [r.also_met_by.join(", ")]) : "", r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
 						</a>`
 					)

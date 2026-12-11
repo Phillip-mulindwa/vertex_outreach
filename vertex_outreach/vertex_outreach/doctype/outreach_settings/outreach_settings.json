@@ -20,7 +20,15 @@
   "standings_red_places",
   "column_break_standings",
   "standings_on_pace",
-  "standings_amber_when_on_pace"
+  "standings_amber_when_on_pace",
+  "checks_section",
+  "auto_recheck",
+  "last_recheck_on",
+  "last_recheck_result",
+  "checks_column",
+  "last_numbers_check_on",
+  "last_numbers_check_differences",
+  "last_numbers_check_result"
  ],
  "fields": [
   {
@@ -129,6 +137,54 @@
    "label": "Show an on-pace team in a red place as amber",
    "default": "1",
    "description": "So a team meeting its goal is never shown as failing."
+  },
+  {
+   "fieldname": "checks_section",
+   "fieldtype": "Section Break",
+   "label": "Automatic checks",
+   "description": "Risky automatic behaviour stays off until Operations have looked at the preview."
+  },
+  {
+   "fieldname": "auto_recheck",
+   "fieldtype": "Check",
+   "label": "Auto re-check",
+   "default": "0",
+   "description": "Once a day, close the Needs Checking items the records have already answered. Off: the daily run only previews."
+  },
+  {
+   "fieldname": "last_recheck_on",
+   "fieldtype": "Datetime",
+   "label": "Last re-check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_recheck_result",
+   "fieldtype": "Small Text",
+   "label": "Last re-check result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checks_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_numbers_check_on",
+   "fieldtype": "Datetime",
+   "label": "Last numbers check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_numbers_check_differences",
+   "fieldtype": "Int",
+   "label": "Differences found",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_numbers_check_result",
+   "fieldtype": "Long Text",
+   "label": "Last numbers check result",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "index_web_pages_for_search": 0,

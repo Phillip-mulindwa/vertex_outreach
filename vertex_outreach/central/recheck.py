@@ -114,9 +114,12 @@ def reason_for(item, f, meetings: dict, contacts: dict, sla_sent: dict) -> str |
 	return None
 
 
-def find(limit: int | None = None) -> list[dict]:
-	"""[{name, lead, main, kind, reason}] of the open items that are no longer true."""
-	rows = A.open_rows(limit=limit or 100_000)
+def find(limit: int | None = None, leads: list[str] | None = None) -> list[dict]:
+	"""[{name, lead, main, kind, reason}] of the open items that are no longer true (leads: only these
+	companies, given by their main records; recompute_company uses it)."""
+	if leads is not None:
+		leads = list(leads) + frappe.get_all(CONTACT, filters={"company_group": ["in", list(leads) or [""]]}, pluck="name")
+	rows = A.open_rows(leads=leads, limit=limit or 100_000)
 	if not rows:
 		return []
 	# the group's main record for each item, read in one query
@@ -168,22 +171,37 @@ def recheck(dry_run: bool = False, limit: int | None = None) -> dict:
 	found = find(limit)
 	by_kind = Counter(f["kind"] for f in found)
 	by_reason = Counter(re.sub(r" on \d\d/\d\d/\d{4}$", "", f["reason"]) for f in found)
-	closed = []
-	if not dry_run:
-		for i, item in enumerate(found, 1):
-			doc = frappe.get_doc(CHECK, item["name"])
-			if doc.status != "Open":  # answered meanwhile
-				continue
-			why = _("Closed automatically: {0}").format(item["reason"])
-			A._close(doc, CHECK_RESOLVED, "Closed automatically", why, "", None)
-			log_event(item["main"] or item["lead"], CLOSED_EVENT,
-				f"{doc.vertex_id or doc.name}: {doc.problem or ''}"[:500], why)
-			closed.append(doc.name)
-			if i % BATCH == 0:
-				_commit()
-		_commit()
+	closed = [] if dry_run else close(found, commit=True)
 	return {"open": open_count, "closing": len(found), "by_kind": dict(by_kind.most_common()),
 		"by_reason": dict(by_reason.most_common()), "closed": closed, "items": found}
+
+
+def close(found: list[dict], commit: bool = False) -> list[str]:
+	"""Close these items (from find), each with a Company Event giving the reason. This only changes
+	Needs Checking items and writes Company Events: nothing else (a test proves it)."""
+	closed = []
+	frappe.flags.vo_closing_items = True
+	try:
+		_close_each(found, closed, commit)
+	finally:
+		frappe.flags.vo_closing_items = False
+	if commit:
+		_commit()
+	return closed
+
+
+def _close_each(found: list[dict], closed: list[str], commit: bool):
+	for i, item in enumerate(found, 1):
+		doc = frappe.get_doc(CHECK, item["name"])
+		if doc.status != "Open":  # answered meanwhile
+			continue
+		why = _("Closed automatically: {0}").format(item["reason"])
+		A._close(doc, CHECK_RESOLVED, "Closed automatically", why, "", None)
+		log_event(item["main"] or item["lead"], CLOSED_EVENT,
+			f"{doc.vertex_id or doc.name}: {doc.problem or ''}"[:500], why)
+		closed.append(doc.name)
+		if commit and i % BATCH == 0:
+			_commit()
 
 
 def _commit():
@@ -191,6 +209,22 @@ def _commit():
 		frappe.db.commit()  # noqa: nosemgrep
 
 
+def auto_on() -> bool:
+	return bool(frappe.db.get_single_value("Outreach Settings", "auto_recheck"))
+
+
 def daily():
-	"""scheduler: the daily re-check."""
-	recheck()
+	"""scheduler: the daily re-check. Closes items only while Outreach Settings' "Auto re-check" is on;
+	otherwise it previews (closes nothing) and records what it would have closed."""
+	result = recheck(dry_run=not auto_on())
+	remember(result, preview=not auto_on())
+
+
+def remember(result: dict, preview: bool):
+	"""Keep the last run's counts on Outreach Settings (System health shows them)."""
+	what = _("Preview: would close {0} of {1} open items").format(result["closing"], result["open"]) if preview else \
+		_("Closed {0} of {1} open items").format(len(result["closed"]), result["open"])
+	kinds = ", ".join(f"{k}: {n}" for k, n in result["by_kind"].items())
+	frappe.db.set_single_value("Outreach Settings", {"last_recheck_on": frappe.utils.now_datetime(),
+		"last_recheck_result": f"{what}" + (f" ({kinds})" if kinds else "")})
+	_commit()
