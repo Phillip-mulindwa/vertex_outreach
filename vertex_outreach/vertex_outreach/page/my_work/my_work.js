@@ -18,7 +18,11 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const ANSWERS_PAGE = 10;
 	// answers_shown: how many "Needs your answer" items are on screen (10 at a time); kept when the
 	// numbers refresh by themselves
-	const state = { home: null, view: "home", tab: "companies", answers_shown: ANSWERS_PAGE };
+	// todo: the last To do page (central/todo.py); todo_chip and todo_shown are kept across refreshes so
+	// nothing moves; resolved: answers of the last 10 minutes, with Undo ("Recently resolved")
+	const state = { home: null, view: "home", tab: "companies", answers_shown: ANSWERS_PAGE, todo: null, todo_chip: null, todo_shown: ANSWERS_PAGE, resolved: [] };
+	const T = "vertex_outreach.central.todo.";
+	const UNDO_MS = 10 * 60 * 1000;
 
 	const call = (method, args = {}, opts = {}) =>
 		frappe.call({ method: Q + method, args, ...opts }).then((r) => r && r.message);
@@ -51,17 +55,15 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		state.view = "home";
 		const sent = !!d.report_at;
 		const goal = d.goal && d.goal.main;
-		const answers = d.work ? d.work.checks_count : 0;
+		const answers = state.todo ? state.todo.all : 0;
 		$main.html(`
 			<section class="vx-s-hello">
 				<h1>${ui.greeting_html()}</h1>
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
 					${report_line(d, sent)}
-					${answers ? `<a href="#vx-s-answers" class="vx-s-answer-link" data-answer-link>${esc(answers === 1 ? __("1 needs your answer") : __("{0} need your answer", [answers]))}</a>` : ""}</p>
+					<a href="#vx-s-todo" class="vx-s-answer-link" data-answer-link ${answers ? "" : "hidden"}>${esc(todo_count_text(answers))}</a></p>
 			</section>
-			${d.work ? answers_html(d.work) : ""}
-			${d.portfolio ? portfolio_html(d.portfolio) : ""}
-			${d.devices ? devices_html(d.devices) : ""}
+			${d.work ? `<section class="vx-s-work vx-s-todo" id="vx-s-todo" aria-labelledby="vx-s-todo-h">${state.todo ? todo_html(state.todo) : ui.skeleton(3)}</section>` : ""}
 			${d.can.search ? `<section class="vx-s-find" aria-label="${__("Find a company")}"></section>` : ""}
 			<section class="vx-s-actions" aria-label="${__("What do you want to do?")}">
 				${
@@ -77,6 +79,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			</section>
 			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
 			${d.work ? work_html(d.work) : ""}
+			${d.portfolio ? portfolio_html(d.portfolio) : ""}
+			${d.devices ? devices_html(d.devices) : ""}
 			${d.targets ? targets_html(d) : ""}
 			${d.can.standings ? `<section class="vx-s-standings" aria-label="${__("Team standings")}">${ui.skeleton(3)}</section>` : ""}
 			${goal ? goal_html(d.goal) : d.goal ? `<section class="vx-s-goal"><p class="vx-s-empty vx-muted">${__("No goals set yet")}</p></section>` : ""}
@@ -99,17 +103,9 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 					<div class="vx-pf-n"><button type="button" class="vx-linkbtn tn vo-pf-card" data-owner="${esc(p.owner)}" data-bucket="${k}">${p.card[k]}</button>${plus}</div></li>`;
 			})
 			.join("");
-		const todo = p.todo.length
-			? `<ul class="vx-s-list">${p.todo
-					.slice(0, 50)
-					.map((t) => `<li><span class="vx-s-what"><span class="tn vx-id">${esc(t.vertex_id)}</span> ${vertex_outreach.company_link(t.company, t.id)}
-						<small>${esc(t.text)}</small></span></li>`)
-					.join("")}</ul>${p.todo.length > 50 ? `<p class="vx-s-small">${esc(__("{0} more on the Team portfolio page.", [p.todo.length - 50]))}</p>` : ""}`
-			: `<p class="vx-s-empty vx-muted">${__("Nothing to do right now.")}</p>`;
 		return `<section class="vx-s-portfolio" aria-label="${__("Our portfolio")}">
 			<h2>${__("Our portfolio")} <small>${esc(p.label)} · ${__("Updated {0}", [esc(p.updated)])}</small></h2>
 			<div class="vx-pf-card"><ul class="vx-pf-lines">${lines}</ul></div>
-			<h2>${__("To do")}</h2>${todo}
 			<p class="vx-s-small"><a href="/app/vertex-portfolio">${__("Open the Team portfolio")}</a></p>
 		</section>`;
 	}
@@ -248,46 +244,156 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		return parts.join("");
 	}
 
-	// "Needs your answer", at the top of the page: highest severity first, 10 at a time, each a
-	// plain question about one company with the buttons that answer it
-	function answers_html(w) {
-		if (!w.checks_count) return "";
-		const shown = w.checks.slice(0, state.answers_shown);
-		const more_here = w.checks.length - shown.length;
-		const after = w.checks_count - w.checks.length;
-		return `<section class="vx-s-work vx-s-answers" id="vx-s-answers" aria-labelledby="vx-s-answers-h">
-			<h2 id="vx-s-answers-h">${__("Needs your answer")} <span class="vx-cp-count" data-answer-count>${w.checks_count}</span></h2>
-			<p class="vx-s-small">${__("Answer each one with a button. It is saved with your name, and you can undo it for 10 minutes.")}</p>
-			${vertex_outreach.checks_list_html(shown)}
-			${more_here > 0 ? `<button type="button" class="vx-s-btn vx-s-more" data-answers-more>${esc(__("Show {0} more", [Math.min(ANSWERS_PAGE, more_here)]))}</button>` : ""}
-			${!more_here && after > 0 ? `<p class="vx-s-small">${esc(__("{0} more after these. They move up as you answer.", [after]))}</p>` : ""}
-		</section>`;
+	// The one To do (central/todo.py), right after the greeting: one card per company, name first, with
+	// its questions, its next journey step, a no-show or an SLA waiting; chips filter it; 10 at a time
+	function todo_count_text(n) {
+		return n === 1 ? __("1 company to do") : __("{0} companies to do", [n]);
 	}
-	$main.on("click", "[data-answers-more]", () => {
-		state.answers_shown += ANSWERS_PAGE;
-		const w = state.home && state.home.work;
-		if (w) $main.find(".vx-s-answers").replaceWith(answers_html(w));
+
+	function todo_card_html(c) {
+		const due = c.due_words ? `<small class="${c.overdue ? "vx-bad" : "vx-muted"}">${c.overdue ? __("Overdue since {0}", [esc(c.due_words)]) : __("Due {0}", [esc(c.due_words)])}</small>` : "";
+		const ns = c.no_show
+			? `<div class="vx-td-line"><b>${__("No-show on {0}", [esc(ui.uk_date(c.no_show.date))])}</b>
+				<div class="vx-row-btns"><button type="button" class="vx-s-btn" data-td-rebook="${esc(c.id)}">${__("Rebooked")}</button>
+				<button type="button" class="vx-s-btn ghost" data-td-no="${esc(c.id)}">${__("Not interested")}</button>
+				<button type="button" class="vx-s-btn ghost" data-td-later="${esc(c.id)}">${__("Try again later")}</button></div></div>`
+			: "";
+		const sla = c.sla_waiting
+			? `<div class="vx-td-line"><b>${__("SLA sent, no reply yet")}</b>
+				<div class="vx-row-btns"><button type="button" class="vx-s-btn" data-td-chased="${esc(c.id)}">${__("Chased")}</button>
+				<button type="button" class="vx-s-btn ghost" data-td-signed="${esc(c.id)}">${__("Signed")}</button>
+				<button type="button" class="vx-s-btn ghost" data-td-no="${esc(c.id)}">${__("Not interested")}</button></div></div>`
+			: "";
+		// the journey's own buttons, except where the no-show or SLA line already asks the question
+		const j = c.journey && (c.no_show || c.sla_waiting) ? { ...c.journey, next: null } : c.journey;
+		return `<li class="vx-td-card" data-td="${esc(c.id)}">
+			<div class="vx-td-head">${vertex_outreach.company_link(c.company, c.id)} ${vertex_outreach.stage_pill(c.stage)}${vertex_outreach.whatsapp_badge({ stage: c.stage, whatsapp_group: c.whatsapp })} ${due}
+				${c.vertex_id ? `<small class="tn vx-id">${esc(c.vertex_id)}</small>` : ""}</div>
+			${ns}${sla}
+			<div class="vx-td-journey" data-td-journey="${esc(c.id)}">${vertex_outreach.journey_html(j, true)}</div>
+			${c.questions.length ? vertex_outreach.checks_list_html(c.questions, { company: false }) : ""}
+		</li>`;
+	}
+
+	function resolved_html() {
+		const now = Date.now();
+		state.resolved = state.resolved.filter((r) => now - r.at < UNDO_MS);
+		if (!state.resolved.length) return "";
+		return `<div class="vx-td-resolved" aria-label="${__("Recently resolved")}"><b>${__("Recently resolved")}</b>
+			<ul>${state.resolved
+				.map((r) => `<li>${esc(r.message)} <button type="button" class="vx-link" data-chk-undo="${esc(r.name)}">${__("Undo")}</button></li>`)
+				.join("")}</ul></div>`;
+	}
+
+	function todo_html(t) {
+		const chips = t.chips
+			.filter((c) => c.count || c.key === t.chip)
+			.map((c) => `<button type="button" class="vx-chip ${c.key === t.chip ? "on" : ""}" data-td-chip="${esc(c.key)}" aria-pressed="${c.key === t.chip}">${esc(c.label)} <span class="tn">${c.count}</span></button>`)
+			.join("");
+		const all = `<button type="button" class="vx-chip ${t.chip ? "" : "on"}" data-td-chip="" aria-pressed="${!t.chip}">${__("All")} <span class="tn">${t.all}</span></button>`;
+		const list = t.cards.length
+			? `<ul class="vx-s-list vx-td-list">${t.cards.map(todo_card_html).join("")}</ul>`
+			: `<p class="vx-s-empty">${t.chip ? __("Nothing here. Pick another filter or All.") : __("Nothing to do right now. New follow-ups appear here after each meeting.")}</p>`;
+		return `<h2 id="vx-s-todo-h">${__("To do")} <span class="vx-cp-count" data-answer-count>${t.all}</span></h2>
+			<div class="vx-chips" role="group" aria-label="${__("Filter")}">${all}${chips}</div>
+			${resolved_html()}
+			${list}
+			${t.more ? `<button type="button" class="vx-s-btn vx-s-more" data-td-more>${esc(__("Show {0} more", [Math.min(ANSWERS_PAGE, t.more)]))}</button>` : ""}`;
+	}
+
+	// Load (or refresh in place) the To do: same filter, same number shown, so nothing jumps
+	function load_todo() {
+		const $box = $main.find(".vx-s-todo");
+		if (!$box.length) return Promise.resolve();
+		return frappe
+			.call({ method: T + "get_todo", args: { chip: state.todo_chip || "", start: 0, limit: state.todo_shown }, type: "GET" })
+			.then((r) => {
+				const t = r && r.message;
+				if (!t || t.operations) return $box.remove();
+				state.todo = t;
+				if ($box.find(".modal.show").length || document.querySelector(".modal.show")) return; // never under an open dialog
+				$main.find(".vx-s-todo").html(todo_html(t));
+				const $link = $main.find("[data-answer-link]");
+				$link.text(todo_count_text(t.all)).prop("hidden", !t.all);
+				if (t.all) $(".vx-nav-count").contents().first().replaceWith(String(t.all));
+				else $(".vx-nav-count").remove();
+			});
+	}
+	$main.on("click", "[data-td-chip]", function () {
+		state.todo_chip = this.dataset.tdChip || null;
+		state.todo_shown = ANSWERS_PAGE;
+		ui.busy(this, load_todo);
 	});
+	$main.on("click", "[data-td-more]", function () {
+		state.todo_shown += ANSWERS_PAGE;
+		ui.busy(this, load_todo);
+	});
+	const todo_card = (id) => ((state.todo && state.todo.cards) || []).find((c) => c.id === id) || {};
+	const J = "vertex_outreach.central.journey.";
+	const todo_call = (btn, method, args) =>
+		ui.busy(btn, () => frappe.call({ method, args }).then((r) => {
+			const x = r && r.message;
+			if (x && x.message) toast(x.message);
+			$(document).trigger("vx:company-changed", [args.lead, method]);
+			return load_todo();
+		}));
+	$main.on("click", "[data-td-rebook]", function () {
+		const c = todo_card(this.dataset.tdRebook);
+		vertex_outreach.log_meeting({ ...(c.for_log_meeting || {}), meeting_type: "Follow-up" }, () => load_todo());
+	});
+	$main.on("click", "[data-td-later]", function () {
+		todo_call(this, J + "snooze", { lead: this.dataset.tdLater });
+	});
+	$main.on("click", "[data-td-no]", function () {
+		const btn = this;
+		frappe.confirm(__("Mark {0} not interested? It moves to Declined.", [esc(todo_card(btn.dataset.tdNo).company || "")]), () =>
+			todo_call(btn, J + "not_interested", { lead: btn.dataset.tdNo })
+		);
+	});
+	$main.on("click", "[data-td-chased]", function () {
+		todo_call(this, T + "sla_chased", { lead: this.dataset.tdChased });
+	});
+	$main.on("click", "[data-td-signed]", function () {
+		const lead = this.dataset.tdSigned;
+		const d = new frappe.ui.Dialog({
+			title: __("SLA signed"),
+			fields: [{ fieldname: "win_date", fieldtype: "Date", label: __("Signed on"), default: frappe.datetime.get_today(), reqd: 1 }],
+			primary_action_label: __("Save"),
+			primary_action(v) {
+				todo_call(d.get_primary_btn(), J + "do_next_step", { lead, step: "SLA signed", win_date: v.win_date }).then(() => d.hide());
+			},
+		});
+		ui.dialog(d).show();
+	});
+	// the journey buttons on each card (Next step, Snooze, Not interested): the card's company
+	const card_of = (el) => $(el).closest("[data-td-journey]").attr("data-td-journey") || null;
+	vertex_outreach.bind_journey(
+		$main,
+		card_of,
+		(el) => ({ ...(todo_card(card_of(el)).for_log_meeting || {}), meeting_type: "Second" }),
+		() => load_todo()
+	);
 	$main.on("click", "[data-answer-link]", (e) => {
 		e.preventDefault();
-		const el = document.getElementById("vx-s-answers");
+		const el = document.getElementById("vx-s-todo");
 		if (el) {
 			el.scrollIntoView({ block: "start" });
 			const first = el.querySelector("button");
 			if (first) first.focus({ preventScroll: true });
 		}
 	});
-	// the count goes down as each one is answered, before the page reloads
-	$(document).off("vx:checks-changed.mywork").on("vx:checks-changed.mywork", () => {
-		const w = (state.home && state.home.work) || {};
-		const done = $main.find(".vx-s-answers .vx-chk-done").length;
-		const left = Math.max(0, (w.checks_count || 0) - done);
-		$main.find("[data-answer-count]").text(left);
-		$main.find("[data-answer-link]").text(left === 1 ? __("1 needs your answer") : __("{0} need your answer", [left]));
-		if (left) $(".vx-nav-count").contents().first().replaceWith(String(left));
-		else $(".vx-nav-count").remove();
+	// each answer goes on "Recently resolved" with Undo for 10 minutes; the card list refreshes in place
+	$(document).off("vx:check-answered.mywork").on("vx:check-answered.mywork", (e, name, message) => {
+		state.resolved.unshift({ name, message, at: Date.now() });
 	});
-	vertex_outreach.bind_checks($main, (name) => (((state.home && state.home.work) || {}).checks || []).find((c) => c.name === name), () => load());
+	$(document).off("vx:check-undone.mywork").on("vx:check-undone.mywork", (e, name) => {
+		state.resolved = state.resolved.filter((r) => r.name !== name);
+	});
+	vertex_outreach.bind_checks(
+		$main,
+		(name) => ((state.todo && state.todo.cards) || []).flatMap((c) => c.questions).find((q) => q.name === name),
+		() => load_todo()
+	);
 	$main.on("click", "a.vx-co-link", function (e) {
 		if (e.ctrlKey || e.metaKey) return;
 		e.preventDefault();
@@ -863,6 +969,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			state.home = d;
 			vertex_outreach.live.around($main, render_home);
 			load_standings();
+			load_todo();
 		});
 	}
 	wrapper.vo_my_work_reload = () => state.home && state.view === "home" && load();

@@ -60,16 +60,16 @@ def get_shell() -> dict:
 			"role": role_label(user),
 		},
 		"challenge": challenge(goals.london_today(), user),
-		# "Needs your answer" waiting for the person's team: a count beside My Work
+		# the companies on the person's To do (central/todo.py): a count beside My Work
 		"answers": _answers(user),
 	}
 
 
 def _answers(user: str) -> int:
-	from vertex_outreach.central import actions
+	from vertex_outreach.central import todo
 
 	try:
-		return actions.answer_count(user)
+		return todo.count(user)
 	except Exception:  # the rail never fails over a count
 		frappe.log_error(title="vertex_outreach answer count")
 		return 0

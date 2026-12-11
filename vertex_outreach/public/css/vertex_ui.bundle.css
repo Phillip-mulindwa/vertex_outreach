@@ -3270,3 +3270,46 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	background: #e3f3e8;
 	color: #1f7a45;
 }
+
+/* My Work's one To do (central/todo.py): one card per company */
+.vertex-ui .vx-chip.on {
+	background: #1f7a45;
+	color: #fff;
+	border-color: #1f7a45;
+}
+.vertex-ui .vx-td-list > li.vx-td-card {
+	display: block;
+	padding: 12px 14px;
+	border: 1px solid var(--vx-line-2, #e3e8e5);
+	border-radius: 10px;
+	margin-bottom: 10px;
+}
+.vertex-ui .vx-td-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px;
+	font-weight: 600;
+}
+.vertex-ui .vx-td-line {
+	margin: 8px 0;
+}
+.vertex-ui .vx-td-card .vx-chk-list {
+	margin-top: 6px;
+}
+.vertex-ui .vx-td-resolved {
+	font-size: 13px;
+	padding: 8px 12px;
+	background: var(--vx-line-2, #eef1ef);
+	border-radius: 8px;
+	margin-bottom: 10px;
+}
+.vertex-ui .vx-td-resolved ul {
+	margin: 4px 0 0;
+	padding-left: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.vertex-ui .vx-td-card {
+		transition: none;
+	}
+}

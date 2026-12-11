@@ -90,3 +90,14 @@ Choices made where the brief left room. One line each: decision — why.
 - Not interested sets company_status Declined (lifecycle reads it); refused once the SLA is signed.
 - The batch is limited to the two steps that need no date or dialog; each company is checked on its own and
   refusals are listed, never undoing the others (savepoint per company).
+
+## D My Work
+- The To do is built from the records on each load (team items + recompute's todo_group + recent no-shows);
+  only the journeys of the page shown are worked out. Ownership items stay with Operations, so the
+  Ownership chip only shows when it has something (it is hidden at 0).
+- A no-show counts until a later meeting is booked or held (30 days back); Try again later snoozes 3 days.
+- "Chased" records an outbound "SLA chased" event and snoozes 3 days; the 3/7-day chase dates still come
+  from when the SLA was sent.
+- Undo covers answers to questions (the existing 10-minute undo). Journey steps, Snooze and Not interested
+  have no one-click undo yet; Operations can correct them (noted for J/P7 follow-up).
+- The rail's count is the number of To do companies (30 s cache, none under tests).

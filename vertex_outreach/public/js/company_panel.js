@@ -195,37 +195,45 @@ frappe.provide("vertex_outreach");
 	// Run the journey buttons inside $root for company `id`; `done` after each
 	vertex_outreach.bind_journey = function ($root, get_id, get_log_values, done) {
 		const J = "vertex_outreach.central.journey.";
+		// get_id(el) / get_log_values(el): the company of the clicked button (a page shows one, My Work many)
+		let lead = null;
 		const after = (r) => {
 			const x = r && r.message;
 			if (x && x.message) frappe.show_alert({ message: esc(x.message), indicator: "green" }, 5);
-			$(document).trigger("vx:company-changed", [get_id(), "journey"]);
+			$(document).trigger("vx:company-changed", [lead, "journey"]);
 			done && done(x);
 		};
 		$root.on("click", "[data-next-step]", function () {
 			const step = this.dataset.nextStep;
-			const lead = get_id();
-			if (step === "Second meeting") return vertex_outreach.log_meeting(get_log_values() || {}, () => after());
+			const id = get_id(this);
+			if (!id) return;
+			lead = id;
+			if (step === "Second meeting") return vertex_outreach.log_meeting(get_log_values(this) || {}, () => after());
 			if (step === "SLA signed" || step === "Portal access") {
 				const d = new frappe.ui.Dialog({
 					title: step === "SLA signed" ? __("SLA signed") : __("Portal given"),
 					fields: [{ fieldname: "win_date", fieldtype: "Date", label: step === "SLA signed" ? __("Signed on") : __("Given on"), default: frappe.datetime.get_today(), reqd: 1 }],
 					primary_action_label: __("Save"),
 					primary_action(v) {
-						ui().busy(d.get_primary_btn(), () => frappe.call({ method: J + "do_next_step", args: { lead, step, win_date: v.win_date } }).then(after)).then(() => d.hide());
+						ui().busy(d.get_primary_btn(), () => frappe.call({ method: J + "do_next_step", args: { lead: id, step, win_date: v.win_date } }).then((r) => ((lead = id), after(r)))).then(() => d.hide());
 					},
 				});
 				return ui().dialog(d).show();
 			}
-			ui().busy(this, () => frappe.call({ method: J + "do_next_step", args: { lead, step } }).then(after));
+			ui().busy(this, () => frappe.call({ method: J + "do_next_step", args: { lead: id, step } }).then((r) => ((lead = id), after(r))));
 		});
 		$root.on("click", "[data-snooze]", function () {
-			ui().busy(this, () => frappe.call({ method: J + "snooze", args: { lead: get_id() } }).then(after));
+			lead = get_id(this);
+			if (lead) ui().busy(this, () => frappe.call({ method: J + "snooze", args: { lead } }).then(after));
 		});
 		$root.on("click", "[data-not-interested]", function () {
 			const btn = this;
-			frappe.confirm(__("Mark this company not interested? It moves to Declined."), () =>
-				ui().busy(btn, () => frappe.call({ method: J + "not_interested", args: { lead: get_id() } }).then(after))
-			);
+			const id = get_id(btn);
+			if (!id) return;
+			frappe.confirm(__("Mark this company not interested? It moves to Declined."), () => {
+				lead = id;
+				ui().busy(btn, () => frappe.call({ method: J + "not_interested", args: { lead: id } }).then(after));
+			});
 		});
 	};
 

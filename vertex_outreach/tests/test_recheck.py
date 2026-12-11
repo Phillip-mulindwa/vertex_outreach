@@ -75,7 +75,12 @@ class TestAnswersInSight(ChecksTestCase):
 		a, b = self.item(), self.item(lead=self.oak, kind="Follow-up", problem="No follow-up after the meeting")
 		self.item(kind="Ownership", problem="Two teams claim it")  # Operations only: not counted for the team
 		self.assertEqual(self.as_user(self.tess, X.answer_count), 2)
-		self.assertEqual(self.as_user(self.tess, shell.get_shell)["answers"], 2)
+		# the rail counts the companies on the To do (central/todo.py), these two among them
+		from vertex_outreach.central import todo
+
+		cards = self.as_user(self.tess, todo.get_todo, limit=50)
+		self.assertEqual(self.as_user(self.tess, shell.get_shell)["answers"], cards["all"])
+		self.assertTrue({self.africo, self.oak} <= {c["id"] for c in cards["cards"]})
 		self.assertEqual(self.as_user(self.dina, X.answer_count), 0)  # Operations use the Fix list
 		self.answer(self.tess, a, "signed")
 		R.recheck()  # an automatic close is not someone clearing theirs
@@ -96,7 +101,11 @@ class TestAnswersInSight(ChecksTestCase):
 
 		js = (Path(__file__).resolve().parents[1] / "vertex_outreach" / "page" / "my_work" / "my_work.js").read_text()
 		home = js[js.index("function render_home()"):js.index("// Our portfolio")]
-		self.assertLess(home.index("answers_html(d.work)"), home.index("portfolio_html(d.portfolio)"))
-		self.assertLess(home.index("answers_html(d.work)"), home.index('class="vx-s-actions"'))
+		# the one To do comes right after the greeting, before the buttons and everything else (D1, D4)
+		todo = home.index('class="vx-s-work vx-s-todo"')
+		self.assertLess(home.index('class="vx-s-hello"'), todo)
+		for later in ('class="vx-s-actions"', "portfolio_html(d.portfolio)", "targets_html(d)", "devices_html(d.devices)",
+			"recent_html(d.recent)"):
+			self.assertLess(todo, home.index(later), later)
 		self.assertIn("const ANSWERS_PAGE = 10;", js)
 		self.assertIn("data-answer-link", home)

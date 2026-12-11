@@ -1,0 +1,95 @@
+# Copyright (c) 2026, Vertex International Recruitment and contributors
+# For license information, please see license.txt
+
+"""My Work's one To do (workstream D): one card per company with its questions, its next step and its
+no-show; filter chips with counts; 10 at a time in a stable order; doing the work takes the card away."""
+
+import frappe
+from frappe.utils import add_days
+
+from vertex_outreach import lifecycle as L
+from vertex_outreach.central import journey, todo
+from vertex_outreach.central.recompute import today
+from vertex_outreach.tests.test_recompute import CONTACT, RecomputeTestCase
+
+
+class TestTodo(RecomputeTestCase):
+	def as_user(self, user, fn, *args, **kwargs):
+		frappe.set_user(user)
+		try:
+			return fn(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def todo(self, user=None, **kwargs):
+		return self.as_user(user or self.tess, todo.get_todo, **kwargs)
+
+	def mine(self, out):
+		return next((c for c in out["cards"] if c["id"] == self.co), None)
+
+	def test_one_card_per_company_with_its_question_and_its_next_step(self):
+		self.held(self.co)
+		self.item(lead=self.co)
+		self.item(lead=self.co, kind="Data problem", problem="Country is missing", severity="Low")
+		out = self.todo()
+		cards = [c for c in out["cards"] if c["id"] == self.co]
+		self.assertEqual(len(cards), 1)
+		card = cards[0]
+		self.assertEqual(len(card["questions"]), 2)
+		self.assertEqual(card["step"], L.STEP_EMAIL)
+		self.assertEqual(card["group"], L.DUE_TODAY)
+		self.assertEqual(card["journey"]["next"]["step"], L.STEP_EMAIL)
+		self.assertIn("due_today", card["chips"])
+		self.assertIn("data", card["chips"])
+
+	def test_doing_the_step_takes_it_off_due_today(self):
+		self.held(self.co)
+		self.as_user(self.tess, journey.do_next_step, self.co, L.STEP_EMAIL)
+		card = self.mine(self.todo())
+		self.assertNotEqual(card and card["step"], L.STEP_EMAIL)
+		self.assertNotIn("due_today", (card or {}).get("chips", []))
+
+	def test_a_no_show_waits_to_be_rebooked_and_goes_once_it_is(self):
+		self.held(self.co, day=add_days(today(), -2), status="No-show")
+		card = self.mine(self.todo(chip="no_shows"))
+		self.assertTrue(card and card["no_show"])
+		self.held(self.co, day=add_days(today(), 3), status="Upcoming")  # rebooked
+		self.assertIsNone(self.mine(self.todo(chip="no_shows")))
+
+	def test_try_again_later_hides_a_no_show_for_now(self):
+		self.held(self.co, day=add_days(today(), -2), status="No-show")
+		self.as_user(self.tess, journey.snooze, self.co)
+		self.assertIsNone(self.mine(self.todo(chip="no_shows")))
+
+	def test_chips_filter_and_count_and_pages_are_stable(self):
+		for n in range(12):
+			lead = frappe.get_doc({"doctype": CONTACT, "organization": f"Page Co {n:02d}",
+				"email": f"hi{n}@pageco-vo.example", "owner_type": "Team", "owner_team": "Team 1",
+				"owner_basis": "Assigned"}).insert(ignore_permissions=True).name
+			self.item(lead=lead, kind="Data problem", problem="Country is missing", severity="Low")
+		first = self.todo(chip="data")
+		self.assertEqual(len(first["cards"]), 10)
+		self.assertGreaterEqual(first["counts"]["data"], 12)
+		again = self.todo(chip="data")
+		self.assertEqual([c["id"] for c in first["cards"]], [c["id"] for c in again["cards"]])
+		rest = self.todo(chip="data", start=10)
+		self.assertFalse({c["id"] for c in rest["cards"]} & {c["id"] for c in first["cards"]})
+
+	def test_another_teams_company_is_not_on_the_list(self):
+		self.held(self.co)
+		self.assertIsNone(self.mine(self.todo(self.chloe)))
+
+	def test_operations_use_the_fix_list(self):
+		self.assertTrue(self.todo(self.dina)["operations"])
+
+	def test_chasing_an_sla_records_it_and_waits(self):
+		self.held(self.co, whatsapp_group_created=1)
+		frappe.db.set_value(CONTACT, self.co, {"sla_status": "Sent", "sla_first_sent": add_days(today(), -4)})
+		from vertex_outreach.central.recompute import recompute_company
+
+		recompute_company(self.co)
+		card = self.mine(self.todo(chip="slas"))
+		self.assertTrue(card and card["sla_waiting"])
+		self.as_user(self.tess, todo.sla_chased, self.co)
+		self.assertTrue(frappe.db.exists("Company Event", {"lead": self.co, "event_type": "SLA chased"}))
+		self.assertEqual(frappe.db.get_value(CONTACT, self.co, "todo_group"), L.WAITING)

@@ -45,6 +45,7 @@ frappe.provide("vertex_outreach");
 			`<div class="vx-chk-body"><span>${esc(message)}</span> <button type="button" class="vx-link" data-chk-undo="${esc(name)}">${__("Undo")}</button></div>`
 		);
 		setTimeout(() => $li.find("[data-chk-undo]").remove(), UNDO_MS);
+		$(document).trigger("vx:check-answered", [name, message]);
 		$(document).trigger("vx:checks-changed", [name]);
 		reload && setTimeout(reload, 1200);
 	}
@@ -63,6 +64,7 @@ frappe.provide("vertex_outreach");
 			frappe.call({ method: A + "undo_needs_checking", args: { name } }).then((r) => {
 				if (!r || !r.message) return;
 				frappe.show_alert({ message: esc(r.message.message), indicator: "blue" }, 4);
+				$(document).trigger("vx:check-undone", [name]);
 				$(document).trigger("vx:checks-changed", [name]);
 				reload && reload();
 			});

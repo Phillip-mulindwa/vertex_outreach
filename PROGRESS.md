@@ -64,7 +64,14 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [x] C7 the step is the same Meeting Log flag the metrics and the daily report pre-fill already count
 
 ## D. My Work
-- [ ] D1 one To do  - [ ] D2 no-show / SLA actions  - [ ] D3 in-place counts + undo strip  - [ ] D4 compact rest
+- [x] D1 central/todo.py + My Work: one To do right after the greeting, one card per company (questions,
+  journey with Next step, no-show, SLA waiting), chips with counts, 10 + Show more, stable order; replaces
+  "Needs your answer" and the portfolio's own To do; the rail counts the same companies
+- [x] D2 No-show: Rebooked (Log Meeting prefilled) / Not interested / Try again later; SLA sent, no reply:
+  Chased / Signed / Not interested
+- [x] D3 actions refresh only the To do in place (header and rail counts too; portfolio/targets follow the
+  realtime refresh); answers go on "Recently resolved" with Undo for 10 minutes
+- [x] D4 buttons, team work, portfolio, devices, targets, standings, goal and recently added sit below
 
 ## E. Needs Checking
 - [ ] E1 Edit dialog  - [ ] E2 Signed when signed  - [ ] E3 Credited to  - [ ] E4 stale re-check preview
