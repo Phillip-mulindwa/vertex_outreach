@@ -218,7 +218,8 @@ scheduler_events = {
 # Testing
 # -------
 
-# before_tests = "vertex_outreach.install.before_tests"
+# tests refuse to run on any site but tests.localhost
+before_tests = "vertex_outreach.tests.guard.only_on_test_site"
 
 # Overriding Methods
 # ------------------------------
