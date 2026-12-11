@@ -80,7 +80,8 @@ frappe.provide("vertex_outreach");
 					reload && reload();
 				});
 			}
-			if (action === "edit") return item.id && vertex_outreach.open_company(item.id);
+			// a real edit dialog (central/edit.py); the item closes itself once the edit answers it
+			if (action === "edit") return item.id && vertex_outreach.edit_company(item.id, () => reload && reload());
 			if (action === "resolve") {
 				return frappe.prompt({ fieldname: "note", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) => run(button, name, action, { note: v.note }), __("Resolve"), __("Save"));
 			}

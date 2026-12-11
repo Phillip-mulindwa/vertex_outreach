@@ -237,6 +237,61 @@ frappe.provide("vertex_outreach");
 		});
 	};
 
+	// Edit company (central/edit.py): one pre-filled dialog; statuses never move back (Operations may, with a
+	// reason); contacts one per line, removing a line removes it; saved in one call
+	vertex_outreach.edit_company = function (id, done, opts = {}) {
+		const E = "vertex_outreach.central.edit.";
+		frappe.call({ method: E + "get_edit", args: { lead: id }, type: "GET" }).then((r) => {
+			const x = r && r.message;
+			if (!x) return;
+			const v = x.values;
+			const sel = (field, label) => ({ fieldname: field, fieldtype: "Select", label, options: x.options[field].join("\n"), default: v[field] });
+			const d = new frappe.ui.Dialog({
+				title: __("Edit company"),
+				fields: [
+					{ fieldname: "organization", fieldtype: "Data", label: __("Company name"), reqd: 1, default: v.organization },
+					{ fieldname: "country", fieldtype: "Link", options: "Country", label: __("Country"), default: v.country },
+					{ fieldname: "contacts", fieldtype: "Small Text", label: __("Emails and WhatsApp numbers, one per line"), default: x.contacts,
+						description: __("Remove a line to remove it. Numbers with their country code, like +256 772 123456.") },
+					{ fieldtype: "Column Break" },
+					sel("company_status", __("Status")),
+					sel("sla_status", __("SLA")),
+					{ fieldname: "sla_ref", fieldtype: "Data", label: __("SLA ref"), default: v.sla_ref },
+					{ fieldname: "sla_first_sent", fieldtype: "Date", label: __("SLA sent on"), default: v.sla_first_sent },
+					sel("portal_status", __("Portal")),
+					{ fieldname: "mcl_no", fieldtype: "Data", label: __("MCL No."), default: v.mcl_no },
+					{ fieldtype: "Section Break" },
+					{ fieldname: "note", fieldtype: "Small Text", label: __("Note (optional)") },
+					...(x.manager ? [{ fieldname: "reason", fieldtype: "Data", label: __("Reason, if a status moves back") }] : []),
+				],
+				primary_action_label: __("Save"),
+				primary_action(values) {
+					const { contacts, note, reason, ...rest } = values;
+					ui()
+						.busy(d.get_primary_btn(), () =>
+							frappe.call({ method: E + "save_edit", args: { lead: id, values: JSON.stringify(rest), contacts: contacts || "", note: note || "", reason: reason || "" } })
+						)
+						.then((res) => {
+							const m = res && res.message;
+							if (!m) return;
+							d.hide();
+							frappe.show_alert({ message: esc(m.message), indicator: "green" }, 5);
+							$(document).trigger("vx:company-changed", [id, "edit"]);
+							done && done(m);
+						});
+				},
+			});
+			ui().dialog(d).show();
+			if (opts.focus) setTimeout(() => d.fields_dict[opts.focus] && d.fields_dict[opts.focus].$input && d.fields_dict[opts.focus].$input.trigger("focus"), 200);
+		});
+	};
+
+	function edit_html(d) {
+		if (!(d.can && (d.can.actions || []).length)) return d.nameless ? `<p class="vx-small vx-muted">${__("No company name yet.")}</p>` : "";
+		return `<div class="vx-cp-actions">${d.nameless ? `<button type="button" class="vx-btn sm" data-cp-edit="organization">${__("Add company name")}</button>` : ""}
+			<button type="button" class="vx-btn sm ghost" data-cp-edit="1">${__("Edit company")}</button></div>`;
+	}
+
 	function take_html(d) {
 		return d.can && d.can.take ? `<div class="vx-cp-actions"><button type="button" class="vx-btn sm" data-cp-take="1">${__("Take this company")}</button></div>` : "";
 	}
@@ -247,6 +302,7 @@ frappe.provide("vertex_outreach");
 		p.$body.html(`<div class="vx-cp">
 			<div class="vx-cp-chips">${pill(STATUS_PILL, d.company_status)}${pill(SLA_PILL, d.sla_status, __("SLA") + ": ")}${pill(PORTAL_PILL, d.portal_status, __("Portal") + ": ")}</div>
 			${facts_html(d)}
+			${edit_html(d)}
 			${vertex_outreach.journey_html(d.journey, (d.can.actions || []).length > 0)}
 			${vertex_outreach.company_actions_html(d.can.actions)}
 			${take_html(d)}
@@ -307,6 +363,10 @@ frappe.provide("vertex_outreach");
 			vertex_outreach.company_action(d.id, this.dataset.cpAction, d.for_log_meeting, () => current === mine && load(id));
 		});
 		vertex_outreach.bind_journey(panel.$body, () => id, () => mine.data && mine.data.for_log_meeting, () => current === mine && load(id));
+		panel.$body.on("click", "[data-cp-edit]", function () {
+			const focus = this.dataset.cpEdit === "organization" ? "organization" : null;
+			vertex_outreach.edit_company(id, () => current === mine && load(id), { focus });
+		});
 		panel.$body.on("click", "[data-cp-take]", function () {
 			vertex_outreach.take_company(id, () => current === mine && load(id));
 		});

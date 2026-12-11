@@ -332,6 +332,20 @@ def _dates(meetings: list, won: list, records: list) -> list:
 	return out
 
 
+def best_name(organization=None, email=None, whatsapp=None, main_contact=None, vertex_id=None) -> tuple[str, bool]:
+	"""(name to show, nameless): the company's name, else its email domain, its contact, its email or number,
+	else "Company CMP-…" (E6). Nameless ones get an "Add company name" fix."""
+	if (organization or "").strip():
+		return organization.strip(), False
+	from vertex_outreach.matcher import domain_of
+
+	domain = domain_of(email) if email else None
+	for value in (domain, main_contact, email, whatsapp):
+		if (value or "").strip():
+			return value.strip(), True
+	return (_("Company {0}").format(vertex_id) if vertex_id else _("(no company name)")), True
+
+
 def _summary(main: str, records: list, meetings: list, won: list, labels: dict, user_teams: dict) -> dict:
 	counted = [w for w in won if _counts(w)]
 	first = records[0]
@@ -344,7 +358,10 @@ def _summary(main: str, records: list, meetings: list, won: list, labels: dict, 
 		"vertex_id": first.vertex_id or "",
 		"company_status": first.company_status or "",
 		**owner_info(first, labels),
-		"company": first.organization or next((r.organization for r in records if r.organization), "") or "",
+		**dict(zip(("company", "nameless"), best_name(
+			first.organization or next((r.organization for r in records if r.organization), ""),
+			first.email or next((r.email for r in records if r.email), ""),
+			first.whatsapp or next((r.whatsapp for r in records if r.whatsapp), ""), None, first.vertex_id))),
 		"email": first.email or next((r.email for r in records if r.email), "") or "",
 		"country": next((r.country or r.whatsapp_country for r in records if r.country or r.whatsapp_country), "") or "",
 		# the one lifecycle (vertex_outreach/lifecycle.py), worked out by central/recompute.py
@@ -446,6 +463,7 @@ def company_payload(id: str) -> dict:  # noqa: A002
 		"attention": [m for m in lists.needing_attention() if m.get("lead") in groups[main]],
 		"teams": [{"team": t, "label": labels.get(t, t)} for t in labels],
 		"company": summary["company"],
+		"nameless": summary.get("nameless", False),
 		"emails": [r.email for r in records if r.email],
 		"whatsapps": [r.whatsapp for r in records if r.whatsapp],
 		"country": summary["country"],

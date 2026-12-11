@@ -16,8 +16,16 @@ class PartnerWin(Document):
 	def before_save(self):
 		from vertex_outreach.vertex_outreach.doctype.team.team import stamp_team
 
-		# the team it is recorded for stays with it (Team: stamp_team)
-		stamp_team(self, "credited_to")
+		from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
+
+		# the team it is recorded for stays with it (Team: stamp_team). Someone with no team (Operations, an
+		# admin) records it for the team that owns the company at the time (P5); Operations' own stays without
+		fallback = None
+		if self.is_new() and not frappe.flags.get("vo_record_team") and not team_of_user(self.credited_to):
+			owner = frappe.db.get_value("Outreach Contact", self.partner, ["owner_type", "owner_team"], as_dict=True)
+			if owner and owner.owner_type == "Team":
+				fallback = owner.owner_team
+		stamp_team(self, "credited_to", fallback)
 
 	def validate(self):
 		from vertex_outreach.operations import wins

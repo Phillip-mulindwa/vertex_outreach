@@ -74,8 +74,21 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [x] D4 buttons, team work, portfolio, devices, targets, standings, goal and recently added sit below
 
 ## E. Needs Checking
-- [ ] E1 Edit dialog  - [ ] E2 Signed when signed  - [ ] E3 Credited to  - [ ] E4 stale re-check preview
-- [ ] E5 valid actions only  - [ ] E6 no-name rows  - [ ] E7 Not a company
+- [x] E1 central/edit.py + "Edit company" (panel, page, and the items' Edit button): pre-filled, one save,
+  never back (Operations with a reason -> "Corrected backwards"), contacts add/remove, one "Edited" event;
+  recompute closes what the edit answers
+- [x] E2 "Signed"/"Portal given" on a company already won: no new win, closed; another team's win -> an
+  Ownership item for Operations
+- [x] E3 a win by someone with no team counts for the company's owning team (P5); cached people/team lists
+  are cleared when a User is renamed (the likely Jordan/Team 4 failure; to confirm on the live copy)
+- [x] E4 items close on every recompute; Ops Dashboard "Preview re-check" (counts by kind and team, first
+  50 with reasons, changes nothing); "Close these now" for System Manager / Operations Director; the daily
+  sweep stays behind Auto re-check (OFF); test_recompute proves it touches only items and events
+- [x] E5 panel actions and item buttons hide what no longer applies (no SLA sent/signed once signed, no
+  portal twice)
+- [x] E6 nameless companies show their domain / contact / email / number, else "Company CMP-…", with an
+  "Add company name" button
+- [x] E7 already in place (junk.py, Not a company hides from counts and search, undo); checked
 
 ## F. Status search
 - [ ] F1 global search  - [ ] F2 safe status view  - [ ] F3 contact values by ownership  - [ ] F4 search log

@@ -101,3 +101,12 @@ Choices made where the brief left room. One line each: decision — why.
 - Undo covers answers to questions (the existing 10-minute undo). Journey steps, Snooze and Not interested
   have no one-click undo yet; Operations can correct them (noted for J/P7 follow-up).
 - The rail's count is the number of To do companies (30 s cache, none under tests).
+
+## E Needs Checking
+- Edit company: SLA "Signed" and portal "Account activated" never change here except by Operations with a
+  reason. A contact already on another company (same email or number) is refused with "merge instead"; a
+  shared email domain is not.
+- E3: P5 is applied where the team was missing (someone with no team). A team recording a win on a company
+  another team owns still gets it, as before; B (Take) is the way to move a company first.
+- E3 "Jordan/Team 4": no live data on this VM yet. The likely cause is a renamed User kept in cached lists;
+  User after_rename now clears them. To verify on the live copy once it is restored.

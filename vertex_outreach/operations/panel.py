@@ -93,12 +93,16 @@ def actions_for(head, user: str | None = None) -> list[str]:
 		return []
 	roles = set(frappe.get_roles(user or frappe.session.user))
 	admin = (user or frappe.session.user) == "Administrator"
+	# only what makes sense now (E5): nothing to send or sign once signed, no portal twice
+	signed = head.get("sla_status") == SIGNED_SLA or head.get("company_status") in C.metrics.SIGNED_STATUSES
+	portal = head.get("portal_status") == PORTAL_ACTIVATED
 	out = []
 	if admin or roles & set(MEETING_ROLES):
 		out.append(LOG_MEETING)
-	out.append(SLA_SENT)
+	if not signed:
+		out.append(SLA_SENT)
 	if admin or roles & set(wins.WIN_ROLES):
-		out += [SLA_SIGNED, PORTAL_GIVEN]
+		out += [a for a, done in ((SLA_SIGNED, signed), (PORTAL_GIVEN, portal)) if not done]
 	out.append(NOTE)
 	return out
 
@@ -172,6 +176,7 @@ def build(main: str, va: bool) -> dict:
 		"id": main,
 		"vertex_id": d["vertex_id"],
 		"company": d["company"],
+		"nameless": d.get("nameless", False),
 		"country": d["country"] or head.country or "",
 		"owner": owner_text(head),
 		"owner_kind": d.get("owner_kind"),
@@ -288,6 +293,10 @@ def company_action(lead: str, action: str, note: str | None = None, win_date: st
 	check_can_view(lead)
 	main = company_groups.main_of(lead) or lead
 	if action not in actions_for(_head(main)):
+		# the owner asking for something already done: say so (E5), never move it back
+		if owns(_head(main)) and action in (SLA_SENT, SLA_SIGNED, PORTAL_GIVEN):
+			frappe.throw(_("Already done: this company's SLA is signed.") if action != PORTAL_GIVEN
+				else _("Already done: this company is on the portal."), title=_("Already done"))
 		if take.can_take(_head(main)):
 			raise frappe.PermissionError(_("Your team doesn't own this company yet. Use \"Take this company\" on it "
 				"first, then this works straight away."))

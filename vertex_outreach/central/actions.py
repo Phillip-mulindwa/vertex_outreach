@@ -240,10 +240,14 @@ def field_label(field: str) -> str:
 def buttons(kind: str, c, f, labels: dict, manager: bool, flav=None) -> list[dict]:
 	"""[{action, label, value?}] in the order shown."""
 	b = lambda action, label=None, value=None: {"action": action, "label": _(label or LABELS[action]), "value": value}  # noqa: E731
+	# only what still makes sense (E5): a signed company is never asked to send its SLA
 	if kind == SLA_UNCLEAR:
+		if f.get("signed"):
+			return [b(A.SIGNED), b(A.NOT_A_PROBLEM)]
 		return [b(A.SIGNED), b(A.SENT), b(A.NOT_SENT), b(A.NOT_A_PROBLEM)]
 	if kind == FOLLOW_UP:
-		first = {PORTAL_PENDING: [b(A.PORTAL_GIVEN)], SEND_SLA: [b(A.SENT, "SLA sent")],
+		first = {PORTAL_PENDING: [] if f.get("portal") else [b(A.PORTAL_GIVEN)],
+			SEND_SLA: [] if f.get("signed") else [b(A.SENT, "SLA sent")],
 			CONTACT_MISSING: [b(A.ADD_CONTACT)]}.get(flav, [])
 		return [*first, b(A.FOLLOW_UP_SENT), b(A.BOOK), b(A.NOT_NEEDED)]
 	if kind == OWNERSHIP:
@@ -378,6 +382,7 @@ class Answer:
 		self.fields: dict[str, dict] = {}  # {doctype/name: {field: before}}
 		self.wins: list[str] = []
 		self.events: list[str] = []
+		self.already: str | None = None  # "already recorded ..." when the answer needed no new win
 
 	def set(self, doctype: str, name: str, values: dict):
 		before = frappe.db.get_value(doctype, name, list(values), as_dict=True) or {}
@@ -432,7 +437,21 @@ def _forward_ok(field: str, current, value) -> bool:
 
 def _win(ans: Answer, win_type: str, note: str) -> dict:
 	from vertex_outreach.operations import quick, wins
+	from vertex_outreach.operations.distribute import credited_win
 
+	# already won (E2): confirm and close with no new win; another team's win is a question for Operations
+	existing = credited_win(ans.main, win_type)
+	if existing:
+		field, value = ("sla_status", "Signed") if win_type == wins.SLA_SIGNED else ("portal_status", "Account activated")
+		if frappe.db.get_value(CONTACT, ans.main, field) != value:
+			ans.set(CONTACT, ans.main, {field: value})
+		mine = _team()
+		if existing.team and mine and existing.team != mine:
+			_ownership_question(ans.main, existing, win_type)
+			ans.already = _("already recorded for another team; Operations will check who it counts for")
+		else:
+			ans.already = _("already recorded on {0}, no new win").format(_uk(existing.win_date))
+		return {"ok": True, "state": "already"}
 	result = quick.mark(ans.main, win_type, None)
 	if result.get("ok"):
 		latest = frappe.get_all("Partner Win", filters={"partner": ans.main, "win_type": win_type,
@@ -446,6 +465,22 @@ def _win(ans: Answer, win_type: str, note: str) -> dict:
 	else:
 		frappe.throw(result.get("message") or _("That didn't work."))
 	return result
+
+
+def _ownership_question(main: str, win, win_type: str):
+	"""Another team's win answered as ours: one Ownership item for Operations (never twice)."""
+	from vertex_outreach.operations.setup import team_labels
+
+	vid = f"WIN-{win.name}-{_team() or ''}"
+	if frappe.db.exists(CHECK, {"vertex_id": vid}):
+		return
+	labels = team_labels()
+	frappe.get_doc({"doctype": CHECK, "vertex_id": vid, "lead": main,
+		"company": frappe.db.get_value(CONTACT, main, "organization"), "kind": "Ownership",
+		"category": "Win claimed by two teams", "severity": "Medium", "owner_type": "Operations", "status": CHECK_OPEN,
+		"problem": _("{0} answered \"{1}\", but it is recorded for {2}.").format(labels.get(_team(), _team()),
+			_(win_type), labels.get(win.team, win.team)),
+		"recommended_resolution": _("Decide which team it counts for.")}).insert(ignore_permissions=True)
 
 
 def apply(ans: Answer, kind: str, action: str, note: str, value: str | None) -> str:
@@ -466,7 +501,7 @@ def apply(ans: Answer, kind: str, action: str, note: str, value: str | None) -> 
 
 	if action == A.SIGNED:
 		_win(ans, wins.SLA_SIGNED, note)
-		return _("SLA signed")
+		return _("SLA signed ({0})").format(ans.already) if ans.already else _("SLA signed")
 	if action == A.SENT:
 		if head.sla_status == "Signed":
 			return _("SLA sent (it is already signed, so it stays signed)")
@@ -491,7 +526,7 @@ def apply(ans: Answer, kind: str, action: str, note: str, value: str | None) -> 
 		return _("Follow-up sent")
 	if action == A.PORTAL_GIVEN:
 		_win(ans, wins.PORTAL_GIVEN, note)
-		return _("Portal given")
+		return _("Portal given ({0})").format(ans.already) if ans.already else _("Portal given")
 	if action == A.ADD_CONTACT:
 		return add_contact(ans, head, value or "")
 

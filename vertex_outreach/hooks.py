@@ -185,6 +185,8 @@ has_permission = {
 # Every change updates every number: one shared after-change hook (central/changes.py)
 _CHANGES = "vertex_outreach.central.changes."
 doc_events = {
+	# a renamed person: every cached list of people and teams is read again (credited_to, team labels)
+	"User": {"after_rename": "vertex_outreach.operations.metrics.clear_cache"},
 	# after_delete, not on_trash: the record is gone when the company is worked out again
 	"Outreach Contact": {"on_update": _CHANGES + "on_company", "after_delete": _CHANGES + "on_company"},
 	"Meeting Log": {"on_update": _CHANGES + "on_meeting", "after_delete": _CHANGES + "on_meeting"},

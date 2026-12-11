@@ -160,8 +160,41 @@ def find(limit: int | None = None, leads: list[str] | None = None) -> list[dict]
 		why = reason_for(r, known.get(main), meetings, contacts, sla_sent)
 		if why:
 			out.append({"name": r.name, "lead": r.lead, "main": main, "kind": r.kind or A.item_type(r),
-				"company": (known.get(main) or {}).get("organization") or r.company or "", "reason": why})
+				"company": (known.get(main) or {}).get("organization") or r.company or "", "reason": why,
+				"team": r.get("owner_team") or r.get("owner_type") or ""})
 	return out
+
+
+CLOSE_ROLES = ("System Manager", "Operations Director")
+
+
+@frappe.whitelist()
+def preview_recheck() -> dict:
+	"""Preview re-check (E4): what the re-check would close, by kind and by team, and the first 50 items with
+	their reasons. Changes nothing."""
+	from vertex_outreach.central.owner import only_managers
+	from vertex_outreach.operations.setup import team_labels
+
+	only_managers()
+	found = find()
+	labels = team_labels()
+	by_team = Counter(labels.get(f["team"], f["team"]) or _("Unassigned") for f in found)
+	return {"open": frappe.db.count(CHECK, {"status": "Open"}), "closing": len(found),
+		"by_kind": dict(Counter(f["kind"] for f in found).most_common()), "by_team": dict(by_team.most_common()),
+		"items": [{**f, "team": labels.get(f["team"], f["team"])} for f in found[:50]],
+		"can_close": bool(set(frappe.get_roles()) & set(CLOSE_ROLES)) or frappe.session.user == "Administrator",
+		"auto": auto_on()}
+
+
+@frappe.whitelist(methods=["POST"])
+def close_now() -> dict:
+	"""Close these now (E4): System Manager or Operations Director only."""
+	if frappe.session.user != "Administrator" and not set(frappe.get_roles()) & set(CLOSE_ROLES):
+		raise frappe.PermissionError(_("Only the Operations Director or a System Manager can close these."))
+	result = recheck()
+	remember(result, preview=False)
+	return {"closed": len(result["closed"]), "message": _("{0} items closed, each with its reason.").format(
+		len(result["closed"]))}
 
 
 def recheck(dry_run: bool = False, limit: int | None = None) -> dict:

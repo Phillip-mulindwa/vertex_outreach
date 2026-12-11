@@ -162,6 +162,7 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 		return `<section class="vx-row"><div class="vx-panel vx-co-head">
 			${owner_html(d)}
 			${status_html(d)}
+			${((d.quick && d.quick.actions) || []).length ? `<div class="vx-cp-actions">${d.nameless ? `<button type="button" class="vx-btn sm" data-cp-edit="organization">${__("Add company name")}</button>` : ""}<button type="button" class="vx-btn sm ghost" data-cp-edit="1">${__("Edit company")}</button></div>` : ""}
 			${vertex_outreach.journey_html(d.quick && d.quick.journey, ((d.quick && d.quick.actions) || []).length > 0)}
 			${vertex_outreach.company_actions_html((d.quick && d.quick.actions) || [])}
 			${d.quick && d.quick.take ? `<div class="vx-cp-actions"><button type="button" class="vx-btn sm" data-take="1">${__("Take this company")}</button></div>` : ""}
@@ -318,6 +319,9 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 		);
 	});
 	vertex_outreach.bind_journey($body, () => state.id, () => state.data && state.data.quick && state.data.quick.for_log_meeting, reload);
+	$body.on("click", "[data-cp-edit]", function () {
+		vertex_outreach.edit_company(state.id, reload, { focus: this.dataset.cpEdit === "organization" ? "organization" : null });
+	});
 	$body.on("click", "[data-take]", function () {
 		vertex_outreach.take_company(state.id, (out) => out && out.taken && reload());
 	});

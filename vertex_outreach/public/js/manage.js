@@ -147,6 +147,44 @@ frappe.provide("vertex_outreach");
 		load();
 	};
 
+	// Preview re-check (central/recheck.py): what is no longer true, by kind and team, the first 50 with
+	// their reasons; nothing changes until "Close these now" (System Manager, Operations Director)
+	vertex_outreach.recheck_panel = function (after) {
+		const R = "vertex_outreach.central.recheck.";
+		const panel = ui().side_panel(__("Preview re-check"), { sub: __("Open items the records already answer. Nothing changes until you close them.") });
+		const counts = (o) =>
+			Object.entries(o || {})
+				.map(([k, n]) => `<li><span>${esc(__(k))}</span> <b class="tn">${n}</b></li>`)
+				.join("");
+		function show(r) {
+			if (!r.closing) return panel.$body.html(`<p>${__("Nothing to close: every open item still needs an answer.")}</p>`);
+			panel.$body.html(`<p>${__("{0} of {1} open items are already answered by the records.", [r.closing, r.open])}</p>
+				<div class="vx-cols"><div><h4>${__("By kind")}</h4><ul class="vx-side-list">${counts(r.by_kind)}</ul></div>
+				<div><h4>${__("By team")}</h4><ul class="vx-side-list">${counts(r.by_team)}</ul></div></div>
+				<h4>${__("First {0}", [r.items.length])}</h4>
+				<ul class="vx-side-list">${r.items
+					.map((i) => `<li><div><a class="vx-co-link" data-open-company="${esc(i.main || i.lead)}">${esc(i.company || i.lead)}</a> · ${esc(__(i.kind))} · <small>${esc(i.team || "")}</small></div><p class="vx-small">${esc(i.reason)}</p></li>`)
+					.join("")}</ul>
+				${r.can_close ? `<div class="vx-row-btns"><button type="button" class="vx-btn pri vo-close-now">${__("Close these now")}</button></div>` : `<p class="vx-small vx-muted">${__("The Operations Director or a System Manager can close them.")}</p>`}`);
+		}
+		const load = () => call(R + "preview_recheck").then(show);
+		panel.$body.on("click", ".vo-close-now", function () {
+			const btn = this;
+			frappe.confirm(__("Close every item listed? Each is closed with its reason and written on the company's history."), () => {
+				$(btn).text(__("Working…"));
+				ui()
+					.busy(btn, () => call(R + "close_now"))
+					.then((r) => {
+						frappe.show_alert({ message: esc(r.message), indicator: "green" }, 6);
+						load();
+						if (after) after();
+					})
+					.catch(() => load());
+			});
+		});
+		load();
+	};
+
 	// The duplicate review: each claim beside the win it would replace, Approve or Reject in place.
 	vertex_outreach.review_panel = function (after) {
 		const panel = ui().side_panel(__("Claims to decide"), { sub: __("The same company and win claimed twice") });

@@ -51,6 +51,11 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		.attr("title", __("Compare every number with the records"))
 		.prop("hidden", true)
 		.appendTo($ctrl);
+	// Operations only, like the numbers check: what the re-check would close (central/recheck.py)
+	const $recheck = ui.button(__("Preview re-check"), { icon: "alert", click: () => vertex_outreach.recheck_panel(() => load()) })
+		.attr("title", __("Open items the records already answer"))
+		.prop("hidden", true)
+		.appendTo($ctrl);
 	// find any company and open everything it has been through (operations/company.py)
 	vertex_outreach.company_search($(`<section class="vx-cs-bar"></section>`).appendTo($main));
 
@@ -449,6 +454,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	function render(data) {
 		state.data = data;
 		$numbers.prop("hidden", !data.numbers_check);
+		$recheck.prop("hidden", !data.numbers_check);
 		render_head(data);
 		if (race.data) render_race_head(race.data, race.$race, race.metric);
 		render_strip(data);

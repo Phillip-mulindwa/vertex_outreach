@@ -129,8 +129,8 @@ class TestAnswers(ChecksTestCase):
 	def test_statuses_never_go_back(self):
 		frappe.db.set_value(CONTACT, self.africo, "sla_status", "Signed")
 		for action in ("sent", "not_sent"):
-			name = self.item()
-			self.answer(self.tess, name, action)
+			name = self.item()  # not offered on a signed company (E5), and refused if sent anyway
+			self.assertRaises(frappe.ValidationError, self.answer, self.tess, name, action)
 			self.assertEqual(frappe.db.get_value(CONTACT, self.africo, "sla_status"), "Signed")
 		fix = self.item(kind="Data problem", problem="Portal", recommended_resolution="SLA status: sent")
 		self.answer(self.tess, fix, "use_fix")
