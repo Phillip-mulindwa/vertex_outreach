@@ -725,8 +725,9 @@ frappe.provide("vertex_outreach");
 			if (!w.cleared && !state.data.correction) return frappe.show_alert({ message: __("Answer: were all partner WhatsApp chats answered?"), indicator: "orange" }, 5);
 			if (w.cleared === "No" && !(w.open > 0)) return frappe.show_alert({ message: __("Say how many WhatsApp chats are still open."), indicator: "orange" }, 5);
 			const button = this;
-			const reason = state.data.correction || state.taken_out.length ? ask_reason() : Promise.resolve("");
-			reason
+			// the same checks as sending, nothing written (G1): shown when a row needs a look
+			ui.busy(button, () => check_first())
+				.then((go) => (go ? (state.data.correction || state.taken_out.length ? ask_reason() : "") : null))
 				.then((why) => {
 					if (why === null) return null;
 					draft.sending = true;
@@ -751,6 +752,104 @@ frappe.provide("vertex_outreach");
 					if (opts.on_sent) opts.on_sent(r);
 				});
 		});
+		const PREVIEW_TITLES = {
+			unmatched: __("Can't be sent as they are"),
+			other_owner: __("Another team's or Operations' companies"),
+			twice: __("Already in the system or already counted"),
+			blocked: __("Would move a company back (it stays where it is)"),
+			new: __("New companies (added when you send)"),
+			forward: __("Moves forward"),
+		};
+		function drop_row(item) {
+			for (const sec of [MEETINGS, WINS]) {
+				const m = state.s[sec];
+				const i = m.rows.findIndex((r) => (item.key && r.key === item.key) || (!item.key && r.company === item.company && (!item.lead || r.lead === item.lead)));
+				if (i < 0 || (item.section && item.section !== sec)) continue;
+				const [row] = m.rows.splice(i, 1);
+				if (row.key) m.removed = [...(m.removed || []), row.key];
+				draw_rows(sec);
+				changed();
+				return true;
+			}
+			return false;
+		}
+		function use_existing(item) {
+			for (const sec of [MEETINGS, WINS]) {
+				const row = state.s[sec].rows.find((r) => r.key === item.key || (!r.lead && r.company === item.company));
+				if (!row) continue;
+				Object.assign(row, { lead: item.use, new: null, signed_partner: null, company: item.use_name, key: null });
+				draw_rows(sec);
+				changed();
+				return true;
+			}
+			return false;
+		}
+		// Resolves true to send, false to go back to the rows
+		function check_first() {
+			return call("preview_report", {
+				rows: JSON.stringify(state.s[MEETINGS].rows),
+				win_rows: JSON.stringify(state.s[WINS].rows),
+				date: state.date,
+				team,
+			}).then((p) => {
+				if (!p) return false;
+				const show = Object.keys(p.counts).some((g) => g !== "forward" && p.counts[g]);
+				if (!show) return true;
+				return new Promise((resolve) => {
+					let answered = false;
+					const fix = (it, i, g) => {
+						const b = (label, act) => `<button type="button" class="vx-btn sm" data-pv="${act}" data-g="${g}" data-i="${i}">${label}</button>`;
+						return (
+							{
+								take: b(__("Take"), "take"),
+								skip: b(__("Skip"), "skip"),
+								use: b(__("Use {0}", [esc(it.use_name)]), "use"),
+								create: "",
+								ask: `<small>${__("Operations can move it")}</small>`,
+							}[it.fix] || ""
+						);
+					};
+					const html = Object.keys(PREVIEW_TITLES)
+						.filter((g) => p.groups[g].length)
+						.map(
+							(g) => `<h4>${esc(PREVIEW_TITLES[g])} <span class="tn">${p.groups[g].length}</span></h4>
+							<ul class="vx-side-list">${p.groups[g]
+								.map((it, i) => `<li><div><b>${esc(it.company)}</b> <small>${esc(it.reason)}</small></div><div class="vx-row-btns">${fix(it, i, g)}</div></li>`)
+								.join("")}</ul>`
+						)
+						.join("");
+					const d = new frappe.ui.Dialog({
+						title: __("Check before sending"),
+						size: "large",
+						fields: [{ fieldtype: "HTML", options: `<div class="vertex-ui"><p>${__("{0} rows. Fix what needs it, or send as it is: rows that can't be sent are left out and listed.", [p.rows])}</p>${html}</div>` }],
+						primary_action_label: __("Send the report"),
+						primary_action() {
+							answered = true;
+							d.hide();
+							resolve(true);
+						},
+						secondary_action_label: __("Back to the rows"),
+						secondary_action() {
+							answered = true;
+							d.hide();
+							resolve(false);
+						},
+					});
+					d.onhide = () => !answered && resolve(false);
+					d.$body.on("click", "[data-pv]", function () {
+						const it = p.groups[this.dataset.g][Number(this.dataset.i)];
+						const $li = $(this).closest("li");
+						const act = this.dataset.pv;
+						if (act === "skip" && drop_row(it)) $li.addClass("vx-done").find(".vx-row-btns").html(`<small>${__("Skipped")}</small>`);
+						if (act === "use" && use_existing(it)) $li.addClass("vx-done").find(".vx-row-btns").html(`<small>${__("Using {0}", [esc(it.use_name)])}</small>`);
+						if (act === "take")
+							vertex_outreach.take_company(it.lead, (out) => out && out.taken && $li.addClass("vx-done").find(".vx-row-btns").html(`<small>${__("Taken")}</small>`));
+					});
+					ui.dialog(d).show();
+				});
+			});
+		}
+
 		$main.on("click.vxdr", ".vx-dr-again", () => load(state.date, { change: true }));
 		$main.on("click.vxdr", ".vx-dr-ask", (e) => {
 			e.preventDefault();

@@ -72,7 +72,26 @@ def get_dashboard(date: str | None = None, team: str | None = None, period: str 
 	scope = allowed_users()
 	key = metrics.cache_key("dashboard", day, team, period, scope)
 	data = metrics.cached(key, lambda: _build(day, team, period, scope))
-	return {**data, "numbers_check": numbers_check_summary(), "recently_taken": recently_taken_count()}
+	return {**data, "numbers_check": numbers_check_summary(), "recently_taken": recently_taken_count(),
+		"reports_vs_system": rvs_count()}
+
+
+def rvs_count() -> int | None:
+	"""Reports vs system differences in the last 7 days (G4), for Operations only."""
+	from vertex_outreach.central.owner import is_manager
+
+	return metrics.reports_vs_system()["differences"] if is_manager() else None
+
+
+@frappe.whitelist()
+def get_reports_vs_system(days: int = metrics.RVS_DAYS) -> dict:
+	"""Per team and day, what each report said against the records, with the companies behind each difference."""
+	from frappe.utils import cint
+
+	from vertex_outreach.central.owner import only_managers
+
+	only_managers()
+	return metrics.reports_vs_system(min(max(cint(days) or metrics.RVS_DAYS, 1), 31))
 
 
 def recently_taken_count() -> int | None:

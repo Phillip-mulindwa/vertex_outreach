@@ -751,3 +751,146 @@ def activity(from_date, to_date, owners: list[str] | None = None, include_import
 		for r in activity_events(kind, from_date, to_date, owners, include_imported):
 			out[r.team][kind] += 1
 	return dict(out)
+
+
+# Reports vs system (G4, P6): what each team's daily report said against what the records say
+# -----------------------------------------------------------------------------------------------
+# Per team and day: meetings held, WhatsApp groups, follow-up emails, SLAs and portals. A difference lists
+# the companies behind it: reported but not recorded, and recorded but not reported.
+
+RVS_METRICS = (("held", "Meetings held"), ("whatsapp", "WhatsApp groups"), ("email", "Follow-up emails"),
+	("sla", "SLAs signed"), ("portal", "Portals given"))
+RVS_DAYS = 7
+
+
+def _reported(day_from, day_to) -> dict:
+	"""{(team, day): {metric: {lead or company}}} from the counted rows of the teams' My Work reports."""
+	from vertex_outreach.operations import importer
+
+	rows = frappe.db.sql(
+		f"""select r.`team`, r.`report_date` as `day`, x.`partner`, x.`company`, x.`raw_json`
+		from `tabReport Import` r join `tabReport Import Row` x on x.`report_import` = r.`name`
+		where {BASE[DAY].replace('`template`', 'r.`template`').replace('`whatsapp_cleared`', 'r.`whatsapp_cleared`')}
+		and r.`report_date` between %(f)s and %(t)s and x.`status` in %(counted)s""",  # noqa: S608 - fixed SQL
+		{"f": day_from, "t": day_to, "counted": list(importer.COUNTED_ROW_STATUSES)}, as_dict=True)
+	out: dict = {}
+	for r in rows:
+		try:
+			raw = json.loads(r.raw_json or "{}")
+		except ValueError:
+			continue
+		who = r.partner or f"name:{r.company}"
+		got = out.setdefault((r.team, r.day), {k: set() for k, _label in RVS_METRICS})
+		if raw.get("section", "meetings") == "meetings":
+			if raw.get("outcome") == "Held":
+				got["held"].add(who)
+			if raw.get("wa_group"):
+				got["whatsapp"].add(who)
+			if raw.get("email_sla"):
+				got["email"].add(who)
+		else:
+			if raw.get("sla"):
+				got["sla"].add(who)
+			if raw.get("portal"):
+				got["portal"].add(who)
+	return out
+
+
+def _recorded(day_from, day_to) -> dict:
+	"""{(team, day): {metric: {lead}}} from Meeting Log and Partner Win, as every other number counts them."""
+	out: dict = {}
+	for m in frappe.db.sql(
+		f"""select `team`, `meeting_date` as `day`, `lead`, `whatsapp_group_created` as wa,
+		`follow_up_email_sent` as em, {HELD} as held from `tabMeeting Log`
+		where {BASE[MEETING]} and ifnull(`team`, '') != ''
+		and `meeting_date` between %(f)s and %(t)s""",  # noqa: S608 - fixed SQL
+		{"f": day_from, "t": day_to}, as_dict=True):
+		got = out.setdefault((m.team, m.day), {k: set() for k, _label in RVS_METRICS})
+		# a day's WhatsApp group or email counts whatever the meeting's outcome, as the report ticks it
+		if m.held:
+			got["held"].add(m.lead)
+		if m.wa:
+			got["whatsapp"].add(m.lead)
+		if m.em:
+			got["email"].add(m.lead)
+	for w in frappe.db.sql(
+		f"""select `team`, `win_date` as `day`, `partner`, `win_type` from `tabPartner Win`
+		where {BASE[WIN]} and ifnull(`team`, '') != '' and `win_date` between %(f)s and %(t)s""",  # noqa: S608
+		{"f": day_from, "t": day_to}, as_dict=True):
+		got = out.setdefault((w.team, w.day), {k: set() for k, _label in RVS_METRICS})
+		got["sla" if w.win_type == "SLA signed" else "portal"].add(w.partner)
+	return out
+
+
+def _win_why(lead: str | None, win_type: str, day) -> str:
+	"""Why a win the team reported doesn't count on that day, in plain words."""
+	from frappe import _
+	from frappe.utils import formatdate
+
+	if not lead:
+		return _("No company matched")
+	w = frappe.get_all("Partner Win", filters={"partner": lead, "win_type": win_type, "win_date": day},
+		fields=["review_status", "duplicate_of", "removed_from_source"], order_by="creation desc", limit=1)
+	if not w or w[0].duplicate_of:
+		from vertex_outreach.operations.distribute import credited_win
+
+		counted = credited_win(lead, win_type)
+		if counted and str(counted.win_date) != str(day):
+			return _("Already counted on {0}").format(formatdate(counted.win_date, "d MMM")) + (
+				_("; this one waits for Operations' review") if w else "")
+		if not w:
+			return _("No win recorded that day")
+	w = w[0]
+	if w.review_status:
+		return _("{0}").format(_(w.review_status))
+	return _("Taken out of the report") if w.removed_from_source else _("Not counted")
+
+
+def reports_vs_system(days: int = RVS_DAYS, today=None) -> dict:
+	"""{"days", "teams": [{team, label, rows: [{day, metric, label, reported, recorded, extra, missing}]}],
+	"differences": n}. Only days a team sent a report are compared (a missing report is its own item)."""
+	from frappe import _
+	from frappe.utils import add_days
+
+	from vertex_outreach import company_groups
+	from vertex_outreach.central.constants import CONTACT
+	from vertex_outreach.central.recompute import today as business_today
+	from vertex_outreach.operations.setup import team_labels
+
+	def compute():
+		day_to = getdate(today or business_today())
+		day_from = add_days(day_to, -(days - 1))
+		reported, recorded = _reported(day_from, day_to), _recorded(day_from, day_to)
+		mains = {x for d in list(reported.values()) + list(recorded.values()) for s in d.values() for x in s
+			if x and not str(x).startswith("name:")}
+		group = company_groups.mains_of(list(mains)) if mains else {}
+		names = dict(frappe.get_all(CONTACT, filters={"name": ["in", list(set(group.values()) | mains) or [""]]},
+			fields=["name", "organization"], as_list=True))
+		main = lambda x: group.get(x, x)  # noqa: E731
+
+		def as_list(items):
+			return sorted(({"id": main(x), "company": names.get(main(x)) or main(x)} if not str(x).startswith("name:")
+				else {"id": None, "company": x[5:]} for x in items), key=lambda r: r["company"].lower())
+
+		labels = team_labels()
+		teams = {}
+		for (team, day), rep in sorted(reported.items(), key=lambda kv: (kv[0][0] or "", kv[0][1]), reverse=True):
+			if not team:
+				continue
+			rec = recorded.get((team, day)) or {k: set() for k, _label in RVS_METRICS}
+			for key, label in RVS_METRICS:
+				r_set = {main(x) if not str(x).startswith("name:") else x for x in rep[key]}
+				s_set = {main(x) for x in rec[key]}
+				if len(r_set) == len(s_set) and r_set == s_set:
+					continue
+				extra = as_list(r_set - s_set)
+				if key in ("sla", "portal"):
+					for e in extra:
+						e["why"] = _win_why(e["id"], "SLA signed" if key == "sla" else "Portal access given", day)
+				teams.setdefault(team, []).append({"day": str(day), "metric": key, "label": _(label),
+					"reported": len(r_set), "recorded": len(s_set), "extra": extra,
+					"missing": as_list(s_set - r_set)})
+		out = [{"team": t, "label": labels.get(t, t), "rows": rows} for t, rows in sorted(teams.items())]
+		return {"days": days, "teams": out, "differences": sum(len(t["rows"]) for t in out)}
+
+	return cached(f"{CACHE_PREFIX}rvs:{days}:{today or ''}", compute) if not frappe.flags.in_test else compute()

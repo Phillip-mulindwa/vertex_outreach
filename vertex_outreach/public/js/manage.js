@@ -147,6 +147,28 @@ frappe.provide("vertex_outreach");
 		load();
 	};
 
+	// Reports vs system (G4): per team and day, what the report said against the records; each company opens
+	vertex_outreach.rvs_panel = function () {
+		const panel = ui().side_panel(__("Reports vs system"), { sub: __("What each team reported in the last 7 days against what the system recorded.") });
+		const co = (c) => (c.id ? `<a class="vx-co-link" data-company="${esc(c.id)}" href="${vertex_outreach.company_url(c.id)}">${esc(c.company)}</a>` : esc(c.company));
+		call("vertex_outreach.operations.dashboard.get_reports_vs_system").then((r) => {
+			if (!r.differences) return panel.$body.html(`<p>${__("Every report matches the system for the last {0} days.", [r.days])}</p>`);
+			panel.$body.html(
+				r.teams
+					.map(
+						(t) => `<h4>${esc(t.label)}</h4><ul class="vx-side-list">${t.rows
+							.map(
+								(x) => `<li><div><b>${esc(vertex_outreach.ui.uk_date(x.day))} · ${esc(x.label)}</b>: ${__("team said {0}, the system has {1}", [x.reported, x.recorded])}</div>
+								${x.extra.length ? `<p class="vx-small">${__("Reported, not in the system")}: ${x.extra.map((c) => `${co(c)}${c.why ? ` <small>(${esc(c.why)})</small>` : ""}`).join(", ")}</p>` : ""}
+								${x.missing.length ? `<p class="vx-small">${__("In the system, not in the report")}: ${x.missing.map(co).join(", ")}</p>` : ""}</li>`
+							)
+							.join("")}</ul>`
+					)
+					.join("")
+			);
+		});
+	};
+
 	// Preview re-check (central/recheck.py): what is no longer true, by kind and team, the first 50 with
 	// their reasons; nothing changes until "Close these now" (System Manager, Operations Director)
 	vertex_outreach.recheck_panel = function (after) {

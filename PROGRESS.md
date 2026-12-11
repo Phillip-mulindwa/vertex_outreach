@@ -103,7 +103,19 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   0.09-0.19 s, status 0.3 s
 
 ## G. Reports
-- [ ] G1 preview pipeline  - [ ] G2 prefilled numbers  - [ ] G3 drafts cleared  - [ ] G4 Reports vs system
+- [x] G1 daily report "Check before sending": daily_report.preview_report runs the same checks as sending
+  (shared check_rows) and writes nothing; groups: can't be sent, other owners' companies (Take), already in
+  the system or counted (Use <company> / Skip), would move back (stays), new companies, moves forward.
+  Shown only when something other than moves forward needs a look. Uploads already had their dry run.
+- [x] G2 already in place: meeting rows tick WhatsApp group / email from the day's Meeting Log, SLA and
+  portal rows from the day's wins ("Recorded today")
+- [x] G3 already in place (draft deleted in the send call, realtime to other screens, sent line + Request a
+  correction; no browser copies kept). Live copy: the sent drafts the brief named are gone (v1_14 patch);
+  one never-sent draft left: "Team 3 2026-12-04"
+- [x] G4 metrics.reports_vs_system (7 days, 30 s cache): per team and day, held / WhatsApp / emails / SLAs /
+  portals reported vs recorded, with the companies behind each difference and why a win doesn't count;
+  Ops Dashboard item + panel. Live copy: 4 differences, all wins already counted earlier (e.g. Win-Stone,
+  SLA counted 10 Nov, reported again 10 Dec, waiting for review)
 
 ## H. Ops Dashboard
 - [ ] H1 new sections  - [ ] H2 Data health  - [ ] H3 click-through

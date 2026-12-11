@@ -124,3 +124,10 @@ Choices made where the brief left room. One line each: decision — why.
   (guarded under tests).
 - Team labels come from Team.display_name (P9). On the live copy they don't always match the Team's lead
   (Team 3 "Jude's team", lead brivia@; Team 1 "Gilbert's team", lead dorothy@): data for Operations to check.
+
+## G Reports that cross-check
+- The preview dialog appears only when a row needs a look (anything but moves forward), so a clean report
+  still sends in one click. Rows that can't be sent were already left out and listed by sending.
+- Reports vs system compares only days a team sent a report; a missing report is already its own item.
+  WhatsApp group and email ticks count whatever the meeting's outcome, as the report ticks them (a no-show
+  can still get its group). Companies are compared by their main record, so linked records match.

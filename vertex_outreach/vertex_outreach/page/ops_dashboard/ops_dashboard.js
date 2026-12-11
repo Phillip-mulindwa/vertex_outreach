@@ -245,6 +245,14 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				__("In the last 14 days: keep them there or give them back"),
 				`<button type="button" class="vx-go vx-linkbtn vo-taken">${__("Review")}</button>`
 			);
+		if (data.reports_vs_system)
+			item(
+				"a",
+				I.file,
+				data.reports_vs_system === 1 ? __("1 report number doesn't match the system") : __("{0} report numbers don't match the system", [data.reports_vs_system]),
+				__("What teams reported in the last 7 days against the records"),
+				`<button type="button" class="vx-go vx-linkbtn vo-rvs">${__("See them")}</button>`
+			);
 		const nc = data.numbers_check;
 		if (nc && nc.differences)
 			item(
@@ -574,6 +582,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		vertex_outreach.step_batch_panel(this.dataset.team, "WhatsApp group", () => load());
 	});
 	$main.on("click", ".vo-taken", () => vertex_outreach.taken_panel(() => load()));
+	$main.on("click", ".vo-rvs", () => vertex_outreach.rvs_panel());
 	$main.on("click", ".vo-numbers", () => vertex_outreach.numbers_panel(state.data && state.data.numbers_check, () => load()));
 	$main.on("click", ".vo-correct", function () {
 		const q = state.data.attention.correction_requests[Number(this.dataset.i)];

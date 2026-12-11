@@ -1095,6 +1095,133 @@ def parse_list(value) -> list:
 	return value if isinstance(value, list) else []
 
 
+def check_rows(raw_rows: list, raw_wins: list, team: str, day, members: set[str], staff: str):
+	"""Every sent row checked, the same for sending and for the preview: (meeting rows, win rows,
+	problems, leads of win rows that failed, rows listed twice). The same company twice in a section counts
+	once."""
+	checked, checked_wins, problems, twice = [], [], [], []
+	failed_leads: set[str] = set()
+	seen, seen_meetings = set(), set()
+	for section, raws, check, out in ((MEETINGS, raw_rows, check_row, checked), (WINS, raw_wins, check_win_row,
+		checked_wins)):
+		for raw in raws:
+			if not isinstance(raw, dict):
+				continue
+			try:
+				row = check(raw, team, day, members, staff)
+			except frappe.ValidationError as e:
+				frappe.clear_messages()
+				problems.append({"company": raw.get("company") or "", "reason": error_text(e)})
+				if section == WINS and raw.get("lead"):
+					failed_leads.add(raw["lead"])
+				continue
+			if row.meeting:
+				if row.meeting in seen_meetings:  # the same meeting twice: once is enough
+					twice.append(row)
+					continue
+				seen_meetings.add(row.meeting)
+				if row.key in seen:  # another meeting with the same company: a row of its own
+					row.key = meeting_key(team, day, row.meeting)
+			if row.key in seen:  # the same company twice in a section: once is enough
+				twice.append(row)
+				continue
+			seen.add(row.key)
+			out.append(row)
+	return checked, checked_wins, problems, failed_leads, twice
+
+
+# Check before sending (G1, P6): the same checks as sending, nothing written
+# -------------------------------------------------------------------------
+
+NEW_COMPANY, FORWARD, BLOCKED, OTHER_OWNER, TWICE, UNMATCHED = (
+	"new", "forward", "blocked", "other_owner", "twice", "unmatched")
+PREVIEW_GROUPS = (UNMATCHED, OTHER_OWNER, TWICE, BLOCKED, NEW_COMPANY, FORWARD)
+
+
+def _preview_row(row, heads: dict, team: str, labels: dict) -> list[tuple[str, dict]]:
+	"""[(group, item)] for one checked row."""
+	from vertex_outreach import lifecycle as L
+	from vertex_outreach import matcher
+	from vertex_outreach.central import take
+	from vertex_outreach.operations.distribute import credited_win
+	from vertex_outreach.operations.panel import owner_text
+
+	item = {"company": row.company or "", "lead": row.lead, "section": row.section, "key": row.key}
+	out = []
+	if not row.lead and not row.signed_partner:
+		new = row.new or {}
+		found = matcher.match(email=new.get("email"), phone=new.get("whatsapp"), name=row.company)
+		if found["main"]:
+			name = frappe.db.get_value(CONTACT, found["main"], "organization") or found["main"]
+			return [(TWICE, {**item, "reason": _("Already in the system as {0}").format(name), "fix": "use",
+				"use": found["main"], "use_name": name})]
+		reason = _("A new company")
+		if found["possible"]:
+			reason = _("A new company; possibly the same as {0}").format(", ".join(
+				frappe.db.get_value(CONTACT, m, "organization") or m for m in found["possible"][:3]))
+		return [(NEW_COMPANY, {**item, "reason": reason, "fix": "create"})]
+	head = heads.get(row.lead)
+	if not head:
+		return out
+	if not (head.owner_type == "Team" and head.owner_team == team):
+		item_o = {**item, "reason": _("Owned by {0}").format(owner_text(head)), "fix": "take" if take.can_take(head)
+			else "ask"}
+		out.append((OTHER_OWNER, item_o))
+	stage = head.lifecycle_stage or L.NEW
+	if row.section == MEETINGS:
+		goes_to = L.MET if row.outcome == N.HELD else None
+		if goes_to and L.rank(goes_to) > L.rank(stage):
+			out.append((FORWARD, {**item, "reason": _("{0} → {1}").format(_(stage), _(goes_to))}))
+		elif row.outcome != N.HELD and L.rank(stage) >= L.rank(L.MET):
+			out.append((BLOCKED, {**item, "reason": _("Reported {0}, but already {1}: it stays {1}").format(
+				_(row.outcome).lower(), _(stage))}))
+	else:
+		for ticked, win_type, goes_to in ((row.sla, wins.SLA_SIGNED, L.SLA_SIGNED),
+			(row.portal, wins.PORTAL_GIVEN, L.PORTAL_ACTIVE)):
+			if not ticked:
+				continue
+			won = credited_win(row.lead, win_type)
+			if won:
+				whose = labels.get(won.team, won.team) if won.team else ""
+				out.append((TWICE, {**item, "reason": _("{0} already counted on {1}{2}").format(_(win_type),
+					frappe.utils.formatdate(won.win_date, "d MMM"), f" ({whose})" if whose else ""), "fix": "skip"}))
+			elif L.rank(goes_to) > L.rank(stage):
+				out.append((FORWARD, {**item, "reason": _("{0} → {1}").format(_(stage), _(goes_to))}))
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def preview_report(rows, date: str | None = None, team: str | None = None, win_rows=None) -> dict:
+	"""What sending would do, row by row, in groups: rows that can't be matched, other owners' companies,
+	duplicates or already counted, blocked downgrades, new companies and moves forward. Writes nothing."""
+	from vertex_outreach.operations.setup import team_labels
+
+	only_for(REPORT_ROLES)
+	team = report_team(team)
+	day = report_day(date)
+	raw_rows = parse_list(rows)
+	raw_wins = parse_list(win_rows) if win_rows is not None else legacy_win_rows(raw_rows)
+	members = set(goals.members(team))
+	checked, checked_wins, problems, _failed, twice = check_rows(raw_rows[:MAX_ROWS], raw_wins[:MAX_ROWS], team,
+		day, members, reporter(team))
+	leads = list({r.lead for r in checked + checked_wins if r.lead})
+	heads = {h.name: h for h in frappe.get_all(CONTACT, filters={"name": ["in", leads or [""]]},
+		fields=["name", "organization", "owner_type", "owner_team", "lifecycle_stage", "owner_basis"])}
+	labels = team_labels()
+	groups = {g: [] for g in PREVIEW_GROUPS}
+	for p in problems:
+		groups[UNMATCHED].append({"company": p["company"], "reason": p["reason"], "fix": "skip"})
+	for r in twice:
+		groups[TWICE].append({"company": r.company or "", "lead": r.lead, "section": r.section,
+			"reason": _("Listed twice: counted once"), "fix": "skip"})
+	for row in checked + checked_wins:
+		for group, item in _preview_row(row, heads, team, labels):
+			groups[group].append(item)
+	needs_look = sum(len(groups[g]) for g in (UNMATCHED, OTHER_OWNER, TWICE, BLOCKED))
+	return {"groups": groups, "counts": {g: len(v) for g, v in groups.items()}, "needs_look": needs_look,
+		"rows": len(checked) + len(checked_wins)}
+
+
 @frappe.whitelist(methods=["POST"])
 def send_report(rows, date: str | None = None, team: str | None = None, reason: str | None = None,
 	whatsapp_cleared: str | None = None, whatsapp_open: int | str | None = None, win_rows=None,
@@ -1131,33 +1258,7 @@ def send_report(rows, date: str | None = None, team: str | None = None, reason: 
 			title=_("Nothing ticked"))
 	members = set(goals.members(team))
 	staff = reporter(team)
-
-	checked, checked_wins, problems = [], [], []
-	failed_leads: set[str] = set()
-	seen, seen_meetings = set(), set()
-	for section, raws, check, out in ((MEETINGS, raw_rows, check_row, checked), (WINS, raw_wins, check_win_row,
-		checked_wins)):
-		for raw in raws:
-			if not isinstance(raw, dict):
-				continue
-			try:
-				row = check(raw, team, day, members, staff)
-			except frappe.ValidationError as e:
-				frappe.clear_messages()
-				problems.append({"company": raw.get("company") or "", "reason": error_text(e)})
-				if section == WINS and raw.get("lead"):
-					failed_leads.add(raw["lead"])
-				continue
-			if row.meeting:
-				if row.meeting in seen_meetings:  # the same meeting twice: once is enough
-					continue
-				seen_meetings.add(row.meeting)
-				if row.key in seen:  # another meeting with the same company: a row of its own
-					row.key = meeting_key(team, day, row.meeting)
-			if row.key in seen:  # the same company twice in a section: once is enough
-				continue
-			seen.add(row.key)
-			out.append(row)
+	checked, checked_wins, problems, failed_leads, _twice = check_rows(raw_rows, raw_wins, team, day, members, staff)
 
 	listed = {r.meeting for r in checked if r.meeting}
 	outs = []
