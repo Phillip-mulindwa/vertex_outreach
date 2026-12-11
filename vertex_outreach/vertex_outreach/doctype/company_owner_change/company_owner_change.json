@@ -1,0 +1,158 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "lead",
+  "changed_on",
+  "changed_by",
+  "basis",
+  "column_1",
+  "from_type",
+  "from_team",
+  "to_type",
+  "to_team",
+  "section_1",
+  "reason",
+  "note",
+  "warned",
+  "undone_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "lead",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Outreach Contact",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "changed_on",
+   "fieldtype": "Datetime",
+   "label": "When",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "changed_by",
+   "fieldtype": "Link",
+   "label": "By",
+   "options": "User",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "basis",
+   "fieldtype": "Data",
+   "label": "How",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "from_type",
+   "fieldtype": "Data",
+   "label": "From (kind)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "from_team",
+   "fieldtype": "Link",
+   "label": "From team",
+   "options": "Team",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "to_type",
+   "fieldtype": "Data",
+   "label": "To (kind)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "to_team",
+   "fieldtype": "Link",
+   "label": "To team",
+   "options": "Team",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "section_1",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Data",
+   "label": "Why",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "warned",
+   "fieldtype": "Small Text",
+   "label": "Warning shown",
+   "read_only": 1,
+   "description": "Another team's recent activity the person was told about before taking it."
+  },
+  {
+   "fieldname": "undone_on",
+   "fieldtype": "Datetime",
+   "label": "Given back on",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-11 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vertex Outreach",
+ "name": "Company Owner Change",
+ "owner": "Administrator",
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Operations Director",
+   "read": 1
+  },
+  {
+   "role": "Outreach Manager",
+   "read": 1
+  },
+  {
+   "role": "Team Lead",
+   "read": 1
+  },
+  {
+   "role": "Daily Reporter",
+   "read": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "changed_on",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "lead",
+ "track_changes": 0
+}

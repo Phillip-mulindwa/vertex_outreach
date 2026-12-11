@@ -153,7 +153,7 @@ def log_event(lead: str, event_type: str, description: str = "", reason: str = "
 
 
 def set_owner(lead: str, owner_type: str, team: str | None, basis: str, evidence: str, *, event: str,
-	reason: str = "", extra: dict | None = None) -> bool:
+	reason: str = "", extra: dict | None = None, warned: str | None = None) -> bool:
 	"""Set the company's owner and log it. False when nothing changes."""
 	if owner_type not in OWNER_TYPES:
 		frappe.throw(_("Choose a team, Operations or Unassigned."))
@@ -168,10 +168,23 @@ def set_owner(lead: str, owner_type: str, team: str | None, basis: str, evidence
 		return False
 	doc.update({"owner_type": owner_type, "owner_team": team, "owner_basis": basis,
 		"owner_evidence": evidence or None, "owner_since": getdate(now_datetime()), **(extra or {})})
+	from_type, from_team = doc.get_db_value("owner_type"), doc.get_db_value("owner_team")
 	doc.flags.vo_owner_change = True
 	doc.save(ignore_permissions=True)
 	log_event(main, event, _("{0} → {1}").format(before, owner_line(doc)), reason)
+	record_change(main, from_type, from_team, owner_type, team, basis, reason, warned)
 	return True
+
+
+def record_change(main: str, from_type, from_team, to_type, to_team, basis, reason, warned=None):
+	"""Ownership is history (P5): one Company Owner Change per change, never edited afterwards."""
+	if (from_type or UNASSIGNED, from_team or None) == (to_type or UNASSIGNED, to_team or None):
+		return
+	frappe.get_doc({"doctype": "Company Owner Change", "lead": main, "changed_on": now_datetime(),
+		"changed_by": frappe.session.user, "basis": basis, "from_type": from_type or UNASSIGNED,
+		"from_team": from_team if from_type == OWNER_TEAM else None, "to_type": to_type,
+		"to_team": to_team if to_type == OWNER_TEAM else None, "reason": (reason or "")[:140] or None,
+		"warned": warned}).insert(ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["POST"])

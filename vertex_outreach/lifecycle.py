@@ -288,3 +288,16 @@ def sentence(current_stage: str) -> str:
 		NOT_A_COMPANY: "Not a company",
 		MERGED: "Merged into another company",
 	}.get(current_stage, current_stage)
+
+
+def day_words(day: date | None, today: date) -> str:
+	""""today", "yesterday", "tomorrow", else "3 Dec" (P10)."""
+	if not day:
+		return ""
+	if day == today:
+		return "today"
+	if day == today - timedelta(days=1):
+		return "yesterday"
+	if day == today + timedelta(days=1):
+		return "tomorrow"
+	return f"{day.day} {day.strftime('%b')}"

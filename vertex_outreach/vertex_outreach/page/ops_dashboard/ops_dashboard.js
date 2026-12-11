@@ -232,6 +232,14 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		if (cf.ownership_check) item("a", I.swap, __("{0} companies on the ownership check", [cf.ownership_check]), __("A team met a company someone else owns"), lists("check", __("Check")));
 		if (cf.returned_to_pool) item("a", I.people, __("{0} companies returned to the pool", [cf.returned_to_pool]), __("No contact within 7 days of the assignment"), lists("pool", __("Open the pool")));
 		if (cf.unrecorded) item("a", I.file, __("{0} imported meetings with no outcome", [cf.unrecorded]), __("Confirm their outcomes in bulk"), lists("outcomes", __("Confirm")));
+		if (data.recently_taken)
+			item(
+				"a",
+				I.swap,
+				data.recently_taken === 1 ? __("1 company taken by a team") : __("{0} companies taken by teams", [data.recently_taken]),
+				__("In the last 14 days: keep them there or give them back"),
+				`<button type="button" class="vx-go vx-linkbtn vo-taken">${__("Review")}</button>`
+			);
 		const nc = data.numbers_check;
 		if (nc && nc.differences)
 			item(
@@ -555,6 +563,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		vertex_outreach.report_rows_panel({ day: state.data.attention.report_day }, __("Rows worth a look, {0}", [ui.uk_date(state.data.attention.report_day)]))
 	);
 	$main.on("click", ".vo-assign", () => vertex_outreach.assign_panel(load));
+	$main.on("click", ".vo-taken", () => vertex_outreach.taken_panel(() => load()));
 	$main.on("click", ".vo-numbers", () => vertex_outreach.numbers_panel(state.data && state.data.numbers_check, () => load()));
 	$main.on("click", ".vo-correct", function () {
 		const q = state.data.attention.correction_requests[Number(this.dataset.i)];

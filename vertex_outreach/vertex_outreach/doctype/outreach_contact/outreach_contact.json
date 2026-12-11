@@ -348,7 +348,7 @@
    "fieldname": "owner_basis",
    "fieldtype": "Select",
    "label": "Owner basis",
-   "options": "Met\nAssigned\nOperations\nUnassigned\nChanged by manager",
+   "options": "Met\nAssigned\nOperations\nUnassigned\nChanged by manager\nTaken",
    "default": "Unassigned",
    "read_only": 1
   },

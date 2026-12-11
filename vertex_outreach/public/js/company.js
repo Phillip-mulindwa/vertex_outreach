@@ -78,7 +78,7 @@ frappe.provide("vertex_outreach");
 						(r, i) => `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
 							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
-							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}
+							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}${r.can_take ? ` <span role="button" tabindex="0" class="vx-btn sm ghost vx-cs-take" data-take="${esc(r.id)}">${__("Take")}</span>` : ""}
 								<small>${esc([r.owner_line, (r.also_met_by || []).length ? __("Also met by: {0}", [r.also_met_by.join(", ")]) : "", r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
 						</a>`
 					)
@@ -132,6 +132,14 @@ frappe.provide("vertex_outreach");
 			}
 		});
 		$input.on("focus", () => state.results.length && state.query === $input.val().trim() && open());
+		$list.on("click keydown", ".vx-cs-take", function (e) {
+			if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+			e.preventDefault();
+			e.stopPropagation();
+			const lead = this.dataset.take;
+			close();
+			vertex_outreach.take_company(lead, (out) => out && out.taken && pick(lead));
+		});
 		$list.on("click", ".vx-cs-item", function (e) {
 			e.preventDefault();
 			close();

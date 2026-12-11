@@ -23,7 +23,7 @@ from frappe import _
 from frappe.utils import getdate, now_datetime
 
 from vertex_outreach import company_groups
-from vertex_outreach.central import changes
+from vertex_outreach.central import changes, take
 from vertex_outreach.central.owner import advance_status, log_event
 from vertex_outreach.contacts import CONTACT
 from vertex_outreach.meetings import MEETING_ROLES, only_for
@@ -199,6 +199,7 @@ def build(main: str, va: bool) -> dict:
 		"records": len(d["records"]),
 		"can": {
 			"actions": [] if va else actions_for(head),
+			"take": False if va else take.can_take(head),
 			"full_page": not va,
 		},
 		"read_only": va,
@@ -286,6 +287,9 @@ def company_action(lead: str, action: str, note: str | None = None, win_date: st
 	check_can_view(lead)
 	main = company_groups.main_of(lead) or lead
 	if action not in actions_for(_head(main)):
+		if take.can_take(_head(main)):
+			raise frappe.PermissionError(_("Your team doesn't own this company yet. Use \"Take this company\" on it "
+				"first, then this works straight away."))
 		raise frappe.PermissionError(_("Only the team that owns this company, or Operations, can do this."))
 	note = (note or "").strip()
 	if action == SLA_SENT:

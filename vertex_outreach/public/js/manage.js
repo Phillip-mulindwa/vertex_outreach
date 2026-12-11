@@ -54,6 +54,59 @@ frappe.provide("vertex_outreach");
 		show(last);
 	};
 
+	// Recently taken (central/take.py): what teams took in the last 14 days, from whom and why; Give back
+	// returns one to whoever had it before
+	vertex_outreach.taken_panel = function (after) {
+		const panel = ui().side_panel(__("Recently taken"), { sub: __("Companies teams took for themselves in the last 14 days") });
+		function show(data) {
+			const rows = (data && data.rows) || [];
+			const teams = (data && data.teams) || [];
+			const move = (r) =>
+				`<select class="vx-input sm vo-move" data-lead="${esc(r.lead)}" aria-label="${__("Move to another team")}"><option value="">${__("Move to…")}</option>${teams
+					.filter((t) => t.value !== r.to_team)
+					.map((t) => `<option value="${esc(t.value)}">${esc(t.label)}</option>`)
+					.join("")}</select>`;
+			if (!rows.length) return panel.$body.html(`<p class="vx-muted">${__("No company has been taken in the last 14 days.")}</p>`);
+			panel.$body.html(
+				`<ul class="vx-side-list">${rows
+					.map(
+						(r) => `<li><div><a class="vx-co-link" data-open-company="${esc(r.lead)}">${esc(r.company)}</a> · ${esc(r.from)} → <b>${esc(r.to)}</b></div>
+						<p class="vx-small">${__("{0}, {1}: {2}", [esc(r.by), esc(frappe.datetime.prettyDate(r.when)), esc(r.why)])}</p>
+						${r.warned ? `<p class="vx-small vx-muted">${__("Warned: {0}", [esc(r.warned)])}</p>` : ""}
+						${r.given_back ? `<p class="vx-small">${__("Given back")}</p>` : `<div class="vx-row-btns"><button type="button" class="vx-btn sm ghost vo-give-back" data-id="${esc(r.id)}">${__("Give back to {0}", [esc(r.from)])}</button>${move(r)}</div>`}</li>`
+					)
+					.join("")}</ul>`
+			);
+		}
+		const load = () => call("vertex_outreach.central.take.recently_taken").then(show);
+		panel.$body.on("change", ".vo-move", function () {
+			const team = this.value;
+			if (!team) return;
+			const sel = this;
+			ui()
+				.busy(sel, () => call("vertex_outreach.central.owner.change_owner", { id: sel.dataset.lead, owner_type: "Team", team, reason: __("Moved from Recently taken") }))
+				.then((r) => {
+					frappe.show_alert({ message: esc((r && r.message) || __("Moved.")), indicator: "green" }, 5);
+					load();
+					if (after) after();
+				})
+				.catch(() => load());
+		});
+		panel.$body.on("click", ".vo-give-back", function () {
+			const $b = $(this);
+			$b.text(__("Working…"));
+			ui()
+				.busy(this, () => call("vertex_outreach.central.take.give_back", { change: this.dataset.id }))
+				.then((r) => {
+					frappe.show_alert({ message: esc(r.message), indicator: "green" }, 5);
+					load();
+					if (after) after();
+				})
+				.catch(() => load());
+		});
+		load();
+	};
+
 	// The duplicate review: each claim beside the win it would replace, Approve or Reject in place.
 	vertex_outreach.review_panel = function (after) {
 		const panel = ui().side_panel(__("Claims to decide"), { sub: __("The same company and win claimed twice") });

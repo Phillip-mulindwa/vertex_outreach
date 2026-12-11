@@ -8,6 +8,10 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - "livecopy" = vertex.localhost (user's decision, 11 Dec): restore it from the live backup, set
   pause_scheduler 1 and mute_emails 1, then migrate. No livecopy.localhost.
 
+## Notes
+- The 84 errors after A4 were not a code bug: staff_profile.json was edited while the suite ran, a tested
+  patch reload_doc'd it, and the DDL committed the fixture users. Never edit doctype JSON during a run.
+
 ## Blocked on the user
 - The live backup is not on the VM yet (~/vertex_data/backups does not exist). The user's file is
   20261210_231520-vertex-outreach_l_frappe_cloud-stream-database.sql.gz on their own machine. Until it
@@ -29,12 +33,23 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   patch v1_15.normalise_identity), Merge = link_records + "Merged" Company Event + recompute; merged records
   stay as aliases (stage Merged). Fields used were already indexed. The report pipeline (G1), Take (B) and
   the global search (F1) adopt the matcher in their own items.
-- [ ] A4 Permissions in code; patch for Custom DocPerm rows; no role_profile_name; JSON matches live
-- [ ] A5 Patience → Jordan (code already clean as of 0c70285); team lead / IT partner from Team only
+- [x] A4 operations/scope.py company/check/event conditions + has_permission (team users = Team Lead /
+  Daily Reporter without a see-everyone role: own teams' records, plus companies they added); doctype JSON
+  carries the 1c rows (+ Operations Director rw on Outreach Contact); central/docperms.py + patch
+  v1_15.ensure_team_permissions adds missing Custom DocPerm rows/rights, never removes. No role_profile
+  usage existed in code.
+- [x] A5 No "Patience" left in code, fixtures or seed data (xlsx checked). Team is the one place a lead is
+  set: Staff Profile.team_lead is read-only and copied from its Team on save; a Team lead change updates its
+  members' profiles; patch v1_15.team_leads_from_team brings existing profiles in line (prints each).
 
 ## B. Taking companies
-- [ ] B1 "Take this company" everywhere  - [ ] B2 reason picks  - [ ] B3 applies immediately
-- [ ] B4 30-day warning + Ownership item  - [ ] B5 Recently taken  - [ ] B6 works straight after
+- [x] B1 Take on the panel, the full page, search results and Check Leads (also on the "not your team"
+  view, which used to be a dead end)  - [x] B2 reason picks (Other needs a note)
+- [x] B3 central/take.py: owner via owner.set_owner (+ Company Owner Change history row for every owner
+  change), open items moved, recompute + caches cleared, Company Event "Taken"
+- [x] B4 no approval; 30-day activity of another team warns by name in the dialog + Ownership item
+- [x] B5 Ops Dashboard attention item -> Recently taken panel: Give back (once) / Move to another team
+- [x] B6 refusals on a takeable company say to Take it; actions work right after (tests)
 
 ## C. Follow-up journey
 - [ ] C1 journey definition  - [ ] C2 step bar + Next step  - [ ] C3 moves on its own

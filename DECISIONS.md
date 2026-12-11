@@ -55,3 +55,28 @@ Choices made where the brief left room. One line each: decision — why.
 - Normalisation never overwrites a value whose normal form another company already holds; it is listed.
 - Merge reuses company grouping (link_records): nothing is deleted, old IDs stay as members, a "Merged"
   Company Event is written and the surviving company recomputed. Unlink writes "Unmerged".
+
+## A4 permissions
+- "Team user" = Team Lead or Daily Reporter without a see-everyone role. They read/write companies owned by
+  their teams, plus companies they added themselves (uploaded_by/owner), so Check Leads claims stay theirs.
+  Outreach Users without those roles (checkers, VAs) keep the role permissions as before.
+- Operations Director gets read/write on Outreach Contact: P8 says Operations access everything, and the
+  JSON had no row for that role.
+- The Custom DocPerm patch only runs where a doctype already has custom rows (live); on a fresh site the
+  JSON applies. It adds rows or switches rights on, never off.
+
+## A5 people
+- Staff Profile.team_lead stays (scope and roles read it) but is now read-only and derived from the Team
+  record — one place to set a lead, no second copy to drift.
+
+## B Take
+- central/take.py is the one Take path; owner fields move through owner.set_owner, which now also writes a
+  Company Owner Change row (P5 history: who, when, from -> to, basis, why, warning shown) for every owner
+  change, not only takes. New owner_basis "Taken".
+- "Team user" (Team Lead / Daily Reporter, no see-everyone role) takes for their Staff Profile team, else the
+  single team they pair. Operations don't take: they use Change owner / Recently taken.
+- Another team's activity in 30 days = their meetings, their Company Events, or their own take/ownership
+  starting in that window. The dialog shows the warning up front, so "Take anyway" sends confirm=1 directly.
+- Open items move with the company except Ownership items (those stay with Operations).
+- Team users can't open another team's company; the panel and full page now show who has it plus Take,
+  instead of a dead end. Search results only list other teams' companies once F widens the search.

@@ -157,7 +157,7 @@ class TestVaManager(PanelTestCase):
 				self.assertNotIn(secret, text, lead)
 			self.assertIsNone(d["contacts"])
 			self.assertTrue(d["read_only"])
-			self.assertEqual(d["can"], {"actions": [], "full_page": False})
+			self.assertEqual(d["can"], {"actions": [], "take": False, "full_page": False})
 		self.assertIn("Spoke to", json.dumps(self.panel(self.africo, self.va)["timeline"]))
 
 	def test_every_other_door_is_closed_on_the_server(self):

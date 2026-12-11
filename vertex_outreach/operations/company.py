@@ -367,6 +367,12 @@ def summaries(mains) -> dict[str, dict]:
 		records = [contacts[n] for n in groups[main] if n in contacts]
 		if records:
 			out[main] = _summary(main, records, meetings[main], won[main], labels, user_teams)
+	# Take this company (central/take.py) where the viewer's team doesn't own it
+	from vertex_outreach.central.take import _team_of_taker, can_take
+
+	mine = _team_of_taker()
+	for row in out.values():
+		row["can_take"] = bool(mine) and can_take(row, team=mine)
 	return out
 
 
@@ -382,6 +388,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	if not id or not frappe.db.exists(CONTACT, id):
 		raise frappe.DoesNotExistError(_("This company isn't in the system."))
 	check_can_open(id)
+	from vertex_outreach.central import take
 	from vertex_outreach.operations import panel
 
 	out = company_payload(id)
@@ -389,6 +396,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	head = frappe.db.get_value(CONTACT, out["id"], panel.HEAD_FIELDS, as_dict=True)
 	out["quick"] = {
 		"actions": panel.actions_for(head),
+		"take": take.can_take(head),
 		"owner": panel.owner_text(head),
 		"sla_status": head.sla_status or "",
 		"portal_status": head.portal_status or "",

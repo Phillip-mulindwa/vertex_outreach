@@ -134,6 +134,51 @@ frappe.provide("vertex_outreach");
 		return `<h3>${__("Timeline")}</h3><ol class="vx-cp-timeline">${rows}</ol>${more}`;
 	}
 
+	// Take this company for your team (central/take.py): one question, a warning first when another
+	// team was active in the last 30 days, then it is yours at once
+	vertex_outreach.take_company = function (id, done) {
+		const M = "vertex_outreach.central.take.";
+		frappe.call({ method: M + "take_preview", args: { lead: id }, type: "GET" }).then((r) => {
+			const p = r && r.message;
+			if (!p) return;
+			if (!p.can_take) return frappe.show_alert({ message: esc(p.message), indicator: "orange" }, 6);
+			const d = new frappe.ui.Dialog({
+				title: __("Take {0} for {1}", [p.company, p.team_label]),
+				fields: [
+					{ fieldtype: "HTML", options: `<p class="vx-muted">${__("Now with {0}.", [esc(p.owner_text)])}${p.warning ? ` <strong>${esc(p.warning)}</strong>` : ""}</p>` },
+					{ fieldname: "reason", fieldtype: "Select", label: __("Why are you taking it?"), reqd: 1, options: [""].concat(p.reasons.map((x) => x.value)) },
+					{ fieldname: "note", fieldtype: "Small Text", label: __("Note"), mandatory_depends_on: "eval:doc.reason==='Other'" },
+				],
+				primary_action_label: p.warning ? __("Take anyway") : __("Take it"),
+				primary_action(v) {
+					const send = (confirm) =>
+						frappe.call({ method: M + "take_company", args: { lead: id, reason: v.reason, note: v.note || "", confirm } }).then((x) => {
+							const out = x && x.message;
+							if (out && out.needs_confirm) return send(1); // the warning was shown in the dialog
+							if (out) frappe.show_alert({ message: esc(out.message), indicator: out.taken ? "green" : "orange" }, 6);
+							$(document).trigger("vx:company-changed", [id, "take"]);
+							done && done(out);
+						});
+					ui().busy(d.get_primary_btn(), () => send(p.warning ? 1 : 0)).then(() => d.hide());
+				},
+			});
+			ui().dialog(d).show();
+		});
+	};
+
+	// A small Take button for any list naming a company (Check Leads); one handler for all of them
+	vertex_outreach.take_button = (lead) =>
+		lead ? ` <button type="button" class="vx-btn sm ghost" data-take-lead="${esc(lead)}">${__("Take")}</button>` : "";
+	$(document).on("click", "[data-take-lead]", function (e) {
+		e.preventDefault();
+		const $b = $(this);
+		vertex_outreach.take_company(this.dataset.takeLead, (out) => out && out.taken && $b.replaceWith(`<span class="vx-small">${__("Yours now")}</span>`));
+	});
+
+	function take_html(d) {
+		return d.can && d.can.take ? `<div class="vx-cp-actions"><button type="button" class="vx-btn sm" data-cp-take="1">${__("Take this company")}</button></div>` : "";
+	}
+
 	function render(d) {
 		const p = current.panel;
 		p.set_title(d.company || __("(no company name)"), [d.vertex_id, d.country ? __(d.country) : ""].filter(Boolean).join(" · "));
@@ -141,6 +186,7 @@ frappe.provide("vertex_outreach");
 			<div class="vx-cp-chips">${pill(STATUS_PILL, d.company_status)}${pill(SLA_PILL, d.sla_status, __("SLA") + ": ")}${pill(PORTAL_PILL, d.portal_status, __("Portal") + ": ")}</div>
 			${facts_html(d)}
 			${vertex_outreach.company_actions_html(d.can.actions)}
+			${take_html(d)}
 			${warnings_html(d)}
 			${checks_html(d)}
 			${contacts_html(d)}
@@ -157,7 +203,7 @@ frappe.provide("vertex_outreach");
 				args: { lead: id },
 				type: "GET",
 				error_handlers: {
-					PermissionError: () => message(__("This company isn't one your team has worked with.")),
+					PermissionError: () => not_ours(id, seq),
 					DoesNotExistError: () => message(__("This company isn't in the system.")),
 				},
 			})
@@ -167,6 +213,17 @@ frappe.provide("vertex_outreach");
 				render(r.message);
 			})
 			.catch(() => {});
+	}
+
+	// Another team's or Operations' company: who has it, and Take when the viewer's team can take it
+	function not_ours(id, seq) {
+		frappe.call({ method: "vertex_outreach.central.take.take_preview", args: { lead: id }, type: "GET" }).then((r) => {
+			const p = r && r.message;
+			if (!current || seq !== current.seq || !p) return;
+			current.panel.set_title(p.company || __("Company"));
+			current.panel.$body.html(`<div class="vx-cp"><p>${__("Now with {0}.", [esc(p.owner_text)])}</p>
+				${take_html({ can: { take: p.can_take } }) || `<p class="vx-empty">${__("This company isn't one your team has worked with.")}</p>`}</div>`);
+		});
 	}
 
 	function message(text) {
@@ -185,6 +242,9 @@ frappe.provide("vertex_outreach");
 			const d = mine.data;
 			if (!d) return;
 			vertex_outreach.company_action(d.id, this.dataset.cpAction, d.for_log_meeting, () => current === mine && load(id));
+		});
+		panel.$body.on("click", "[data-cp-take]", function () {
+			vertex_outreach.take_company(id, () => current === mine && load(id));
 		});
 		panel.$body.on("click", "[data-full-page]", function (e) {
 			if (e.ctrlKey || e.metaKey) return;

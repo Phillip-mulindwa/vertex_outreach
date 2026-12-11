@@ -96,6 +96,9 @@ def check_leads(
 		for (item, variants), info in zip(groups, infos, strict=True)
 	]
 	_add_same_lead_notes(results)
+	from vertex_outreach.central.take import mark_takeable
+
+	mark_takeable([r for r in results if r["verdict"] != CONFLICT])
 	summary = {}
 	for row in results:
 		summary[row["verdict"]] = summary.get(row["verdict"], 0) + 1
@@ -241,6 +244,9 @@ def check_one(
 		"summary": single_check_summary(info),
 		"claimed": claimed[0] if claimed else None,
 	}
+	from vertex_outreach.central.take import mark_takeable
+
+	mark_takeable([out])
 	if read_only:
 		out = {**_typed_only(out, [item.email, item.whatsapp, email, whatsapp]), "email": item.email,
 			"whatsapp": item.whatsapp, "read_only": True}

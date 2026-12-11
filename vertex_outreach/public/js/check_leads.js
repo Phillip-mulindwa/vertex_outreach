@@ -212,6 +212,7 @@ vertex_outreach.render_check_results = function (data, $results) {
 			} else if (r.organization) {
 				organization = r.lead ? vertex_outreach.panel_name(r.organization, r.lead) : esc(r.organization);
 				if (r.verdict === "SIGNED PARTNER") organization = `<b>${organization}</b>`;
+				if (r.can_take) organization += vertex_outreach.take_button(r.lead);
 			}
 
 			return `${header}<tr>
@@ -568,6 +569,7 @@ vertex_outreach.render_single_result = function (r, $result) {
 			<div style="font-size: var(--text-lg); font-weight: 600;">${esc(proof ? __(r.verdict) : r.summary)}</div>
 			${proof ? `<div class="vo-proof" style="margin-top: 4px;">${proof}</div>` : ""}
 			${note ? `<div class="text-muted" style="margin-top: 4px;">${esc(note)}</div>` : ""}
+			${r.can_take ? `<div style="margin-top: 8px;">${__("Another team or Operations has it.")}${vertex_outreach.take_button(r.lead)}</div>` : ""}
 			${
 				checked_parts.length
 					? `<div class="text-muted small" style="margin-top: 8px;">${__("Checked")}: ${checked_parts.join(" · ")}</div>`

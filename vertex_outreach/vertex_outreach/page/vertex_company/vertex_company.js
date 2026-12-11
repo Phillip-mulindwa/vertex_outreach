@@ -121,9 +121,17 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			})
 			.catch(() => {});
 	}
+	// another team's or Operations' company: who has it, and Take when the viewer's team can take it
 	function denied() {
 		$top.find(".vx-greet").text(__("Company"));
 		$body.html(`<section class="vx-row"><div class="vx-panel vx-empty">${__("This company isn't one your team has worked with, so you can't open it.")}</div></section>`);
+		frappe.call({ method: "vertex_outreach.central.take.take_preview", args: { lead: state.id }, type: "GET" }).then((r) => {
+			const p = r && r.message;
+			if (!p) return;
+			$top.find(".vx-greet").text(p.company);
+			$body.html(`<section class="vx-row"><div class="vx-panel"><p>${__("Now with {0}.", [esc(p.owner_text)])}</p>
+				${p.can_take ? `<button type="button" class="vx-btn" data-take="1">${__("Take this company")}</button>` : `<p class="vx-empty">${esc(p.message || "")}</p>`}</div></section>`);
+		});
 	}
 	function missing() {
 		$top.find(".vx-greet").text(__("Company"));
@@ -155,6 +163,7 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			${owner_html(d)}
 			${status_html(d)}
 			${vertex_outreach.company_actions_html((d.quick && d.quick.actions) || [])}
+			${d.quick && d.quick.take ? `<div class="vx-cp-actions"><button type="button" class="vx-btn sm" data-take="1">${__("Take this company")}</button></div>` : ""}
 			<dl class="vx-co-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 		</div></section>`;
 	}
@@ -306,6 +315,9 @@ frappe.pages["vertex-company"].on_page_load = function (wrapper) {
 			__("Add SLA ref"),
 			__("Save")
 		);
+	});
+	$body.on("click", "[data-take]", function () {
+		vertex_outreach.take_company(state.id, (out) => out && out.taken && reload());
 	});
 	$body.on("click", "[data-cp-action]", function () {
 		const d = state.data;

@@ -72,7 +72,19 @@ def get_dashboard(date: str | None = None, team: str | None = None, period: str 
 	scope = allowed_users()
 	key = metrics.cache_key("dashboard", day, team, period, scope)
 	data = metrics.cached(key, lambda: _build(day, team, period, scope))
-	return {**data, "numbers_check": numbers_check_summary()}
+	return {**data, "numbers_check": numbers_check_summary(), "recently_taken": recently_taken_count()}
+
+
+def recently_taken_count() -> int | None:
+	"""Companies teams took in the last 14 days and still hold (B5), for Operations only."""
+	from frappe.utils import add_days, now_datetime
+
+	from vertex_outreach.central.owner import is_manager
+
+	if not is_manager():
+		return None
+	return frappe.db.count("Company Owner Change", {"basis": "Taken", "undone_on": ["is", "not set"],
+		"changed_on": [">=", add_days(now_datetime(), -14)]})
 
 
 def numbers_check_summary() -> dict | None:
