@@ -122,8 +122,12 @@ Choices made where the brief left room. One line each: decision — why.
 - Search log: the box searches as you type, so a query that carries on the same person's last one within
   20 s updates that row. The search is a GET (Frappe rolls GET writes back), so the log commits its own row
   (guarded under tests).
-- Team labels come from Team.display_name (P9). On the live copy they don't always match the Team's lead
-  (Team 3 "Jude's team", lead brivia@; Team 1 "Gilbert's team", lead dorothy@): data for Operations to check.
+- Team names (confirmed by the user, 11 Dec): teams are named after their IT partner (Gilbert, Cornelius,
+  Jude, Jordan); Team.team_lead is the scraper lead (Dorothy, Damalie, Brivia, Jordan). Both are right and
+  stay as they are. Every team name shown must come from Team.display_name, else the team's own name, never
+  from the lead or any person. The code change (setup.team_label, panel.owner_text) is written but not yet
+  verified: it is in git stash "Team names only from Team.display_name" (see PROGRESS, Stopped here).
+- Search log kept as built (one row per search, 30 days), confirmed by the user.
 
 ## G Reports that cross-check
 - The preview dialog appears only when a row needs a look (anything but moves forward), so a clean report

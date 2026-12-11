@@ -132,6 +132,33 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 ## Testing (section 6)
 - [ ] Seeded dataset fixture  - [ ] role tests  - [ ] livecopy click-through and dry runs
 
+## Stopped here (11 Dec, paused by the user)
+- Committed and done: A1-A5, B, C, D, E (+ Credited to fix c699f20), F (e436333), G (c5b2115).
+- vertex.localhost is the restored live copy (backup of 10 Dec 23:15 UTC), migrated, pause_scheduler 1 and
+  mute_emails 1 set. Browser code rebuilt (bench build --app vertex_outreach, 11 Dec 16:23): My Work's
+  broken buttons and links came from a bundle built on 10 Dec, before B-G. Hard-refresh the browser.
+- In progress, NOT committed: team names only from Team.display_name. The change is in
+  `git stash list` -> "Team names only from Team.display_name". The full suite with it was stopped part way
+  and had shown failures around test_corrections and test_goals (likely tests expecting "<person>'s team").
+- Next step: `git stash pop`, run test_corrections, test_goals, test_pairs and test_operations on
+  tests.localhost, update the tests that expect a label worked out from a person, commit; then run the full
+  suite (not yet run after F and G), then:
+  - Check Leads: company names link to the desk form /app/outreach-contact/<id>; switch to
+    vertex_outreach.company_link so they open the company panel (VAs and teams land on a refusal today).
+  - H: follow-up health per team on the team cards, Data health (530 likely-duplicate groups, biggest first,
+    each opening the Merge tool = operations.company.link_records), every number clickable. Notes in the
+    H section of the brief and in this file above.
+  - Then I, J, K, the click-through as each role on vertex.localhost, the final report.
+
+## Check on live after deploy
+- Run Preview re-check on live first (the live copy of 10 Dec showed 286 of 1,497: Follow-up 217, SLA
+  unclear 69; Operations 193, Gilbert's 54, Cornelius's 29, Jordan's 6, Jude's 4). Only then Close these now.
+- Review the 4 "Reports vs system" differences (all wins already counted earlier: Win-Stone, Civesther,
+  Right Resource Kenya, Rawaj Egypt).
+- The VM bench runs Frappe 15.79; live runs 15.130. Update the bench to match live later (the live copy
+  migrated fine, but dropped 12 doctypes that exist only in the newer Frappe).
+- Nothing merged automatically: the 530 likely-duplicate groups (898 companies) are listed in Data health.
+
 ## For the inventory session
 - Done 11 Dec (allowed one-line change, vertex_inventory develop f4a9396, not pushed): hooks.py
   required_apps = ["Phillip-mulindwa/vertex_outreach"], so a fresh install no longer fails with
