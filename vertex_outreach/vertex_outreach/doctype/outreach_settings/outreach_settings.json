@@ -23,6 +23,7 @@
   "standings_amber_when_on_pace",
   "checks_section",
   "auto_recheck",
+  "share_contacts_with_vas",
   "last_recheck_on",
   "last_recheck_result",
   "checks_column",
@@ -152,6 +153,13 @@
    "description": "Once a day, close the Needs Checking items the records have already answered. Off: the daily run only previews."
   },
   {
+   "fieldname": "share_contacts_with_vas",
+   "fieldtype": "Check",
+   "label": "Share contacts with VAs",
+   "default": "0",
+   "description": "On: the VA Manager also sees companies' emails and numbers. Off: only the owning team and Operations do."
+  },
+  {
    "fieldname": "last_recheck_on",
    "fieldtype": "Datetime",
    "label": "Last re-check",
@@ -190,7 +198,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-04 10:00:00.000000",
+ "modified": "2026-12-11 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Settings",

@@ -260,18 +260,27 @@ def search(query: str | None = None, limit: int = MAX_RESULTS) -> dict:
 
 	if not is_manager():
 		where = f"{where} and ifnull(c.`not_a_company`, 0) = 0"
-	rows = frappe.db.sql(
-		f"""select c.`name`, c.`company_group`, {rank} as `rank` from `tab{CONTACT}` c
-		{join}
-		where {where}
-		order by `rank`, char_length(ifnull(`organization_key`, '')), `organization_key`, `creation` desc
-		limit %(candidates)s""",  # noqa: S608 - fixed column names only
-		values,
-		as_dict=True,
-	)
-	mains = list(dict.fromkeys(r.company_group or r.name for r in rows))[:limit]
+	def find(join: str) -> list[str]:
+		rows = frappe.db.sql(
+			f"""select c.`name`, c.`company_group`, {rank} as `rank` from `tab{CONTACT}` c
+			{join}
+			where {where}
+			order by `rank`, char_length(ifnull(`organization_key`, '')), `organization_key`, `creation` desc
+			limit %(candidates)s""",  # noqa: S608 - fixed column names only
+			values,
+			as_dict=True,
+		)
+		return list(dict.fromkeys(r.company_group or r.name for r in rows))
+
+	mains = find(join)[:limit]
 	info = summaries(mains)
-	return {"query": query, "results": [info[m] for m in mains if m in info]}
+	# F1: every other company that matches, as its safe status only (central/status.py), never its contacts
+	others = [m for m in find("") if m not in info][:limit] if sc is not None else []
+	from vertex_outreach.central import status
+
+	out = {"query": query, "results": [info[m] for m in mains if m in info], "others": status.rows(others)}
+	status.log_search(query, len(out["results"]) + len(out["others"]))
+	return out
 
 
 # One line per company: name, main email, country, stage, owning team, last activity

@@ -167,7 +167,13 @@ def scrub(value, known: set[str], allow: set[str] | frozenset = frozenset()):
 # ---------
 
 
-def build(main: str, va: bool) -> dict:
+def share_with_vas() -> bool:
+	"""Outreach Settings "Share contacts with VAs" (default off, F3)."""
+	return bool(frappe.db.get_single_value("Outreach Settings", "share_contacts_with_vas"))
+
+
+def build(main: str, va: bool, show_contacts: bool | None = None) -> dict:
+	show_contacts = not va if show_contacts is None else show_contacts
 	d = C.company_payload(main)
 	head = frappe.db.get_value(CONTACT, main, HEAD_FIELDS, as_dict=True)
 	also = [x.strip() for x in re.split(r"[,;\n]", head.also_met_by or "") if x.strip()] or d.get("also_met_by") or []
@@ -190,7 +196,7 @@ def build(main: str, va: bool) -> dict:
 		"stage": d["stage"],
 		"first_contact": d["first_contact"],
 		"last_contact": d["last_contact"],
-		"contacts": None if va else {
+		"contacts": None if not show_contacts else {
 			"emails": d["emails"],
 			"whatsapps": d["whatsapps"],
 			"points": d["contact_points"],
@@ -212,7 +218,7 @@ def build(main: str, va: bool) -> dict:
 		"for_log_meeting": None if va else {"email": head.email or (d["emails"] or [""])[0],
 			"number": head.whatsapp or (d["whatsapps"] or [""])[0], "company": d["company"], "country": head.country},
 	}
-	if va:
+	if not show_contacts:
 		known = set(d["emails"]) | set(d["whatsapps"]) | {p.get("value") for p in d["contact_points"]}
 		known |= {d["profile"].get("main_contact") or ""}
 		out = scrub(out, {k for k in known if k and len(k) > 3})
@@ -228,7 +234,7 @@ def get_company_panel(lead: str | None = None) -> dict:
 	hit = frappe.cache.hget(key, user)
 	if hit and time.time() - hit.get("at", 0) < CACHE_SECONDS:
 		return hit["data"]
-	data = build(main, va)
+	data = build(main, va, show_contacts=not va or share_with_vas())
 	frappe.cache.hset(key, user, {"at": time.time(), "data": data})
 	frappe.cache.expire(frappe.cache.make_key(key), CACHE_SECONDS * 4)
 	return data

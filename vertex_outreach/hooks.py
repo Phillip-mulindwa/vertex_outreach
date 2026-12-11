@@ -200,6 +200,8 @@ scheduler_events = {
 		"vertex_outreach.contacts.release_stale_claims",
 		# companies assigned from the follow-up pool with no contact in 7 days go back to it
 		"vertex_outreach.central.pool.daily",
+		# searches are kept 30 days (F4)
+		"vertex_outreach.central.status.clean_search_log",
 		# drafts of reports already sent (a late autosave) are deleted
 		"vertex_outreach.operations.daily_report.clear_sent_drafts",
 		# Needs Checking items the records have already answered: closed only while Auto re-check is on,

@@ -113,3 +113,14 @@ Choices made where the brief left room. One line each: decision — why.
   15): any later save (cancel, review, edit) failed "credited_to is required". Credited to is now required
   only for wins not imported. No person was invented for them: crediting them all to a team lead would have
   inflated one person's own numbers. They keep counting for their team.
+
+## F Status search
+- Search stays one box: the viewer's own companies keep their full rows; other matches are added below as
+  status-only rows. No second search page to learn.
+- The status view never shows an email, number, note or timeline. A nameless company shows its email
+  domain (a domain is public), never the address.
+- Search log: the box searches as you type, so a query that carries on the same person's last one within
+  20 s updates that row. The search is a GET (Frappe rolls GET writes back), so the log commits its own row
+  (guarded under tests).
+- Team labels come from Team.display_name (P9). On the live copy they don't always match the Team's lead
+  (Team 3 "Jude's team", lead brivia@; Team 1 "Gilbert's team", lead dorothy@): data for Operations to check.

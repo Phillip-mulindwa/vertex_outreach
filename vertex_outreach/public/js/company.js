@@ -34,8 +34,56 @@ frappe.provide("vertex_outreach");
 	}
 	// the full page; vertex_outreach.open_company (company_panel.js) opens the panel
 	vertex_outreach.open_company_page = route_to;
-	// a search result: shown in place on the company page, in the panel anywhere else
-	const pick = (id) => (frappe.get_route()[0] === "vertex-company" ? route_to(id) : vertex_outreach.open_company(id));
+	// a search result: shown in place on the company page, in the panel anywhere else; another team's
+	// company opens its status only (central/status.py)
+	const open_one = (id) => (frappe.get_route()[0] === "vertex-company" ? route_to(id) : vertex_outreach.open_company(id));
+	const pick = (id, other) => (other ? vertex_outreach.company_status(id) : open_one(id));
+
+	// The safe status view (F2): anyone may see where any company stands, never its contacts or notes
+	vertex_outreach.company_status = function (id) {
+		frappe.call({ method: "vertex_outreach.central.status.company_status", args: { lead: id }, type: "GET" }).then((r) => {
+			const x = r && r.message;
+			if (!x) return;
+			const ui = vertex_outreach.ui;
+			const line = (label, value) => (value ? `<li><span>${esc(label)}</span> <b>${value}</b></li>` : "");
+			const steps = (x.steps || [])
+				.map((st) => `<li class="${st.done ? "done" : ""}">${st.done ? "✓ " : ""}${esc(__(st.label))}</li>`)
+				.join("");
+			const d = new frappe.ui.Dialog({
+				title: x.company,
+				fields: [
+					{
+						fieldtype: "HTML",
+						options: `<div class="vertex-ui"><p class="vx-status-line">${esc(x.sentence)}</p>
+							<ul class="vx-side-list">
+								${line(__("ID"), esc(x.vertex_id))}
+								${line(__("Country"), esc(__(x.country)))}
+								${line(__("Owner"), esc(x.owner))}
+								${line(__("Stage"), vertex_outreach.stage_pill(x.stage))}
+								${line(__("SLA"), esc(__(x.sla_status)))}
+								${line(__("Portal"), esc(__(x.portal_status)))}
+								${line(__("WhatsApp group"), x.whatsapp_group ? esc(__("Yes")) : "")}
+								${line(__("Last contact"), x.last_contact ? esc([ui.uk_date(x.last_contact.date), x.last_contact.by].filter(Boolean).join(" · ")) : esc(__("None recorded")))}
+								${line(__("Next meeting"), x.next_meeting ? esc(ui.uk_date(x.next_meeting)) : "")}
+								${line(__("Also met by"), esc((x.also_met_by || []).join(", ")))}
+							</ul>
+							${steps ? `<h4>${__("Journey")}</h4><ol class="vx-steps">${steps}</ol>` : ""}
+							<p class="vx-small vx-muted">${__("Contact details and notes stay with the team that owns it and Operations.")}</p></div>`,
+					},
+				],
+				...(x.can_take
+					? {
+							primary_action_label: __("Take this company"),
+							primary_action() {
+								d.hide();
+								vertex_outreach.take_company(id, (out) => out && out.taken && open_one(id));
+							},
+					  }
+					: {}),
+			});
+			d.show();
+		});
+	};
 
 	// the lifecycle's stages (vertex_outreach/lifecycle.py)
 	const STAGE_PILL = {
@@ -79,10 +127,16 @@ frappe.provide("vertex_outreach");
 				$list.html(`<div class="vx-cs-msg">${esc(message)}</div>`);
 				return open();
 			}
+			const first_other = state.results.findIndex((r) => r.other);
 			$list.html(
 				state.results
-					.map(
-						(r, i) => `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
+					.map((r, i) =>
+						r.other
+							? `${i === first_other ? `<div class="vx-cs-msg">${__("Other teams' companies (status only)")}</div>` : ""}<a class="vx-cs-item other" role="option" id="${id}-o${i}" href="#" data-i="${i}" aria-selected="false">
+							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company)}</b>
+								<small>${esc(__(r.country))}</small></span>
+							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}<small>${esc(r.owner)}</small></span></a>`
+							: `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
 							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
 							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}${vertex_outreach.whatsapp_badge(r)}${r.can_take ? ` <span role="button" tabindex="0" class="vx-btn sm ghost vx-cs-take" data-take="${esc(r.id)}">${__("Take")}</span>` : ""}
@@ -109,9 +163,9 @@ frappe.provide("vertex_outreach");
 			const seq = ++state.seq;
 			frappe.call({ method: API + "search", args: { query }, type: "GET" }).then((r) => {
 				if (seq !== state.seq || !r || !r.message) return; // an older answer
-				state.results = r.message.results || [];
+				state.results = (r.message.results || []).concat((r.message.others || []).map((o) => ({ ...o, other: true })));
 				state.active = -1;
-				render(state.results.length ? null : __("No company found for “{0}”", [query]));
+				render(state.results.length ? null : __("No company found for “{0}”. Check the spelling, or try its email, WhatsApp number or website.", [query]));
 			});
 		}
 
@@ -132,7 +186,7 @@ frappe.provide("vertex_outreach");
 				if (r && !$list.prop("hidden")) {
 					e.preventDefault();
 					close();
-					pick(r.id);
+					pick(r.id, r.other);
 				}
 			} else if (e.key === "Escape") {
 				close();
@@ -150,7 +204,8 @@ frappe.provide("vertex_outreach");
 		$list.on("click", ".vx-cs-item", function (e) {
 			e.preventDefault();
 			close();
-			pick(state.results[Number(this.dataset.i)].id);
+			const r = state.results[Number(this.dataset.i)];
+			pick(r.id, r.other);
 		});
 		$(document).on("mousedown", (e) => {
 			if (!$box[0].contains(e.target)) close();

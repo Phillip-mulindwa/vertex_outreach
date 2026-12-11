@@ -91,7 +91,16 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [x] E7 already in place (junk.py, Not a company hides from counts and search, undo); checked
 
 ## F. Status search
-- [ ] F1 global search  - [ ] F2 safe status view  - [ ] F3 contact values by ownership  - [ ] F4 search log
+- [x] F1 one search for everyone: your own companies first; every other match below as "Other teams'
+  companies (status only)" (no contact values), opening the status view
+- [x] F2 central/status.py: safe status view with one sentence ("Being followed up — owned by Jordan's team,
+  last contact yesterday — you can take it."), owner, stage, SLA, portal, WhatsApp group, last contact
+  (date, who), next meeting, also met by, journey; Take button when allowed. Nameless: domain, never address
+- [x] F3 contacts only for the owning team and Operations; VAs only with Outreach Settings "Share contacts
+  with VAs" (default off); actions already follow ownership (A4, B)
+- [x] F4 Company Search Log (one row per run of typing, kept 30 days by the daily clean-up)
+- Live copy (11 Dec): a Team 2 lead finds MHC Manpower (Team 4) as status only, no contacts; warm search
+  0.09-0.19 s, status 0.3 s
 
 ## G. Reports
 - [ ] G1 preview pipeline  - [ ] G2 prefilled numbers  - [ ] G3 drafts cleared  - [ ] G4 Reports vs system
