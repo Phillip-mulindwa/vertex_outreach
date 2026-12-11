@@ -108,5 +108,8 @@ Choices made where the brief left room. One line each: decision — why.
   shared email domain is not.
 - E3: P5 is applied where the team was missing (someone with no team). A team recording a win on a company
   another team owns still gets it, as before; B (Take) is the way to move a company first.
-- E3 "Jordan/Team 4": no live data on this VM yet. The likely cause is a renamed User kept in cached lists;
-  User after_rename now clears them. To verify on the live copy once it is restored.
+- E3 "Jordan/Team 4", checked on the live copy (11 Dec): new wins on Team 4 companies save for Jordan and
+  for Operations (team Team 4). The failure was the 306 imported wins with a team but no person (Team 4:
+  15): any later save (cancel, review, edit) failed "credited_to is required". Credited to is now required
+  only for wins not imported. No person was invented for them: crediting them all to a team lead would have
+  inflated one person's own numbers. They keep counting for their team.

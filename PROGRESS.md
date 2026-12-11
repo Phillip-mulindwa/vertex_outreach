@@ -112,6 +112,9 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [ ] Seeded dataset fixture  - [ ] role tests  - [ ] livecopy click-through and dry runs
 
 ## For the inventory session
+- Done 11 Dec (allowed one-line change, vertex_inventory develop f4a9396, not pushed): hooks.py
+  required_apps = ["Phillip-mulindwa/vertex_outreach"], so a fresh install no longer fails with
+  InvalidRemoteException. On tests.localhost install-app now resolves vertex_outreach as installed.
 - Fresh installs fail because of inventory's hooks.py `required_apps = ["vertex_outreach"]`: Frappe's
   installer (parse_app_name -> find_org) looks a bare name up as github.com/frappe/vertex_outreach and
   github.com/erpnext/vertex_outreach, gets 404 and raises InvalidRemoteException, even though the app is

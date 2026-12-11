@@ -30,6 +30,10 @@ class PartnerWin(Document):
 	def validate(self):
 		from vertex_outreach.operations import wins
 
+		# imported wins often name only the team (they count for it); every other win names its person
+		if not self.is_imported and not self.credited_to:
+			frappe.throw(_("Choose who this win is credited to."), title=_("Credited to"))
+
 		if self.is_imported:
 			from vertex_outreach.central import company
 

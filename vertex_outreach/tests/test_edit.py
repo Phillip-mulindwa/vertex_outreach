@@ -105,6 +105,20 @@ class TestNeedsChecking(RecomputeTestCase):
 		win = self.win(self.co, self.dina)
 		self.assertEqual(win.team, "Team 1")
 
+	def test_an_imported_win_with_only_a_team_can_still_be_saved(self):
+		# live: 306 imported wins name a team but no person; saving one (cancel, review, edit) used to fail
+		doc = frappe.get_doc({"doctype": WIN, "partner": self.co, "win_type": "SLA signed", "team": "Team 1",
+			"win_date": frappe.utils.nowdate(), "is_imported": 1, "source": "Import"})
+		doc.flags.ignore_permissions = True
+		doc.insert()
+		doc.note = "checked"
+		doc.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(WIN, doc.name, "team"), "Team 1")
+		by_hand = frappe.get_doc({"doctype": WIN, "partner": self.co, "win_type": "Portal access given",
+			"win_date": frappe.utils.nowdate(), "source": "Quick", "credited_to": ""})
+		by_hand.flags.ignore_permissions = True
+		self.assertRaises(frappe.ValidationError, by_hand.insert)
+
 	def test_only_actions_that_make_sense_are_offered(self):
 		head = frappe._dict(owner_type="Team", owner_team="Team 1", sla_status="Signed", company_status="SLA signed",
 			portal_status="")
