@@ -44,3 +44,14 @@ Choices made where the brief left room. One line each: decision — why.
 - The test fixture (operations/demo.setup_staff) now sets Team 1's team_lead on the Team record when empty:
   on a fresh site nothing else did, and every page reads the lead from Team (P9). Earlier runs passed only
   because vertex.localhost already had one.
+
+## A3 identity
+- The matcher builds on contacts.find_leads (the existing exact email/phone rule used by Check Leads and
+  uploads, contact points included) and adds phone forms, business domain and name — one rule, no second copy.
+- A local number ("07…") is tried for the given country, then Uganda, then the UK; it matches only when one
+  company has one of those forms. Digits typed without "+" ("254712…") are tried as international first.
+- A domain matches for certain only when exactly one company holds it; free email domains never match.
+- There is no website field: domains come from emails (domain_of also reduces a pasted website for matching).
+- Normalisation never overwrites a value whose normal form another company already holds; it is listed.
+- Merge reuses company grouping (link_records): nothing is deleted, old IDs stay as members, a "Merged"
+  Company Event is written and the surviving company recomputed. Unlink writes "Unmerged".

@@ -819,6 +819,24 @@ def _link_conflicts(target: str, moving: list[str]) -> list[dict]:
 	return out
 
 
+def merged(target: str, linked: list[str]):
+	"""After a merge (P4): the merged records stay, as aliases of the surviving company, so their IDs and
+	links keep working; their meetings, wins and events now count for it. A Company Event says what was
+	merged and by whom, and the company is worked out again."""
+	from vertex_outreach.central.owner import log_event
+	from vertex_outreach.central.recompute import recompute_company
+
+	if not linked:
+		return
+	for name in linked:
+		frappe.db.set_value(CONTACT, name, "lifecycle_stage", "Merged", update_modified=False)
+	names = frappe.get_all(CONTACT, filters={"name": ["in", linked]}, fields=["name", "organization", "vertex_id"])
+	log_event(target, "Merged", _("Merged into this company: {0}").format(
+		", ".join(f"{n.organization or n.name} ({n.vertex_id or n.name})" for n in names)))
+	recompute_company(target)
+	metrics.clear_cache()
+
+
 @frappe.whitelist(methods=["POST"])
 def link_records(id: str, others=None, confirm: int | str = 0) -> dict:  # noqa: A002
 	"""Link `others` to company `id` (managers). When the linked company would have more than one
@@ -836,7 +854,7 @@ def link_records(id: str, others=None, confirm: int | str = 0) -> dict:  # noqa:
 	if conflicts and not cint(confirm):
 		return {"needs_confirm": True, "conflicts": conflicts}
 	linked = company_groups.link(target, moving)
-	metrics.clear_cache()
+	merged(target, linked)
 	return {
 		"linked": linked,
 		"id": target,
@@ -855,6 +873,13 @@ def unlink_record(id: str) -> dict:  # noqa: A002
 	main = company_groups.unlink(id)
 	if main is None:
 		return {"message": _("This record isn't linked to another one.")}
+	from vertex_outreach.central.owner import log_event
+	from vertex_outreach.central.recompute import recompute_many
+
+	frappe.db.set_value(CONTACT, id, "lifecycle_stage", None, update_modified=False)  # worked out again below
+	log_event(main, "Unmerged", _("{0} is a company on its own again").format(
+		frappe.db.get_value(CONTACT, id, "organization") or id))
+	recompute_many([main, id])
 	metrics.clear_cache()
 	return {"id": main, "message": _("Unlinked. It is a company on its own again.")}
 

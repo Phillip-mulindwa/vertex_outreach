@@ -24,7 +24,11 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   v1_15.fill_lifecycle, dashboard counts made one with the portfolio / My Work, search shows the one stage.
   Still to move onto lifecycle_stage: the company page's own 4-step JOURNEY bar (operations/company.py) —
   replaced in C2 by the step bar.
-- [ ] A3 Identity: normalisation, indexes, shared matcher, Merge tool, dry-run patch
+- [x] A3 vertex_outreach/matcher.py (email > phone in any format > business domain > name, name only
+  "possible"), central/identity.py (normalise + likely duplicates; bench vertex-identity [--apply] [--list];
+  patch v1_15.normalise_identity), Merge = link_records + "Merged" Company Event + recompute; merged records
+  stay as aliases (stage Merged). Fields used were already indexed. The report pipeline (G1), Take (B) and
+  the global search (F1) adopt the matcher in their own items.
 - [ ] A4 Permissions in code; patch for Custom DocPerm rows; no role_profile_name; JSON matches live
 - [ ] A5 Patience → Jordan (code already clean as of 0c70285); team lead / IT partner from Team only
 

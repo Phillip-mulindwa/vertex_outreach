@@ -84,4 +84,38 @@ def vertex_recompute(context, dry_run=False, close_items=False):
 		frappe.destroy()
 
 
-commands = [vertex_recheck, vertex_check_numbers, vertex_recompute]
+@click.command("vertex-identity")
+@click.option("--apply", is_flag=True, default=False, help="Normalise the stored values (default: preview only).")
+@click.option("--list", "show", is_flag=True, default=False, help="List the likely duplicates.")
+@pass_context
+def vertex_identity(context, apply=False, show=False):
+	"""Normalise emails, phones, names and domains, and list companies that are likely the same.
+	Nothing is ever merged."""
+	import frappe
+
+	from vertex_outreach.central import identity
+
+	frappe.init(site=get_site(context))
+	frappe.connect()
+	try:
+		result = identity.normalise(dry_run=not apply)
+		click.echo(f"{'Normalised' if apply else 'Would normalise'} {result['changed']} of {result['companies']} companies")
+		for field, n in sorted(result["by_field"].items()):
+			click.echo(f"  {field}: {n}")
+		click.echo(f"Contact points: {result['points']}")
+		click.echo(f"Left as they are: {len(result['left'])}")
+		for name, field, value, why in result["left"][:50]:
+			click.echo(f"  {name} {field} {value!r}: {why}")
+		dupes = identity.likely_duplicates(limit=500 if show else 0)
+		click.echo(f"Likely duplicates: {dupes['total_groups']} groups, {dupes['companies']} companies")
+		for kind, n in dupes["by_kind"].items():
+			click.echo(f"  by {kind}: {n}")
+		for g in dupes["groups"]:
+			click.echo(f"  {g['by']} {g['value']}: " + "; ".join(f"{c['id']} {c['name']} ({c['owner']})" for c in g["companies"]))
+		if apply:
+			frappe.db.commit()
+	finally:
+		frappe.destroy()
+
+
+commands = [vertex_recheck, vertex_check_numbers, vertex_recompute, vertex_identity]
