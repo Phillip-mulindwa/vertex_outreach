@@ -80,3 +80,13 @@ Choices made where the brief left room. One line each: decision — why.
 - Open items move with the company except Ownership items (those stay with Operations).
 - Team users can't open another team's company; the panel and full page now show who has it plus Take,
   instead of a dead end. Search results only list other teams' companies once F widens the search.
+
+## C follow-up journey
+- A step is never ticked on its own: Follow-up email / WhatsApp group set the flag on the company's latest
+  held meeting (and write a Company Event); SLA sent/signed and Portal go through the panel's existing
+  actions. A company met before the system (no held meeting) gets the event, which recompute also reads.
+- C7: the metrics count those meeting flags by the meeting's date (unchanged), so a step done today for
+  Monday's meeting counts in Monday's figures. Recorded as is; changing it would move past totals.
+- Not interested sets company_status Declined (lifecycle reads it); refused once the SLA is signed.
+- The batch is limited to the two steps that need no date or dialog; each company is checked on its own and
+  refusals are listed, never undoing the others (savepoint per company).

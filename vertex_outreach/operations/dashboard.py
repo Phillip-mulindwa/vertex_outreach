@@ -157,8 +157,10 @@ def _build_payload(day, team, period, scope) -> dict:
 	for r in rows:
 		r["team_label"] = leads.get(r["team"], {}).get("label", r["team"]) if r["team"] else ""
 	checks = checks_by_team()
+	groups = whatsapp_by_team()
 	for card in panels["team_cards"]:
 		card.update(checks.get(card["team"], {"checks_open": 0, "checks_cleared_today": 0}))
+		card.update(groups.get(card["team"], {"whatsapp_groups": 0, "met_companies": 0}))
 		mine = reports["teams"].get(card["team"], {"in": 0, "expected": 0})
 		card["reports_in"] = mine["in"]
 		card["reports_expected"] = mine["expected"]
@@ -215,6 +217,21 @@ def _build_payload(day, team, period, scope) -> dict:
 		"sla_needed_per_day": math.ceil(sla_left / remaining_working_days(day, period)) if sla_left else 0,
 		"signed_no_portal": signed_without_portal(team, scope),
 	}
+
+
+MET_ONWARDS = ("Met", "Following up", "SLA sent", "SLA signed", "Portal active")
+
+
+def whatsapp_by_team() -> dict[str, dict]:
+	"""{team: {"whatsapp_groups", "met_companies"}}: "WhatsApp groups: X of Y met companies" (C5), from the
+	stored stage and flag recompute keeps (one grouped, indexed query)."""
+	out = {}
+	for team, met, groups in frappe.db.sql("""select owner_team, count(*), sum(ifnull(whatsapp_group, 0))
+		from `tabOutreach Contact` where owner_type = 'Team' and ifnull(owner_team, '') != ''
+		and lifecycle_stage in %(stages)s and ifnull(company_group, '') in ('', name)
+		group by owner_team""", {"stages": MET_ONWARDS}):
+		out[team] = {"whatsapp_groups": int(groups or 0), "met_companies": int(met or 0)}
+	return out
 
 
 def checks_by_team() -> dict[str, dict]:

@@ -45,6 +45,13 @@ frappe.provide("vertex_outreach");
 	vertex_outreach.stage_pill = (stage) => `<span class="vx-pill ${STAGE_PILL[stage] || "off"}">${esc(__(stage || "New"))}</span>`;
 
 	// The search box. opts: { placeholder, compact }. Returns the jQuery element.
+	// WhatsApp group badge: green once the group exists, grey before (only after a meeting)
+	vertex_outreach.whatsapp_badge = (r) => {
+		const met = ["Met", "Following up", "SLA sent", "SLA signed", "Portal active"].includes(r.stage);
+		if (!met && !r.whatsapp_group) return "";
+		return ` <span class="vx-wa ${r.whatsapp_group ? "on" : ""}" title="${r.whatsapp_group ? __("WhatsApp group created") : __("No WhatsApp group yet")}">${__("WhatsApp")}${r.whatsapp_group ? " ✓" : ""}</span>`;
+	};
+
 	vertex_outreach.company_search = function ($parent, opts = {}) {
 		const id = `vx-cs-${Math.random().toString(36).slice(2, 8)}`;
 		const $box = $(`<div class="vx-cs ${opts.compact ? "compact" : ""}" role="search">
@@ -78,7 +85,7 @@ frappe.provide("vertex_outreach");
 						(r, i) => `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
 							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
-							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}${r.can_take ? ` <span role="button" tabindex="0" class="vx-btn sm ghost vx-cs-take" data-take="${esc(r.id)}">${__("Take")}</span>` : ""}
+							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}${vertex_outreach.whatsapp_badge(r)}${r.can_take ? ` <span role="button" tabindex="0" class="vx-btn sm ghost vx-cs-take" data-take="${esc(r.id)}">${__("Take")}</span>` : ""}
 								<small>${esc([r.owner_line, (r.also_met_by || []).length ? __("Also met by: {0}", [r.also_met_by.join(", ")]) : "", r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
 						</a>`
 					)

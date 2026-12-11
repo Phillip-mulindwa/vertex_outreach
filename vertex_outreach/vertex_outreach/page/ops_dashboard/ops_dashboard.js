@@ -381,7 +381,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 						card ? ` · <a class="vx-link" href="/app/vertex-portfolio?team=${encodeURIComponent(card.team)}">${__("Portfolio")}</a>` : ""
 					}</div>${
 						card
-							? `<div class="s vx-tm-checks"><a class="vx-link" href="/app/vertex-ops-lists?tab=fix&team=${encodeURIComponent(card.team)}">${__("Needs checking")}</a>: <span class="tn" data-live="checks-open|${esc(card.team)}">${__("{0} open", [card.checks_open || 0])}</span> · <span class="tn" data-live="checks-cleared|${esc(card.team)}">${__("{0} cleared today", [card.checks_cleared_today || 0])}</span></div>`
+							? `<div class="s vx-tm-checks"><a class="vx-link" href="/app/vertex-ops-lists?tab=fix&team=${encodeURIComponent(card.team)}">${__("Needs checking")}</a>: <span class="tn" data-live="checks-open|${esc(card.team)}">${__("{0} open", [card.checks_open || 0])}</span> · <span class="tn" data-live="checks-cleared|${esc(card.team)}">${__("{0} cleared today", [card.checks_cleared_today || 0])}</span></div>
+								<div class="s"><button type="button" class="vx-linkbtn vo-wa" data-team="${esc(card.team)}" title="${__("Met companies with no WhatsApp group yet")}">${__("WhatsApp groups: {0} of {1} met companies", [card.whatsapp_groups || 0, card.met_companies || 0])}</button></div>`
 							: ""
 					}</div></div></td>
 					<td>${mix(s, { team })}</td>
@@ -563,6 +564,9 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		vertex_outreach.report_rows_panel({ day: state.data.attention.report_day }, __("Rows worth a look, {0}", [ui.uk_date(state.data.attention.report_day)]))
 	);
 	$main.on("click", ".vo-assign", () => vertex_outreach.assign_panel(load));
+	$main.on("click", ".vo-wa", function () {
+		vertex_outreach.step_batch_panel(this.dataset.team, "WhatsApp group", () => load());
+	});
 	$main.on("click", ".vo-taken", () => vertex_outreach.taken_panel(() => load()));
 	$main.on("click", ".vo-numbers", () => vertex_outreach.numbers_panel(state.data && state.data.numbers_check, () => load()));
 	$main.on("click", ".vo-correct", function () {

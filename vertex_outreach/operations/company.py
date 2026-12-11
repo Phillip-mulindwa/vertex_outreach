@@ -301,7 +301,7 @@ def _load(mains) -> tuple[dict, dict, dict, dict]:
 	contacts = {
 		c.name: c
 		for c in frappe.get_all(CONTACT, filters={"name": ["in", every or [""]]},
-			fields=["name", "organization", "email", "whatsapp", "country", "whatsapp_country", "partner_stage", "lifecycle_stage",
+			fields=["name", "organization", "email", "whatsapp", "country", "whatsapp_country", "partner_stage", "lifecycle_stage", "whatsapp_group",
 				"company_group", "claimed_on", "last_contacted_on", "domain", "creation", *COMPANY_FIELDS])
 	}
 	main_of = {m: main for main in mains for m in groups.get(main, [main])}
@@ -349,6 +349,7 @@ def _summary(main: str, records: list, meetings: list, won: list, labels: dict, 
 		"country": next((r.country or r.whatsapp_country for r in records if r.country or r.whatsapp_country), "") or "",
 		# the one lifecycle (vertex_outreach/lifecycle.py), worked out by central/recompute.py
 		"stage": first.lifecycle_stage or "New",
+		"whatsapp_group": bool(first.get("whatsapp_group")),
 		"team": team,
 		"team_label": labels.get(team, team) if team else "",
 		"last_activity": str(max(dates)) if dates else None,
@@ -388,7 +389,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	if not id or not frappe.db.exists(CONTACT, id):
 		raise frappe.DoesNotExistError(_("This company isn't in the system."))
 	check_can_open(id)
-	from vertex_outreach.central import take
+	from vertex_outreach.central import journey, take
 	from vertex_outreach.operations import panel
 
 	out = company_payload(id)
@@ -397,6 +398,7 @@ def get_company(id: str | None = None) -> dict:  # noqa: A002 - the page's ?id=
 	out["quick"] = {
 		"actions": panel.actions_for(head),
 		"take": take.can_take(head),
+		"journey": journey.journey(out["id"]),
 		"owner": panel.owner_text(head),
 		"sla_status": head.sla_status or "",
 		"portal_status": head.portal_status or "",

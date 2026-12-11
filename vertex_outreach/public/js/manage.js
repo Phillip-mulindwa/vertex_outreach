@@ -107,6 +107,46 @@ frappe.provide("vertex_outreach");
 		load();
 	};
 
+	// Met companies missing a journey step (central/journey.without_step): tick several and mark them in one go
+	vertex_outreach.step_batch_panel = function (team, step, after) {
+		const J = "vertex_outreach.central.journey.";
+		const whatsapp = step === "WhatsApp group";
+		const panel = ui().side_panel(whatsapp ? __("No WhatsApp group yet") : __("Follow-up email not sent yet"));
+		function show(d) {
+			const rows = (d && d.rows) || [];
+			if (!rows.length) return panel.$body.html(`<p class="vx-muted">${whatsapp ? __("Every met company of {0} has a WhatsApp group.", [esc(d.label)]) : __("Every met company of {0} has had its follow-up email.", [esc(d.label)])}</p>`);
+			panel.$body.html(`<p>${__("{0}: {1} companies", [esc(d.label), rows.length])}</p>
+				<label class="vx-small"><input type="checkbox" class="vo-all"> ${__("Tick all")}</label>
+				<ul class="vx-side-list">${rows
+					.map((r) => `<li><label><input type="checkbox" class="vo-pick" value="${esc(r.id)}"> <a class="vx-co-link" data-open-company="${esc(r.id)}">${esc(r.company)}</a></label>
+						<small class="vx-muted">${r.met_on ? __("Met {0}", [esc(vertex_outreach.ui.uk_date(r.met_on))]) : ""}</small></li>`)
+					.join("")}</ul>
+				<div class="vx-row-btns"><button type="button" class="vx-btn pri vo-mark" disabled>${whatsapp ? __("WhatsApp groups created") : __("Follow-up emails sent")}</button></div>`);
+		}
+		const load = () => call(J + "without_step", { team, step }).then(show);
+		const picked = () => panel.$body.find(".vo-pick:checked").map((i, el) => el.value).get();
+		panel.$body.on("change", ".vo-all", function () {
+			panel.$body.find(".vo-pick").prop("checked", this.checked);
+			panel.$body.find(".vo-mark").prop("disabled", !picked().length);
+		});
+		panel.$body.on("change", ".vo-pick", () => panel.$body.find(".vo-mark").prop("disabled", !picked().length));
+		panel.$body.on("click", ".vo-mark", function () {
+			const leads = picked();
+			if (!leads.length) return;
+			const $b = $(this);
+			$b.text(__("Working…"));
+			ui()
+				.busy(this, () => call(J + "do_step_many", { leads, step }))
+				.then((r) => {
+					frappe.show_alert({ message: esc(r.message), indicator: r.skipped && r.skipped.length ? "orange" : "green" }, 6);
+					load();
+					if (after) after();
+				})
+				.catch(() => load());
+		});
+		load();
+	};
+
 	// The duplicate review: each claim beside the win it would replace, Approve or Reject in place.
 	vertex_outreach.review_panel = function (after) {
 		const panel = ui().side_panel(__("Claims to decide"), { sub: __("The same company and win claimed twice") });

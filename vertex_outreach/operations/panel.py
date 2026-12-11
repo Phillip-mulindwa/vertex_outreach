@@ -23,7 +23,7 @@ from frappe import _
 from frappe.utils import getdate, now_datetime
 
 from vertex_outreach import company_groups
-from vertex_outreach.central import changes, take
+from vertex_outreach.central import changes, journey, take
 from vertex_outreach.central.owner import advance_status, log_event
 from vertex_outreach.contacts import CONTACT
 from vertex_outreach.meetings import MEETING_ROLES, only_for
@@ -202,6 +202,7 @@ def build(main: str, va: bool) -> dict:
 			"take": False if va else take.can_take(head),
 			"full_page": not va,
 		},
+		"journey": None if va else journey.journey(main),
 		"read_only": va,
 		"for_log_meeting": None if va else {"email": head.email or (d["emails"] or [""])[0],
 			"number": head.whatsapp or (d["whatsapps"] or [""])[0], "company": d["company"], "country": head.country},

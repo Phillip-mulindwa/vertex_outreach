@@ -52,8 +52,16 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [x] B6 refusals on a takeable company say to Take it; actions work right after (tests)
 
 ## C. Follow-up journey
-- [ ] C1 journey definition  - [ ] C2 step bar + Next step  - [ ] C3 moves on its own
-- [ ] C4 due dates, Snooze, Not interested  - [ ] C5 WhatsApp badge/filters  - [ ] C6 batch  - [ ] C7 counts into report
+- [x] C1 lifecycle.JOURNEY + central/journey.py (steps read from the records via recompute.gather)
+- [x] C2 step bar + one Next step button on the panel and the full page (My Work cards come with D1);
+  the step writes its record, recompute moves the card on
+- [x] C3 moves on its own via recompute; done steps write directed events, so plain follow-up items close
+- [x] C4 due dates in lifecycle.due_date; Snooze (3 days) and Not interested (-> Declined, refused once
+  signed) on every card; the My Work groups themselves come with D1
+- [x] C5 WhatsApp badge in search and on the panel/page; whatsapp_group + todo_group are list filters; Ops
+  Dashboard "WhatsApp groups: X of Y met companies" per team opens the missing ones
+- [x] C6 batch: tick several -> WhatsApp groups created / Follow-up emails sent (journey.do_step_many)
+- [x] C7 the step is the same Meeting Log flag the metrics and the daily report pre-fill already count
 
 ## D. My Work
 - [ ] D1 one To do  - [ ] D2 no-show / SLA actions  - [ ] D3 in-place counts + undo strip  - [ ] D4 compact rest

@@ -3223,3 +3223,50 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 .vertex-ui .vx-s-answers .vx-s-more {
 	margin-top: 8px;
 }
+
+/* Follow-up journey on a company (central/journey.py): ticks from the records, one Next step */
+.vertex-ui .vx-jy {
+	margin: 10px 0;
+}
+.vertex-ui .vx-jy .vx-steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	list-style: none;
+	padding: 0;
+	margin: 0 0 6px;
+}
+.vertex-ui .vx-jy .vx-steps li {
+	font-size: 12px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--vx-line-2, #eef1ef);
+	color: var(--vx-muted, #6b7570);
+}
+.vertex-ui .vx-jy .vx-steps li.done {
+	background: #e3f3e8;
+	color: #1f7a45;
+}
+.vertex-ui .vx-jy .vx-steps li.now {
+	outline: 2px solid #1f7a45;
+	color: var(--vx-ink, #1b2420);
+	font-weight: 600;
+}
+.vertex-ui .vx-jy .vx-steps li.opt:not(.done) {
+	opacity: 0.6;
+}
+.vertex-ui .vx-jy .vx-bad {
+	color: #b42318;
+}
+.vertex-ui .vx-wa {
+	display: inline-block;
+	font-size: 11px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--vx-line-2, #eef1ef);
+	color: var(--vx-muted, #6b7570);
+}
+.vertex-ui .vx-wa.on {
+	background: #e3f3e8;
+	color: #1f7a45;
+}

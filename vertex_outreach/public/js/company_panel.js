@@ -175,6 +175,60 @@ frappe.provide("vertex_outreach");
 		vertex_outreach.take_company(this.dataset.takeLead, (out) => out && out.taken && $b.replaceWith(`<span class="vx-small">${__("Yours now")}</span>`));
 	});
 
+	// The follow-up journey (central/journey.py): ticks for what the records show, one Next step button
+	vertex_outreach.journey_html = function (j, can_work) {
+		if (!j || !(j.steps || []).length) return "";
+		const steps = j.steps
+			.map((s) => `<li class="${s.done ? "done" : ""}${s.optional ? " opt" : ""}${j.next && j.next.step === s.step ? " now" : ""}">${s.done ? "✓ " : ""}${esc(s.label)}</li>`)
+			.join("");
+		const n = j.next;
+		const due = n && n.due_words ? `<small class="${n.overdue ? "vx-bad" : "vx-muted"}">${n.overdue ? __("Overdue since {0}", [esc(n.due_words)]) : __("Due {0}", [esc(n.due_words)])}</small>` : "";
+		const btns =
+			can_work && n
+				? `<div class="vx-row-btns"><button type="button" class="vx-btn sm" data-next-step="${esc(n.step)}">${esc(n.label)}</button>
+					<button type="button" class="vx-btn sm ghost" data-snooze="1">${__("Snooze 3 days")}</button>
+					<button type="button" class="vx-btn sm ghost" data-not-interested="1">${__("Not interested")}</button></div>`
+				: "";
+		return `<div class="vx-jy">${vertex_outreach.whatsapp_badge({ stage: j.stage, whatsapp_group: j.whatsapp })}<ol class="vx-steps" aria-label="${__("Follow-up journey")}">${steps}</ol>${n ? `<p>${__("Next: {0}", [esc(n.label)])} ${due}</p>` : ""}${btns}</div>`;
+	};
+
+	// Run the journey buttons inside $root for company `id`; `done` after each
+	vertex_outreach.bind_journey = function ($root, get_id, get_log_values, done) {
+		const J = "vertex_outreach.central.journey.";
+		const after = (r) => {
+			const x = r && r.message;
+			if (x && x.message) frappe.show_alert({ message: esc(x.message), indicator: "green" }, 5);
+			$(document).trigger("vx:company-changed", [get_id(), "journey"]);
+			done && done(x);
+		};
+		$root.on("click", "[data-next-step]", function () {
+			const step = this.dataset.nextStep;
+			const lead = get_id();
+			if (step === "Second meeting") return vertex_outreach.log_meeting(get_log_values() || {}, () => after());
+			if (step === "SLA signed" || step === "Portal access") {
+				const d = new frappe.ui.Dialog({
+					title: step === "SLA signed" ? __("SLA signed") : __("Portal given"),
+					fields: [{ fieldname: "win_date", fieldtype: "Date", label: step === "SLA signed" ? __("Signed on") : __("Given on"), default: frappe.datetime.get_today(), reqd: 1 }],
+					primary_action_label: __("Save"),
+					primary_action(v) {
+						ui().busy(d.get_primary_btn(), () => frappe.call({ method: J + "do_next_step", args: { lead, step, win_date: v.win_date } }).then(after)).then(() => d.hide());
+					},
+				});
+				return ui().dialog(d).show();
+			}
+			ui().busy(this, () => frappe.call({ method: J + "do_next_step", args: { lead, step } }).then(after));
+		});
+		$root.on("click", "[data-snooze]", function () {
+			ui().busy(this, () => frappe.call({ method: J + "snooze", args: { lead: get_id() } }).then(after));
+		});
+		$root.on("click", "[data-not-interested]", function () {
+			const btn = this;
+			frappe.confirm(__("Mark this company not interested? It moves to Declined."), () =>
+				ui().busy(btn, () => frappe.call({ method: J + "not_interested", args: { lead: get_id() } }).then(after))
+			);
+		});
+	};
+
 	function take_html(d) {
 		return d.can && d.can.take ? `<div class="vx-cp-actions"><button type="button" class="vx-btn sm" data-cp-take="1">${__("Take this company")}</button></div>` : "";
 	}
@@ -185,6 +239,7 @@ frappe.provide("vertex_outreach");
 		p.$body.html(`<div class="vx-cp">
 			<div class="vx-cp-chips">${pill(STATUS_PILL, d.company_status)}${pill(SLA_PILL, d.sla_status, __("SLA") + ": ")}${pill(PORTAL_PILL, d.portal_status, __("Portal") + ": ")}</div>
 			${facts_html(d)}
+			${vertex_outreach.journey_html(d.journey, (d.can.actions || []).length > 0)}
 			${vertex_outreach.company_actions_html(d.can.actions)}
 			${take_html(d)}
 			${warnings_html(d)}
@@ -243,6 +298,7 @@ frappe.provide("vertex_outreach");
 			if (!d) return;
 			vertex_outreach.company_action(d.id, this.dataset.cpAction, d.for_log_meeting, () => current === mine && load(id));
 		});
+		vertex_outreach.bind_journey(panel.$body, () => id, () => mine.data && mine.data.for_log_meeting, () => current === mine && load(id));
 		panel.$body.on("click", "[data-cp-take]", function () {
 			vertex_outreach.take_company(id, () => current === mine && load(id));
 		});
