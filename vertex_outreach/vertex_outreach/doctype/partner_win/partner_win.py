@@ -31,7 +31,7 @@ class PartnerWin(Document):
 		from vertex_outreach.operations import wins
 
 		# imported wins often name only the team (they count for it); every other win names its person
-		if not self.is_imported and not self.credited_to:
+		if not self.is_imported and not self.credited_to and not self.flags.ignore_mandatory:
 			frappe.throw(_("Choose who this win is credited to."), title=_("Credited to"))
 
 		if self.is_imported:

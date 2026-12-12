@@ -461,7 +461,7 @@ class TestFixtureImport(OperationsTestCase):
 		frappe.db.sql("delete from `tabReport Import Row` where staff = %s", self.chloe)
 		metrics.clear_cache()
 		data = dashboard.get_dashboard(date="2026-11-24")
-		self.assertEqual(data["attention"]["no_report"], [{"team": "Team 2", "name": "Team 2"}])
+		self.assertEqual(data["attention"]["no_report"], [{"team": "Team 2", "name": "Chloe's team"}])
 		self.assertEqual(data["attention"]["report_day"], "2026-11-24")
 		self.assertEqual(data["attention"]["duplicate_claims"], 1)
 		self.assertEqual(data["attention"]["warning_rows"], frappe.db.count(

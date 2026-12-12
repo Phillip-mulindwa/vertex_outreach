@@ -230,7 +230,7 @@ class TestSending(ReportTestCase):
 		self.booked(self.amina, "info@oak-dr.example", "Oak College")
 		rows = self.report()["rows"]
 		row = self.win_row(oak)
-		self.assertEqual(row["sla_state"], {"state": "other", "text": "Counted for Team 2"})
+		self.assertEqual(row["sla_state"], {"state": "other", "text": "Counted for Chloe's team"})
 		row["sla"] = True
 		row["staff"] = self.amina
 		result = self.send(rows, win_rows=[row])

@@ -185,12 +185,12 @@ class TestCompaniesList(QuickTestCase):
 		self.as_user(self.chloe, quick.mark, kite, SLA)  # Team 2 got Kite's SLA
 		self.as_user(self.brian, quick.mark, oak, SLA)  # Brian is in Amina's team
 		rows = {c["lead"]: c for c in self.companies()["companies"]}
-		self.assertEqual((rows[kite]["sla"]["state"], rows[kite]["sla"]["text"]), ("other", "Counted for Team 2"))
+		self.assertEqual((rows[kite]["sla"]["state"], rows[kite]["sla"]["text"]), ("other", "Counted for Chloe's team"))
 		self.assertIsNone(rows[kite]["portal"])  # an SLA is counted, so portal can be given
 		self.assertEqual(rows[oak]["sla"]["state"], "done")
 		# marking something already counted for another team says so, and saves nothing
 		again = self.as_user(self.amina, quick.mark, kite, SLA)
-		self.assertEqual((again["state"], again["message"]), ("other", "Kite School is already counted for Team 2"))
+		self.assertEqual((again["state"], again["message"]), ("other", "Kite School is already counted for Chloe's team"))
 		self.assertEqual(len(counted(kite)), 1)
 		# Ask Operations to check: under review, with the reason
 		sent = self.as_user(self.amina, quick.ask_operations, kite, SLA, reason="I signed it on Monday")
@@ -240,7 +240,7 @@ class TestPastedList(QuickTestCase):
 		rows = data["rows"]
 		self.assertEqual([r["status"] for r in rows], ["ready", "ready", "ready", "many", "not_found", "other_team", "twice"])
 		self.assertEqual([r["text"] for r in rows], ["Ready", "Ready", "Ready", "More than one match", "Not found",
-			"Counted for Team 2", "Listed twice"])
+			"Counted for Chloe's team", "Listed twice"])
 		self.assertEqual((rows[0]["lead"], rows[1]["lead"], rows[2]["lead"]), (self.kite, self.by_phone, self.by_name))
 		self.assertEqual({c["lead"] for c in rows[3]["choices"]}, {self.twin_1, self.twin_2})
 		self.assertEqual(data["ready"], 3)

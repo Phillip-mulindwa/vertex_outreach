@@ -403,7 +403,7 @@ class TestOwnershipCheck(CentralTestCase):
 		self.booked(self.chloe, "info@acacia-vo.example", "Acacia Recruit", day=FRIDAY)  # Team 2 holds a meeting
 		doc = frappe.get_doc(CONTACT, acacia)
 		self.assertEqual((doc.owner_team, doc.ownership_check), ("Team 1", 1))
-		self.assertIn("Team 2", doc.ownership_check_reason)
+		self.assertIn("Chloe's team", doc.ownership_check_reason)  # Team 2, by its display name
 
 	def test_an_unassigned_company_goes_to_the_team_that_held_the_first_meeting(self):
 		self.run_import()
