@@ -82,7 +82,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 	function lane(r, data) {
 		if (opts.metric_tabs && r.race) return metric_lane(r, data);
 		const ranked = !!r.position;
-		const name = r.label || r.team; // "<lead first name>'s team"
+		const name = r.label || r.team; // Team.display_name
 		const zone = r.zone || "green";
 		const progress = ranked ? Math.max(0, Math.min(100, r.progress)) : 0;
 		const pin_left = progress >= 100 ? "calc(100% - 17px)" : progress <= 0 ? "17px" : `max(17px, ${progress}%)`;

@@ -179,8 +179,8 @@ class TestTeamNames(LeadTestCase):
 		sheet = list(load_workbook(BytesIO(frappe.response["filecontent"])).active.iter_rows(values_only=True))
 		self.assertIn(("Chloe Nakato", "Chloe's team"), [r[:2] for r in sheet])
 
-	def test_a_team_without_a_lead_keeps_its_name(self):
-		frappe.db.set_value("Team", "Team 2", "team_lead", None)
+	def test_a_team_without_a_display_name_shows_its_own_name_whoever_leads_it(self):
+		frappe.db.set_value("Team", "Team 2", {"team_lead": self.chloe, "display_name": None})
 		self.assertEqual(standings.team_panel("Team 2")["label"], "Team 2")
 		self.assertEqual(dashboard.get_dashboard()["team_labels"]["Team 2"], "Team 2")
 

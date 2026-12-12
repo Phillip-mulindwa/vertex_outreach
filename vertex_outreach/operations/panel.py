@@ -120,19 +120,14 @@ def check_can_view(lead: str):
 
 
 def owner_text(head) -> str:
-	""""Rienette & Elisabeth (Gilbert's team)": the team's name, and whose team it is when the
-	name doesn't already say so; "Operations" or "Unassigned" otherwise."""
+	"""The owning team's display name (Team.display_name, P9); "Operations" or "Unassigned" otherwise."""
 	if head.owner_type == "Operations":
 		return _("Operations")
 	if head.owner_type != "Team" or not head.owner_team:
 		return _("Unassigned")
-	from vertex_outreach.operations.setup import first_name, team_leads
+	from vertex_outreach.operations.setup import team_labels
 
-	t = team_leads().get(head.owner_team) or {}
-	label = t.get("label") or head.owner_team
-	person = t.get("it_partner_name") or t.get("lead_name")
-	whose = _("{0}'s team").format(first_name(person)) if person else ""
-	return f"{label} ({whose})" if whose and whose != label else label
+	return team_labels().get(head.owner_team) or head.owner_team
 
 
 # Contact details out, for the VA Manager

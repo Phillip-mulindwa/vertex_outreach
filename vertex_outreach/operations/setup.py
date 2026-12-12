@@ -24,8 +24,8 @@ def teams() -> list[str]:
 
 def team_leads() -> dict[str, dict]:
 	"""{team: {"lead", "lead_name", "it_partner", "it_partner_name", "label", "lead_line"}} for every
-	team in one query. The label is the team's Team name when set, else it is named after its IT
-	partner ("Gilbert's team"), else after its lead; lead_line is "Lead: Dorothy" (shown underneath)."""
+	team in one query. The label is Team.display_name ("Gilbert's team"), else the team's own name;
+	lead_line is "Lead: Dorothy" (shown underneath)."""
 	rows = frappe.db.sql(
 		"""select t.`name`, t.`team_lead`, t.`it_partner`, t.`display_name`,
 			l.`full_name` as lead_full, p.`full_name` as partner_full
@@ -70,15 +70,11 @@ def first_name(name: str | None) -> str:
 	return (name or "").split("@")[0].split()[0] if (name or "").strip() else ""
 
 
-def team_label(team: str, lead_name: str | None, partner_name: str | None = None, display_name: str | None = None) -> str:
-	"""The Team name override; else "<IT partner first name>'s team"; else "<Lead first name>'s
-	team"; else the stored name."""
-	if (display_name or "").strip():
-		return display_name.strip()
-	person = partner_name or lead_name
-	if not person:
-		return team
-	return _("{0}'s team").format(first_name(person))
+def team_label(team: str, lead_name: str | None = None, partner_name: str | None = None,
+	display_name: str | None = None) -> str:
+	"""Team.display_name, else the team's own name. Never worked out from a person: teams are named after
+	their IT partner and led by their scraper lead, so the lead's name is not the team's (DECISIONS: P9)."""
+	return (display_name or "").strip() or team
 
 
 @frappe.whitelist()

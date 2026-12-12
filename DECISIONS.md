@@ -125,8 +125,8 @@ Choices made where the brief left room. One line each: decision — why.
 - Team names (confirmed by the user, 11 Dec): teams are named after their IT partner (Gilbert, Cornelius,
   Jude, Jordan); Team.team_lead is the scraper lead (Dorothy, Damalie, Brivia, Jordan). Both are right and
   stay as they are. Every team name shown must come from Team.display_name, else the team's own name, never
-  from the lead or any person. The code change (setup.team_label, panel.owner_text) is written but not yet
-  verified: it is in git stash "Team names only from Team.display_name" (see PROGRESS, Stopped here).
+  from the lead or any person (setup.team_label, panel.owner_text). Test teams get a display_name in the
+  shared test base (TEST_TEAM_NAMES), as live teams have.
 - Search log kept as built (one row per search, 30 days), confirmed by the user.
 
 ## G Reports that cross-check

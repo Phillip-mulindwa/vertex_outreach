@@ -190,7 +190,7 @@ class TestManagerPages(NavigationTestCase):
 		self.assertEqual(team_1["goals"][0]["target_value"], 4)
 		self.assertIn(self.brian, [p["user"] for p in data["no_team"]])
 		self.assertEqual(self.as_user(self.dina, manage.assign_team, self.brian, "Team 2")["message"],
-			"Brian Mutua is now in Team 2")
+			"Brian Mutua is now in Chloe's team")
 		self.assertEqual(frappe.db.get_value("Staff Profile", self.brian, "team"), "Team 2")
 		self.as_user(self.dina, manage.set_team_lead, "Team 2", self.chloe)
 		self.assertEqual(frappe.db.get_value("Team", "Team 2", "team_lead"), self.chloe)

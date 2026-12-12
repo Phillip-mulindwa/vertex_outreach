@@ -85,6 +85,9 @@ def start_from_a_clean_slate():
 	sql("update `tabUser` set enabled = 0 where full_name in %(names)s", {"names": STAFF_NAMES})
 
 
+TEST_TEAM_NAMES = {"Team 1": "Tess's team", "Team 2": "Chloe's team"}
+
+
 class OperationsTestCase(FrappeTestCase):
 	def setUp(self):
 		self.addCleanup(frappe.db.rollback)
@@ -97,6 +100,10 @@ class OperationsTestCase(FrappeTestCase):
 		metrics.clear_cache()
 		self.users = demo.setup_staff(DOMAIN)
 		self.amina, self.brian, self.chloe = (self.users[k] for k in ("amina.okello", "brian.mutua", "chloe.nakato"))
+		# teams show Team.display_name only, never a person's name (DECISIONS: team names); as on live
+		for team, name in TEST_TEAM_NAMES.items():
+			if frappe.db.exists("Team", team):
+				frappe.db.set_value("Team", team, "display_name", name)
 
 	def upload(self, content: bytes, filename="report.xlsx", user=None):
 		"""Upload as `user` (Amina by default) and run the job as the worker would."""

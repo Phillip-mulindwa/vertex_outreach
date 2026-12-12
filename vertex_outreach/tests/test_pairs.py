@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """Teams as pairs: a Lead (the scraper) and an IT partner, equal in the system. The team is named
-after its IT partner ("Gilbert's team"), else its lead, unless a Team name is set; both of the
+by Team.display_name only (never worked out from a person); both of the
 pair send, change and correct the team's report; "Report in" counts once per team and day with
 who sent it; and every record keeps the team it was recorded for, so moving people never moves
 history."""
@@ -34,14 +34,18 @@ class PairTestCase(ReportTestCase):
 
 
 class TestDisplayName(PairTestCase):
-	def test_named_after_the_it_partner_with_the_lead_underneath(self):
+	def test_the_name_comes_from_the_team_with_the_lead_underneath(self):
+		self.pair("Team 1", display_name="Gilbert's team")
 		t = team_leads()["Team 1"]
 		self.assertEqual((t["label"], t["lead_line"], t["it_partner"]), ("Gilbert's team", "Lead: Tess", self.gilbert))
 
-	def test_without_an_it_partner_after_the_lead(self):
+	def test_a_person_never_names_the_team(self):
+		# teams are named after the IT partner but led by the scraper lead: neither is worked out from a person
+		self.pair("Team 1", display_name="")
+		self.assertEqual(team_leads()["Team 1"]["label"], "Team 1")
 		self.pair("Team 1", it_partner=None)
-		self.assertEqual(team_leads()["Team 1"]["label"], "Tess's team")
-		self.assertEqual(team_label("Team 9", None), "Team 9")
+		self.assertEqual(team_leads()["Team 1"]["label"], "Team 1")
+		self.assertEqual(team_label("Team 9", "Tess Lead", "Gilbert Partner"), "Team 9")
 
 	def test_a_team_name_is_shown_everywhere_instead(self):
 		self.pair("Team 1", display_name="Kite Crew")
