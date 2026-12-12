@@ -54,8 +54,16 @@ def summary() -> dict | None:
 		return None
 	try:
 		data = frappe.get_attr(SUMMARY)()
-	except Exception:
+	except frappe.PermissionError:
 		frappe.clear_messages()
+		return None
+	except Exception:
+		# anything else is a fault: the card hides and System health lists it (K1); deferred, as this
+		# runs in GET requests
+		frappe.clear_messages()
+		from vertex_outreach.central.system_health import INVENTORY_TITLE
+
+		frappe.log_error(title=f"{INVENTORY_TITLE}: dashboard summary", defer_insert=True)
 		return None
 	return data if isinstance(data, dict) else None
 

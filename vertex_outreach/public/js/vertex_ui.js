@@ -94,6 +94,7 @@ frappe.provide("vertex_outreach.ui");
 		{ key: "vertex-portfolio", label: __("Team portfolio"), icon: "reports", page: true },
 		{ key: "vertex-ops-lists", label: __("Company lists"), icon: "reports", page: true },
 		{ key: "vertex-import", label: __("Import data"), icon: "leads", page: true },
+		{ key: "system-health", label: __("System health"), icon: "reports", page: true },
 		// vertex_inventory's Devices page: only when that app is installed (operations/inventory.py)
 		{ key: "devices", label: __("Devices"), icon: "devices", inventory: true },
 	];

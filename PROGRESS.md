@@ -140,7 +140,13 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   release ("Got it" stores it as a user default); RELEASE = "2026-12-ops"
 
 ## J. Monitoring
-- [ ] J1 System health page  - [ ] J2 front-end error reporting
+- [x] J1 System health page (/app/system-health, System Manager only; central/system_health.py): Error Log of
+  the last 24 h grouped by title, calls over 1 s (before/after_request timer, kept in Redis, last 500, no DB
+  write per request), failed scheduled jobs (2 days) and failed jobs in the queue, last numbers check, last
+  re-check, page errors from the teams, inventory link failures. Each line opens the records behind it.
+- [x] J2 page errors (public/js/errors.js): unhandled errors, rejected promises and failed calls (5xx, 404) sent
+  in batches of up to 10 every 5 s; each kept once an hour per person, at most 30 an hour per person; refusals
+  (403/417) and offline (0) are not bugs and are not sent
 
 ## K. Inventory harmony
 - [ ] K1–K8 (see brief)

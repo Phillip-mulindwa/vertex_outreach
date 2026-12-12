@@ -19,3 +19,4 @@ import "./company";
 import "./checks";
 import "./live";
 import "./company_panel";
+import "./errors";

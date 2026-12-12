@@ -143,3 +143,9 @@ Choices made where the brief left room. One line each: decision — why.
   5 minutes (cleared by any merge or unlink), the rest 30 s like every heavy total.
 - Merge from Data health is the existing link_records (P4: the merged records stay as aliases, a Company Event
   is written); the user confirmed nothing is merged automatically.
+
+## J System health
+- Slow calls live in Redis, not a table: an after_request hook runs after Frappe's commit, and a table write
+  per slow request would cost the small plan more than it tells us. A deploy or cache clear empties the list.
+- Inventory faults are Error Logs with defer_insert (the summary runs in GET requests, whose writes Frappe
+  rolls back); a refusal (PermissionError) is normal and is not logged.

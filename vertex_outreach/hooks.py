@@ -262,7 +262,9 @@ before_tests = "vertex_outreach.tests.guard.only_on_test_site"
 
 # Request Events
 # ----------------
-before_request = ["vertex_outreach.access.set_login_home_page"]
+before_request = ["vertex_outreach.central.system_health.start_timer", "vertex_outreach.access.set_login_home_page"]
+# calls over a second go on System health's list (central/system_health.py)
+after_request = ["vertex_outreach.central.system_health.note_slow"]
 # after_request = ["vertex_outreach.utils.after_request"]
 
 # Job Events
