@@ -73,6 +73,7 @@ const frappe = {
 			String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
 	},
 	user: { has_role: (roles) => roles.some((r) => frappe._roles.includes(r)) },
+	session: { user: "checker@example.com" },
 	_roles: ["Outreach User"],
 	// A user default from before the remembered country was dropped must not be filled in
 	defaults: { get_user_default: () => "Kenya" },
@@ -180,7 +181,8 @@ async function main() {
 	assert.doesNotMatch($result.content, /<a /);
 	frappe._roles = ["Outreach User", "Outreach Manager"];
 	vo.render_single_result(proof, $result);
-	assert.match($result.content, /→ <a href="\/app\/outreach-contact\/LEAD-00123">LEAD-00123<\/a> \(Acme\)/);
+	// the company panel (Ctrl-click: the company page), never the desk form
+	assert.match($result.content, /→ <a class="vx-co-link" data-company="LEAD-00123" href="\/app\/vertex-company\?id=LEAD-00123">LEAD-00123<\/a> \(Acme\)/);
 	frappe._roles = ["Outreach User"];
 
 	// 7. Check many sends each box as typed, and only a country picked for this check

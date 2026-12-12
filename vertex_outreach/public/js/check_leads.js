@@ -122,9 +122,15 @@ vertex_outreach.check_leads = function (values, claim, $results) {
 		});
 };
 
+// A company: its panel for whoever may open it (Ctrl-click: the full page); for everyone else its safe status
+// view (central/status.py), never the desk form, which they can't open
 vertex_outreach.lead_link = function (lead, organization) {
 	const esc = frappe.utils.escape_html;
-	return `<a href="/app/outreach-contact/${encodeURIComponent(lead)}">${esc(organization || lead)}</a>`;
+	if (vertex_outreach.can_open_panel()) {
+		// the same link as company_link (company.js): a plain click opens the panel
+		return `<a class="vx-co-link" data-company="${esc(lead)}" href="/app/vertex-company?id=${encodeURIComponent(lead)}">${esc(organization || lead)}</a>`;
+	}
+	return `<a href="#" class="vx-status-link" data-status-company="${esc(lead)}">${esc(organization || lead)}</a>`;
 };
 
 // The lead's ID: a link for managers, plain text for checkers

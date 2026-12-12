@@ -39,6 +39,12 @@ frappe.provide("vertex_outreach");
 	const open_one = (id) => (frappe.get_route()[0] === "vertex-company" ? route_to(id) : vertex_outreach.open_company(id));
 	const pick = (id, other) => (other ? vertex_outreach.company_status(id) : open_one(id));
 
+	// a company someone can't open (Check Leads for checkers): its status view
+	$(document).on("click", "[data-status-company]", function (e) {
+		e.preventDefault();
+		vertex_outreach.company_status(this.dataset.statusCompany);
+	});
+
 	// The safe status view (F2): anyone may see where any company stands, never its contacts or notes
 	vertex_outreach.company_status = function (id) {
 		frappe.call({ method: "vertex_outreach.central.status.company_status", args: { lead: id }, type: "GET" }).then((r) => {
