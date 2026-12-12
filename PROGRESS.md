@@ -130,7 +130,14 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   (new list), no-show rate (the no-show meetings), Team reports in (Reports page); the rest already did
 
 ## I. Landing and navigation
-- [ ] I1 get_vertex_home  - [ ] I2 sidebar  - [ ] I3 sweep  - [ ] I4 verify earlier fixes  - [ ] I5 What's new
+- [x] I1 already in place (access.get_vertex_home: one rule, the real v15 login redirect, ?redirect-to= kept,
+  /app and empty workspaces redirect, Welcome Workspace hidden except for System Manager); checked
+- [x] I2 one rail for every role (same order and names, current page highlighted); its count beside My Work
+  now says "companies on your To do"
+- [ ] I3 sweep every page as each role: done in the click-through (see below)
+- [ ] I4 verify earlier fixes on real data: done in the click-through (see below)
+- [x] I5 What's new (central/whats_new.py): 2-4 plain lines per role group, shown once per person per
+  release ("Got it" stores it as a user default); RELEASE = "2026-12-ops"
 
 ## J. Monitoring
 - [ ] J1 System health page  - [ ] J2 front-end error reporting
@@ -169,6 +176,11 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - Nothing merged automatically: the 530 likely-duplicate groups (898 companies) are listed in Data health.
 
 ## For the inventory session
+- K3: outreach now offers `vertex_outreach.api.get_vertex_home` (GET, any logged-in user) -> {"route": ...}.
+  Inventory's "Back to Operations" link should call it and go to that route instead of always
+  /app/ops-dashboard (team leads land on /app/my-work). Wrap the call: on any error keep /app/ops-dashboard.
+- K2: no design tokens changed. New outreach components use existing tokens only: .vx-whats-new (mint-2
+  banner), .vx-health-list, .vx-tm-fu. Nothing for inventory to copy unless it wants the What's new banner.
 - Done 11 Dec (allowed one-line change, vertex_inventory develop f4a9396, not pushed): hooks.py
   required_apps = ["Phillip-mulindwa/vertex_outreach"], so a fresh install no longer fails with
   InvalidRemoteException. On tests.localhost install-app now resolves vertex_outreach as installed.

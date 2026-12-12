@@ -91,7 +91,8 @@ after_install = "vertex_outreach.install.after_install"
 
 # Checkers' awesome bar
 # the inventory flag runs after the trim, so it sees the pages the user keeps
-boot_session = ["vertex_outreach.access.trim_checker_boot", "vertex_outreach.operations.inventory.boot"]
+boot_session = ["vertex_outreach.access.trim_checker_boot", "vertex_outreach.operations.inventory.boot",
+	"vertex_outreach.central.whats_new.boot"]
 # the sidebar the desk loads leaves out what checkers never open
 override_whitelisted_methods = {
 	"frappe.desk.desktop.get_workspace_sidebar_items": "vertex_outreach.access.workspace_sidebar_items",

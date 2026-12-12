@@ -144,8 +144,23 @@ frappe.provide("vertex_outreach.ui");
 			method: "vertex_outreach.operations.shell.get_shell",
 			callback: (r) => r.message && fill_rail($app, r.message),
 		});
+		whats_new($app.find(".vx-main"));
 		return $app.find(".vx-main");
 	};
+
+	// What's new (central/whats_new.py): once per person per release, closed for good with one click
+	function whats_new($main) {
+		const w = frappe.boot.vertex_whats_new;
+		if (!w || !w.lines || !w.lines.length) return;
+		const $b = $(`<section class="vx-whats-new" role="status">
+			<div><b>${__("What's new")}</b><ul>${w.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
+			<button type="button" class="vx-btn sm ghost vx-wn-close">${__("Got it")}</button></section>`).prependTo($main);
+		$b.on("click", ".vx-wn-close", () => {
+			frappe.boot.vertex_whats_new = null;
+			$b.remove();
+			frappe.call({ method: "vertex_outreach.central.whats_new.seen", args: { release: w.release } });
+		});
+	}
 
 	function fill_rail($app, data) {
 		$app.find(".vx-av").first().text(data.user.initials);
@@ -155,7 +170,7 @@ frappe.provide("vertex_outreach.ui");
 		const $mw = $app.find('.vx-nav a[href="/app/my-work"]');
 		$mw.find(".vx-nav-count").remove();
 		if (data.answers)
-			$mw.append(`<span class="vx-nav-count" title="${esc(__("{0} need your answer", [data.answers]))}">${data.answers}<span class="sr-only"> ${esc(__("need your answer"))}</span></span>`);
+			$mw.append(`<span class="vx-nav-count" title="${esc(__("{0} companies on your To do", [data.answers]))}">${data.answers}<span class="sr-only"> ${esc(__("companies on your To do"))}</span></span>`);
 		const c = data.challenge;
 		if (!c) return $app.find(".vx-challenge-slot").empty();
 		// one square a day when it fits, otherwise a bar

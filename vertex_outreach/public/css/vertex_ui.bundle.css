@@ -3313,3 +3313,33 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 		transition: none;
 	}
 }
+
+/* What's new (central/whats_new.py): once per person per release; existing tokens only */
+.vertex-ui .vx-whats-new {
+	display: flex;
+	gap: 14px;
+	align-items: flex-start;
+	justify-content: space-between;
+	background: var(--vx-mint-2);
+	color: var(--vx-brand-ink);
+	border-radius: 14px;
+	padding: 12px 16px;
+	margin-bottom: 16px;
+	font-size: 13px;
+}
+.vertex-ui .vx-whats-new ul {
+	margin: 6px 0 0;
+	padding-left: 18px;
+	color: var(--vx-body);
+}
+
+/* Data health and follow-up health (central/health.py) */
+.vertex-ui .vx-health-list li {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	align-items: center;
+}
+.vertex-ui .vx-tm-fu {
+	flex-wrap: wrap;
+}

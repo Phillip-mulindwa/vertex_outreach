@@ -324,3 +324,12 @@ def download_template():
 	frappe.response["filename"] = "outreach-leads-template.xlsx"
 	frappe.response["filecontent"] = make_xlsx([TEMPLATE_COLUMNS], "Leads").getvalue()
 	frappe.response["type"] = "binary"
+
+
+@frappe.whitelist()
+def get_vertex_home() -> dict:
+	"""Each person's own page (access.get_vertex_home), for vertex_inventory's "Back to Operations" link (K3):
+	{"route": "/app/my-work"}; "/app" for the normal desk."""
+	from vertex_outreach.access import get_vertex_home as home
+
+	return {"route": home() or "/app"}
