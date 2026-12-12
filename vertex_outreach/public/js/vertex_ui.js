@@ -376,7 +376,8 @@ frappe.provide("vertex_outreach.ui");
 		panel.set_title(title, opts.sub || "");
 		$wrap.on("click", (e) => e.target === $wrap[0] && close());
 		$wrap.find(".vx-side-x").on("click", close).trigger("focus");
-		$(document).on("keydown.vxside", (e) => e.key === "Escape" && close());
+		// Escape closes the panel, not a dialog opened from it (the dialog closes itself first)
+		$(document).on("keydown.vxside", (e) => e.key === "Escape" && !$(".modal.show").length && close());
 		return panel;
 	};
 })(vertex_outreach.ui);

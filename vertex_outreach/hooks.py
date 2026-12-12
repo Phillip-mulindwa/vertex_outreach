@@ -187,7 +187,9 @@ has_permission = {
 _CHANGES = "vertex_outreach.central.changes."
 doc_events = {
 	# a renamed person: every cached list of people and teams is read again (credited_to, team labels)
-	"User": {"after_rename": "vertex_outreach.operations.metrics.clear_cache"},
+	"User": {"after_rename": "vertex_outreach.operations.metrics.clear_cache",
+		# disabled in the desk: the person leaves as from the Teams page (central/leaving.py)
+		"on_update": "vertex_outreach.central.leaving.on_user_update"},
 	# after_delete, not on_trash: the record is gone when the company is worked out again
 	"Outreach Contact": {"on_update": _CHANGES + "on_company", "after_delete": _CHANGES + "on_company"},
 	"Meeting Log": {"on_update": _CHANGES + "on_meeting", "after_delete": _CHANGES + "on_meeting"},

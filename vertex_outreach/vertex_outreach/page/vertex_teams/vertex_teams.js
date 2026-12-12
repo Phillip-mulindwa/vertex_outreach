@@ -16,6 +16,7 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 	const $main = ui.shell(wrapper, page, "vertex-teams");
 	const { $when, $ctrl } = ui.top($main, __("Teams"));
 	ui.button(__("Goals"), { click: () => frappe.set_route("vertex-goals") }).appendTo($ctrl);
+	ui.button(__("Someone is leaving"), { click: () => leaving() }).appendTo($ctrl);
 	const $body = $(`<div><section class="vx-row"><div class="vx-panel">${ui.skeleton(6)}</div></section></div>`).appendTo($main);
 
 	const toast = (message) => frappe.show_alert({ message: esc(message), indicator: "green" });
@@ -51,6 +52,33 @@ frappe.pages["vertex-teams"].on_page_load = function (wrapper) {
 			<p class="vx-small vx-muted">${esc(t.members.map((m) => m.name).join(", ") || __("No members yet"))}</p>
 			<ul class="vx-side-list">${goals}</ul>
 		</div>`;
+	}
+
+	// Someone is leaving (central/leaving.py): they can no longer log in, their upcoming meetings move to their
+	// team, their history keeps their name; with vertex_inventory, its leaving checklist for them is offered.
+	function leaving() {
+		if (!state.data) return;
+		const people = state.data.people.filter((p) => p.user !== frappe.session.user);
+		const d = new frappe.ui.Dialog({
+			title: __("Someone is leaving"),
+			fields: [
+				{ fieldname: "user", fieldtype: "Select", label: __("Who is leaving"), reqd: 1, options: [{ value: "", label: "" }, ...people.map((p) => ({ value: p.user, label: p.name }))] },
+				{ fieldtype: "HTML", options: `<p class="vx-small">${__("They can no longer log in. Their upcoming meetings move to their team's lead; their wins and history keep their name.")}</p>` },
+			],
+			primary_action_label: __("Mark as left"),
+			primary_action(v) {
+				ui.busy(d.get_primary_btn(), () => frappe.xcall("vertex_outreach.central.leaving.mark_left", { user: v.user })).then((r) => {
+					if (!r) return;
+					d.hide();
+					const devices = r.devices
+						? `<p><a class="vx-link" href="${esc(r.devices)}">${__("Collect their devices and move company eSIMs off their personal phone")} →</a></p>`
+						: "";
+					frappe.msgprint({ title: __("Done"), message: `<p>${esc(r.message)}</p>${devices}`, indicator: "green" });
+					load();
+				});
+			},
+		});
+		ui.dialog(d).show();
 	}
 
 	function render() {

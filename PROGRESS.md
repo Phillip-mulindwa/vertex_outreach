@@ -149,7 +149,21 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   (403/417) and offline (0) are not bugs and are not sent
 
 ## K. Inventory harmony
-- [ ] K1–K8 (see brief)
+- [x] K1 no hard dependency: installed-app checks kept; the summary call is wrapped (a refusal hides the card
+  quietly, any other fault hides it and is logged to System health as "Vertex inventory link")
+- [x] K2 no design tokens changed (noted for inventory); assets are content-hashed bundles
+- [x] K3 vertex_outreach.api.get_vertex_home -> {"route"} for inventory's "Back to Operations" (noted for inventory)
+- [x] K4 people and teams: inventory reads holders as User, names from User.full_name, team labels from Team
+  (display_name first) and team membership from outreach's team_of_user/members. Drift listed for inventory.
+- [x] K5 Someone is leaving (central/leaving.py, Teams page button, and a user disabled in the desk): Staff Profile
+  Left, user disabled (never deleted), upcoming meetings to the team lead with a Company Event, a lead/IT partner
+  named for a new pick, inventory's checklist link /app/devices?person=... when inventory is installed
+- [ ] K6 skipped: inventory has no read-only API a team user may call for a team's active numbers or a line's
+  blocked status. Noted for the inventory session.
+- [x] K7 no page-level shortcut that could take typing (side panel Escape now ignores open dialogs); no count on
+  a Single DocType shortcut (test); sideways scroll checked in the click-through
+- [x] K8 deploy order: back up; deploy Vertex Outreach only (inventory's develop has only the required_apps line,
+  which goes with the next inventory deploy)
 
 ## Testing (section 6)
 - [ ] Seeded dataset fixture  - [ ] role tests  - [ ] livecopy click-through and dry runs
@@ -182,6 +196,16 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - Nothing merged automatically: the 530 likely-duplicate groups (898 companies) are listed in Data health.
 
 ## For the inventory session
+- K4 drift: (1) inventory's team_label falls back to "<IT partner/lead>'s team" when Team.display_name is empty;
+  outreach now shows the Team's own name there (DECISIONS: team names). Same on live today, as every team has
+  a display name, but call outreach's vertex_outreach.operations.setup.team_label instead. (2) count_day.py
+  matches people by exact User.full_name: a rename (patience@ -> jordan@) flows, as both read User, but a
+  Staff Profile alias is not used; consider outreach's Staff Alias table for matching.
+- K5: outreach's "Someone is leaving" links to /app/devices?person=<user>; please keep that link opening the
+  person's panel with the leaving checklist.
+- K6 needs, if wanted: a whitelisted read-only inventory method a team user may call, e.g.
+  team_numbers(team) -> [{line, number, status}], and line_status(line) -> status. Outreach would store the
+  line on the company and warn when it is Blocked; it never writes to inventory tables.
 - K3: outreach now offers `vertex_outreach.api.get_vertex_home` (GET, any logged-in user) -> {"route": ...}.
   Inventory's "Back to Operations" link should call it and go to that route instead of always
   /app/ops-dashboard (team leads land on /app/my-work). Wrap the call: on any error keep /app/ops-dashboard.

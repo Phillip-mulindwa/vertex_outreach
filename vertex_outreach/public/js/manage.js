@@ -221,7 +221,7 @@ frappe.provide("vertex_outreach");
 				ui()
 					.busy(d.get_primary_btn(), () => run(0))
 					.then((r) => {
-						if (r.needs_confirm) {
+						if (r && r.needs_confirm) {
 							return new Promise((resolve) =>
 								frappe.confirm(__("More than one counted SLA or portal win would be on this company. Merge anyway? The totals don't change; the extra win is listed for you to cancel if it is the same signing."), () => resolve(run(1)), () => resolve(null))
 							);
