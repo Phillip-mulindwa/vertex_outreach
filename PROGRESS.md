@@ -134,8 +134,13 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   /app and empty workspaces redirect, Welcome Workspace hidden except for System Manager); checked
 - [x] I2 one rail for every role (same order and names, current page highlighted); its count beside My Work
   now says "companies on your To do"
-- [ ] I3 sweep every page as each role: done in the click-through (see below)
-- [ ] I4 verify earlier fixes on real data: done in the click-through (see below)
+- [x] I3 sweep as each role on vertex.localhost (mercedes, supportvertexintern, jordan, jason, galila): every
+  page endpoint called as that user. Fixed: the rail refused the VA Manager (challenge read goals he can't
+  read); a team lead's follow-up numbers and "signed, no portal" on the Ops Dashboard were Operations-only
+  (now their own team). Added a "?" with two lines on every page.
+- [x] I4 verified on real data: Number Cards run for every role (no `IN ()` error; Jason gets 0); Jason can
+  write no company; held of booked equals the records (9 Dec: 29 of 40, the 41st is an imported meeting,
+  which counts nowhere by design)
 - [x] I5 What's new (central/whats_new.py): 2-4 plain lines per role group, shown once per person per
   release ("Got it" stores it as a user default); RELEASE = "2026-12-ops"
 

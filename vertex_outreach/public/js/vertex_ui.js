@@ -123,6 +123,7 @@ frappe.provide("vertex_outreach.ui");
 	// The page frame: forest rail on the left, the page in <main>. Returns the <main> node.
 	ui.shell = function (wrapper, page, active) {
 		$(wrapper).addClass("vertex-ui vx-frame");
+		help_key = active;
 		const links = NAV.filter(may_open)
 			.map(
 				(item) => `<a href="/app/${item.key}" class="${item.key === active ? "on" : ""}" ${item.key === active ? 'aria-current="page"' : ""}>${ui.ICONS[item.icon]}${esc(item.label)}</a>`
@@ -210,9 +211,38 @@ frappe.provide("vertex_outreach.ui");
 	};
 
 	// The greeting row. Returns { $top, $when, $ctrl }.
+	// "?" on each page: what the page is for and how to use it, in two lines
+	const HELP = {
+		"ops-dashboard": [__("Every team's day at a glance: meetings, reports, follow-ups and what needs checking."), __("Every number opens the companies or records behind it. Data health lists what to tidy up.")],
+		"my-work": [__("Your To do: one card per company with the one next step. Do the step, and the card moves on."), __("Send your daily report here; it is checked against the records before it goes.")],
+		"check-leads": [__("Check whether a company is already in the system before you contact it."), __("Paste a list in Check many to check up to hundreds at once. Names open the company or its status.")],
+		"vertex-goals": [__("Targets for each team and person, and how far along each one is."), __("Pick a goal to see who is ahead and what is left to do.")],
+		"vertex-reports": [__("Every daily report sent, newest first, with who sent it and what it changed."), __("Correct report opens any team's report for any day; corrections need a reason.")],
+		"vertex-wins": [__("Signed SLAs and portal access, each credited to the person who won it."), __("Wins waiting for a decision are on top: confirm or cancel each one.")],
+		"vertex-teams": [__("Each team's lead, IT partner, name, members and goals. Changes here show everywhere."), __("Someone is leaving moves their open work to their team and keeps their history.")],
+		"vertex-portfolio": [__("Every company a team owns, grouped by where it stands."), __("Pick a team and a group to see the companies in it.")],
+		"vertex-ops-lists": [__("Lists of companies for Operations: unassigned, cold, declined and more."), __("Each list opens a company in its panel, where you can act on it.")],
+		"vertex-import": [__("Bring in companies or meetings from a spreadsheet."), __("A dry run shows exactly what would change before anything is saved.")],
+		"vertex-company": [__("One company: where it stands, its people, meetings and history."), __("Next step moves it forward; every change is recorded with who made it.")],
+		"system-health": [__("What went wrong in the last day: errors, slow calls, failed jobs and the nightly checks."), __("Nothing here changes anything. Each line opens the records behind it.")],
+	};
+	let help_key = null;
+	ui.help_button = function (key) {
+		const lines = HELP[key || help_key];
+		if (!lines) return "";
+		return `<button type="button" class="vx-help-btn" aria-expanded="false" aria-label="${esc(__("What is this page?"))}" title="${esc(__("What is this page?"))}">?</button>
+			<div class="vx-help-text" hidden>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+	};
+	$(document).on("click", ".vx-help-btn", function () {
+		const $t = $(this).siblings(".vx-help-text");
+		const open = $t.prop("hidden");
+		$t.prop("hidden", !open);
+		$(this).attr("aria-expanded", String(open));
+	});
+
 	ui.top = function ($main, title_html) {
 		const $top = $(`<div class="vx-top">
-			<div><h1 class="vx-greet">${title_html || ui.greeting_html()}</h1><div class="vx-when"></div></div>
+			<div><h1 class="vx-greet">${title_html || ui.greeting_html()}</h1><div class="vx-when"></div>${ui.help_button()}</div>
 			<div class="vx-ctrl"></div>
 		</div>`).appendTo($main);
 		return { $top, $when: $top.find(".vx-when"), $ctrl: $top.find(".vx-ctrl") };

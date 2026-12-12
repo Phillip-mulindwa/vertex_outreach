@@ -175,12 +175,24 @@ def followup_by_team(day=None) -> dict[str, dict]:
 FOLLOWUP_KINDS = {"due_today": L.DUE_TODAY, "overdue": L.OVERDUE, "waiting": L.WAITING, "cold": L.COLD}
 
 
+def _team_in_view(team: str | None) -> str | None:
+	"""Operations: the team asked for (None: every team). Anyone else (a team lead opening the Ops Dashboard):
+	their own team only."""
+	from vertex_outreach.central.owner import is_manager
+	from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
+
+	if is_manager():
+		return team or None
+	own = team_of_user(frappe.session.user)
+	if not own or (team and team != own):
+		frappe.throw(_("You can only see your own team's companies here."), frappe.PermissionError)
+	return own
+
+
 @frappe.whitelist()
 def followup_list(team: str, kind: str, start: int = 0, limit: int = PAGE) -> dict:
 	"""The companies behind one follow-up number on a team card, or the steps done today."""
-	from vertex_outreach.central.owner import only_managers
-
-	only_managers()
+	team = _team_in_view(team)
 	start, limit = max(cint(start), 0), min(max(cint(limit) or PAGE, 1), PAGE)
 	if kind == "steps_today":
 		return _steps_today(team, start, limit)
@@ -207,9 +219,7 @@ def _steps_today(team: str, start: int, limit: int) -> dict:
 @frappe.whitelist()
 def signed_no_portal_list(team: str | None = None, start: int = 0, limit: int = PAGE) -> dict:
 	"""The Ops Dashboard's "signed but no portal access yet" (dashboard.signed_without_portal), as companies."""
-	from vertex_outreach.central.owner import only_managers
-
-	only_managers()
+	team = _team_in_view(team)
 	start, limit = max(cint(start), 0), min(max(cint(limit) or PAGE, 1), PAGE)
 	where = "`lifecycle_stage` = 'SLA signed' and `owner_type` in ('Team', 'Operations')"
 	values = {}

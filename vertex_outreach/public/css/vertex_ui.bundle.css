@@ -3343,3 +3343,52 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 .vertex-ui .vx-tm-fu {
 	flex-wrap: wrap;
 }
+
+/* "?" on each page (vertex_ui.js ui.help_button) */
+.vertex-ui .vx-help-btn {
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	border: 1px solid var(--vx-faint-line);
+	background: var(--vx-panel);
+	color: var(--vx-muted);
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 1;
+	cursor: pointer;
+	margin-top: 4px;
+}
+.vertex-ui .vx-help-btn:focus-visible {
+	outline: 2px solid var(--vx-brand);
+	outline-offset: 2px;
+}
+.vertex-ui .vx-help-text {
+	max-width: 620px;
+	margin-top: 6px;
+	font-size: 13px;
+	color: var(--vx-body);
+}
+.vertex-ui .vx-help-text p {
+	margin: 0 0 2px;
+}
+.vertex-ui .vx-s-right {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.vertex-ui .vx-s-help {
+	position: relative;
+}
+.vertex-ui .vx-s-help .vx-help-text {
+	position: absolute;
+	right: 0;
+	width: min(320px, 80vw);
+	background: var(--vx-panel);
+	border-radius: 12px;
+	padding: 10px 12px;
+	box-shadow: 0 6px 20px rgba(15, 46, 33, 0.15);
+	z-index: 5;
+}
+.vertex-ui.vx-help-row {
+	margin-bottom: 8px;
+}

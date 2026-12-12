@@ -12,6 +12,7 @@ frappe.pages["check-leads"].on_page_load = function (wrapper) {
 		page.add_inner_button(__("My Work"), () => frappe.set_route("my-work"));
 	}
 
+	$(`<div class="vertex-ui vx-help-row">${vertex_outreach.ui.help_button("check-leads")}</div>`).appendTo(page.body);
 	const $tabs = $(`<ul class="nav nav-tabs" style="margin-bottom: var(--margin-md);">
 		<li class="nav-item"><a class="nav-link" href="#" data-tab="one">${__("Check one lead")}</a></li>
 		<li class="nav-item"><a class="nav-link" href="#" data-tab="many">${__("Check many")}</a></li>

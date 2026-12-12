@@ -607,7 +607,9 @@ def _goals_page(day: date, period: str | None) -> dict:
 
 def running_challenge(day: date, user: str) -> dict | None:
 	"""The running goal with an end date that ends soonest, among the goals `user` may read (the
-	rail's challenge card)."""
+	rail's challenge card). None for someone who may read no goals (the VA Manager)."""
+	if not frappe.has_permission(GOAL, "read", user=user):
+		return None
 	rows = frappe.get_list(
 		GOAL,
 		filters=[["active", "=", 1], ["end_date", "is", "set"], ["start_date", "<=", day], ["end_date", ">=", day]],

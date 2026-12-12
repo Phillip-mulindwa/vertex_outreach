@@ -34,7 +34,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const $root = $(`<div class="vx-s">
 		<header class="vx-s-bar">
 			<img class="vx-s-logo" src="/assets/vertex_outreach/images/vertex-logo-horizontal.png" alt="${__("Vertex International Recruitment")}">
-			${dashboard ? `<a class="vx-s-link" href="/app/ops-dashboard">${__("Dashboard")}</a>` : ""}
+			<div class="vx-s-right">${dashboard ? `<a class="vx-s-link" href="/app/ops-dashboard">${__("Dashboard")}</a>` : ""}
+				<div class="vx-s-help">${ui.help_button("my-work")}</div></div>
 		</header>
 		<main class="vx-s-main" aria-live="polite"></main>
 	</div>`).appendTo(page.body);

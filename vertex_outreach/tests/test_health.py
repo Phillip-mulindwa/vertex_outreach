@@ -63,9 +63,9 @@ class TestDataHealth(RecomputeTestCase):
 		self.assertGreaterEqual(health.followup_by_team()["Team 1"][key], 1)
 		self.assertIn(self.co, [r["id"] for r in self.as_user(self.dina, health.followup_list, "Team 1", key)["rows"]])
 
-	def test_only_operations_see_it(self):
+	def test_only_operations_see_data_health(self):
 		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, health.get_data_health)
-		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, health.followup_list, "Team 1", "overdue")
+		self.assertRaises(frappe.PermissionError, self.as_user, self.amina, health.followup_list, "Team 2", "overdue")
 		self.assertIn("percent", self.as_user(self.dina, health.get_data_health))
 
 	def test_signed_without_portal_opens_the_companies_behind_it(self):
@@ -73,3 +73,10 @@ class TestDataHealth(RecomputeTestCase):
 		frappe.db.set_value(CONTACT, signed, "lifecycle_stage", "SLA signed")
 		self.assertIn(signed, [r["id"] for r in self.as_user(self.dina, health.signed_no_portal_list, "Team 1")["rows"]])
 		self.assertNotIn(signed, [r["id"] for r in self.as_user(self.dina, health.signed_no_portal_list, "Team 2")["rows"]])
+
+	def test_a_team_lead_sees_only_their_own_team_s_lists(self):
+		frappe.db.set_value(CONTACT, self.co, "todo_group", "Overdue")
+		self.assertIn(self.co, [r["id"] for r in self.as_user(self.tess, health.followup_list, "Team 1", "overdue")["rows"]])
+		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, health.followup_list, "Team 2", "overdue")
+		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, health.get_data_health)
+		self.as_user(self.tess, health.signed_no_portal_list)  # their own team, without asking for it
