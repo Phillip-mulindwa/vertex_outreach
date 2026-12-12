@@ -88,6 +88,8 @@ def _normalise_points(dry_run: bool) -> int:
 def likely_duplicates(limit: int = 200) -> dict:
 	"""{"groups": [{"by", "value", "companies": [{id, name, owner}]}], "by_kind": {...}, "companies": n}:
 	different companies (main records, "Not a company" left out) sharing an identifier."""
+	from vertex_outreach.operations.company import is_placeholder
+
 	rows = frappe.get_all(CONTACT, filters={"not_a_company": 0}, fields=["name", "company_group", "organization",
 		"organization_key", "email", "domain", "whatsapp", "owner_type", "owner_team"])
 	info = {r.name: r for r in rows}
@@ -100,7 +102,7 @@ def likely_duplicates(limit: int = 200) -> dict:
 			shared[("phone", r.whatsapp)].add(main)
 		if r.domain and not company_groups.is_free_domain(r.domain):
 			shared[("domain", r.domain)].add(main)
-		if r.organization_key:
+		if r.organization_key and not is_placeholder(r.organization):  # "(no name recorded)" is no name
 			shared[("name", r.organization_key)].add(main)
 	for p in frappe.get_all(POINT, filters={"normalized": ["is", "set"]}, fields=["parent", "contact_type", "normalized"]):
 		parent = info.get(p.parent)

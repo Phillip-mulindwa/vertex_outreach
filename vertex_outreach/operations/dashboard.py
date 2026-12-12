@@ -175,10 +175,16 @@ def _build_payload(day, team, period, scope) -> dict:
 	leads = team_leads()
 	for r in rows:
 		r["team_label"] = leads.get(r["team"], {}).get("label", r["team"]) if r["team"] else ""
+	from vertex_outreach.central.health import followup_by_team
+
 	checks = checks_by_team()
 	groups = whatsapp_by_team()
+	follow = followup_by_team()
 	for card in panels["team_cards"]:
 		card.update(checks.get(card["team"], {"checks_open": 0, "checks_cleared_today": 0}))
+		# follow-up health (H1): Due today, Overdue, Waiting on partner, Cold, and steps done today
+		card["followup"] = follow.get(card["team"], dict.fromkeys(("due_today", "overdue", "waiting", "cold",
+			"steps_today"), 0))
 		card.update(groups.get(card["team"], {"whatsapp_groups": 0, "met_companies": 0}))
 		mine = reports["teams"].get(card["team"], {"in": 0, "expected": 0})
 		card["reports_in"] = mine["in"]

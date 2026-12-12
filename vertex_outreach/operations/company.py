@@ -341,10 +341,16 @@ def _dates(meetings: list, won: list, records: list) -> list:
 	return out
 
 
+def is_placeholder(name: str | None) -> bool:
+	"""A name the imports stored for "no name": "(no name recorded)", "(no name or email - check)"."""
+	name = (name or "").strip()
+	return name.startswith("(") and name.endswith(")")
+
+
 def best_name(organization=None, email=None, whatsapp=None, main_contact=None, vertex_id=None) -> tuple[str, bool]:
 	"""(name to show, nameless): the company's name, else its email domain, its contact, its email or number,
 	else "Company CMP-…" (E6). Nameless ones get an "Add company name" fix."""
-	if (organization or "").strip():
+	if (organization or "").strip() and not is_placeholder(organization):
 		return organization.strip(), False
 	from vertex_outreach.matcher import domain_of
 
@@ -872,6 +878,9 @@ def merged(target: str, linked: list[str]):
 		", ".join(f"{n.organization or n.name} ({n.vertex_id or n.name})" for n in names)))
 	recompute_company(target)
 	metrics.clear_cache()
+	from vertex_outreach.central.health import clear_duplicates
+
+	clear_duplicates()
 
 
 @frappe.whitelist(methods=["POST"])
@@ -918,6 +927,9 @@ def unlink_record(id: str) -> dict:  # noqa: A002
 		frappe.db.get_value(CONTACT, id, "organization") or id))
 	recompute_many([main, id])
 	metrics.clear_cache()
+	from vertex_outreach.central.health import clear_duplicates
+
+	clear_duplicates()
 	return {"id": main, "message": _("Unlinked. It is a company on its own again.")}
 
 

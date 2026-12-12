@@ -135,3 +135,11 @@ Choices made where the brief left room. One line each: decision — why.
 - Reports vs system compares only days a team sent a report; a missing report is already its own item.
   WhatsApp group and email ticks count whatever the meeting's outcome, as the report ticks them (a no-show
   can still get its group). Companies are compared by their main record, so linked records match.
+
+## H Ops Dashboard
+- Data health counts "no name" and "no owner" only for companies being worked (stage past New): an
+  untouched pool lead normally has neither, and counting the 7,000 of them made the figure meaningless (12%).
+- Data health loads in its own call after the dashboard (the dashboard stays fast); duplicate groups are kept
+  5 minutes (cleared by any merge or unlink), the rest 30 s like every heavy total.
+- Merge from Data health is the existing link_records (P4: the merged records stay as aliases, a Company Event
+  is written); the user confirmed nothing is merged automatically.

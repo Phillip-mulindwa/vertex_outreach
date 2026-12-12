@@ -72,6 +72,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<div class="vx-panel vx-journey-panel">${sk(5)}</div>
 		</section>
 		<section class="vx-row"><div class="vx-panel vx-teams">${sk(4)}</div></section>
+		<section class="vx-row vx-health-row" hidden><div class="vx-panel vx-health"></div></section>
 		<section class="vx-row vx-gadgets-row" hidden><div class="vx-panel vx-gadgets"></div></section>
 		<section class="vx-row"><div class="vx-panel vx-people">${sk(6)}</div></section>
 	</div>`).appendTo($main);
@@ -134,7 +135,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				) +
 				cell(
 					data.period === "Day" ? __("Team reports in") : __("Team reports {0}", [ui.THIS[data.period]]),
-					`${esc(data.reports.in)}<small> ${__("of {0}", [data.reports.expected])}</small>`,
+					`<a class="vx-link" href="/app/vertex-reports" title="${__("Open the reports")}">${esc(data.reports.in)}</a><small> ${__("of {0}", [data.reports.expected])}</small>`,
 					(missing
 						? `<span class="vx-d warn">${__("{0} missing", [missing])}</span>${esc(missing_teams.join(", "))}`
 						: data.reports.expected
@@ -144,7 +145,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				) +
 				cell(
 					__("No-show rate"),
-					`${rate(t)}%`,
+					num("no_shows", t.no_shows, { cls: "", label: `${rate(t)}%` }),
 					`${ui.delta(rate(t), rate(p), "down", true)}${__("on {0}", [last])}`,
 					ui.spark(
 						series.map((d) => rate(d)),
@@ -330,7 +331,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			</div>
 			${
 				n
-					? `<div class="vx-note">${ui.ICONS.alert}<span>${__("{0} companies signed but have no portal access yet.", [n])}</span></div>`
+					? `<div class="vx-note">${ui.ICONS.alert}<span><button type="button" class="vx-linkbtn tn vo-nop">${__("{0} companies", [n])}</button> ${__("signed but have no portal access yet.")}</span></div>`
 					: `<div class="vx-note ok">${ui.ICONS.check}<span>${__("Every signed company has portal access.")}</span></div>`
 			}`);
 	}
@@ -365,6 +366,21 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		return `<div class="vx-chips" aria-label="${esc(__("{0} of {1} targets met", [t.met, t.of]))}">${chips}</div>`;
 	}
 
+	// "Follow-ups: 16 due today · 112 overdue · …": each number opens the companies behind it
+	function followup_line(card) {
+		const f = card.followup || {};
+		const parts = [
+			["due_today", __("{0} due today", [f.due_today || 0]), __("Due today")],
+			["overdue", __("{0} overdue", [f.overdue || 0]), __("Overdue")],
+			["waiting", __("{0} waiting on the partner", [f.waiting || 0]), __("Waiting on partner")],
+			["cold", __("{0} cold", [f.cold || 0]), __("Cold")],
+			["steps_today", __("{0} steps done today", [f.steps_today || 0]), __("Steps done today")],
+		]
+			.map(([kind, text, title]) => `<button type="button" class="vx-linkbtn tn vo-fu" data-team="${esc(card.team)}" data-kind="${kind}" data-label="${esc(`${card.label || card.team}: ${title}`)}">${esc(text)}</button>`)
+			.join(" · ");
+		return `<div class="s vx-tm-fu">${__("Follow-ups")}: ${parts}</div>`;
+	}
+
 	function render_teams(data) {
 		const groups = data.team_cards.map((c) => ({ card: c, team: c.team, rows: data.rows.filter((r) => r.team === c.team) }));
 		const unassigned = data.rows.filter((r) => !r.team);
@@ -395,7 +411,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 					}</div>${
 						card
 							? `<div class="s vx-tm-checks"><a class="vx-link" href="/app/vertex-ops-lists?tab=fix&team=${encodeURIComponent(card.team)}">${__("Needs checking")}</a>: <span class="tn" data-live="checks-open|${esc(card.team)}">${__("{0} open", [card.checks_open || 0])}</span> · <span class="tn" data-live="checks-cleared|${esc(card.team)}">${__("{0} cleared today", [card.checks_cleared_today || 0])}</span></div>
-								<div class="s"><button type="button" class="vx-linkbtn vo-wa" data-team="${esc(card.team)}" title="${__("Met companies with no WhatsApp group yet")}">${__("WhatsApp groups: {0} of {1} met companies", [card.whatsapp_groups || 0, card.met_companies || 0])}</button></div>`
+								<div class="s"><button type="button" class="vx-linkbtn vo-wa" data-team="${esc(card.team)}" title="${__("Met companies with no WhatsApp group yet")}">${__("WhatsApp groups: {0} of {1} met companies", [card.whatsapp_groups || 0, card.met_companies || 0])}</button></div>
+								${followup_line(card)}`
 							: ""
 					}</div></div></td>
 					<td>${mix(s, { team })}</td>
@@ -509,13 +526,42 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			.catch(() => render_gadgets(null));
 	}
 
+	// Data health (H2), Operations only: loaded after the dashboard, so the page never waits for it
+	function render_health(h) {
+		const $row = $body.find(".vx-health-row");
+		if (!h) return $row.prop("hidden", true);
+		const unit = (i) => (i.unit === "groups" ? __("{0} groups ({1} companies)", [i.count, i.companies]) : i.unit === "differences" ? __("{0} differences", [i.count]) : __("{0} companies", [i.count]));
+		const items = h.items
+			.map(
+				(i) => `<li><div><b>${esc(i.label)}</b><p class="vx-small vx-muted">${esc(i.hint)}</p></div>
+				${i.count ? `<button type="button" class="vx-linkbtn tn vo-hl" data-kind="${esc(i.key)}" data-label="${esc(i.label)}">${esc(unit(i))}</button>` : `<span class="vx-pill in">${__("None")}</span>`}</li>`
+			)
+			.join("");
+		$body.find(".vx-health").html(`<div class="vx-ph"><div><h3>${__("Data health")} <span class="vx-pill ${h.percent >= 90 ? "in" : h.percent >= 75 ? "warn" : "miss"} tn" data-live="health">${h.percent}%</span></h3>
+			<p>${__("{0} of {1} companies have nothing to fix. Each line opens the companies behind it.", [h.healthy, h.total])}</p></div></div>
+			<ul class="vx-side-list vx-health-list">${items}</ul>`);
+		$row.prop("hidden", false);
+	}
+	function load_health() {
+		frappe
+			.call({ method: "vertex_outreach.central.health.get_data_health", type: "GET" })
+			.then((r) => render_health(r && r.message))
+			.catch(() => render_health(null));
+	}
+
 	function load() {
 		load_gadgets();
 		race.set({ date: state.date, period: state.period });
 		frappe.call({
 			method: `${OPS_API}.get_dashboard`,
 			args: { date: state.date, team: state.team, period: state.period },
-			callback: (r) => r.message && vertex_outreach.live.around($body, () => render(r.message)),
+			callback: (r) => {
+				if (!r.message) return;
+				vertex_outreach.live.around($body, () => render(r.message));
+				// Operations only (the numbers check is theirs too); once per load
+				if (r.message.numbers_check) load_health();
+				else render_health(null);
+			},
 		});
 	}
 
@@ -583,6 +629,20 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	});
 	$main.on("click", ".vo-taken", () => vertex_outreach.taken_panel(() => load()));
 	$main.on("click", ".vo-rvs", () => vertex_outreach.rvs_panel());
+	// follow-up health and Data health (central/health.py): every number opens the companies behind it
+	$main.on("click", ".vo-nop", () =>
+		vertex_outreach.company_list_panel(__("Signed, no portal access yet"), "vertex_outreach.central.health.signed_no_portal_list", { team: state.team || "" })
+	);
+	$main.on("click", ".vo-fu", function () {
+		const { team, kind, label } = this.dataset;
+		vertex_outreach.company_list_panel(label, "vertex_outreach.central.health.followup_list", { team, kind });
+	});
+	$main.on("click", ".vo-hl", function () {
+		const { kind, label } = this.dataset;
+		if (kind === "duplicates") return vertex_outreach.duplicates_panel(() => load());
+		if (kind === "numbers") return vertex_outreach.rvs_panel();
+		vertex_outreach.company_list_panel(label, "vertex_outreach.central.health.health_list", { kind });
+	});
 	$main.on("click", ".vo-numbers", () => vertex_outreach.numbers_panel(state.data && state.data.numbers_check, () => load()));
 	$main.on("click", ".vo-correct", function () {
 		const q = state.data.attention.correction_requests[Number(this.dataset.i)];

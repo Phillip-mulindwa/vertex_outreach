@@ -147,6 +147,98 @@ frappe.provide("vertex_outreach");
 		load();
 	};
 
+	// A list of companies behind a number (H3): name (opens the panel), owner, stage, next step; 50 at a time
+	vertex_outreach.company_list_panel = function (title, method, args = {}) {
+		const panel = ui().side_panel(title);
+		let start = 0;
+		const row = (r) => `<li><div><a class="vx-co-link" data-company="${esc(r.id)}" href="${vertex_outreach.company_url(r.id)}">${esc(r.company)}</a>
+			${r.vertex_id ? ` <small class="tn vx-id">${esc(r.vertex_id)}</small>` : ""}</div>
+			<p class="vx-small">${esc([r.owner, r.stage && __(r.stage), r.step, r.next_step && __(r.next_step), r.due && __("due {0}", [vertex_outreach.ui.uk_date(r.due)]), r.by].filter(Boolean).join(" · "))}</p></li>`;
+		function more() {
+			const $btn = panel.$body.find(".vo-more").text(__("Working…"));
+			call(method, { ...args, start }).then((r) => {
+				$btn.remove();
+				if (!start && !r.rows.length) return panel.$body.html(`<p>${__("Nothing here now.")}</p>`);
+				if (!start) panel.$body.html(`<p class="vx-small vx-muted">${__("{0} companies", [r.total])}</p><ul class="vx-side-list"></ul>`);
+				panel.$body.find("ul.vx-side-list").append(r.rows.map(row).join(""));
+				start += r.rows.length;
+				if (r.more) panel.$body.append(`<button type="button" class="vx-btn sm vo-more">${__("Show more")}</button>`);
+			});
+		}
+		panel.$body.on("click", ".vo-more", more);
+		more();
+	};
+
+	// Likely duplicates (H2), biggest groups first; each opens the Merge tool. Nothing is merged by itself.
+	vertex_outreach.duplicates_panel = function (after) {
+		const H = "vertex_outreach.central.health.";
+		const panel = ui().side_panel(__("Likely duplicates"), { sub: __("Companies sharing an email, number, website or name. Merge the ones that are the same company; leave the rest.") });
+		const BY = { email: __("Same email"), phone: __("Same WhatsApp number"), domain: __("Same website"), name: __("Same name") };
+		let start = 0;
+		const groups = [];
+		const group_html = (g, i) => `<li data-g="${i}"><div><b>${esc(BY[g.by] || g.by)}</b>: <span class="tn">${esc(g.value)}</span> · ${__("{0} companies", [g.companies.length])}</div>
+			<p class="vx-small">${g.companies.map((c) => `<a class="vx-co-link" data-company="${esc(c.id)}" href="${vertex_outreach.company_url(c.id)}">${esc(c.name)}</a>`).join(", ")}</p>
+			<div class="vx-row-btns"><button type="button" class="vx-btn sm vo-merge" data-g="${i}">${__("Merge…")}</button></div></li>`;
+		function more() {
+			panel.$body.find(".vo-more").text(__("Working…"));
+			call(H + "health_list", { kind: "duplicates", start }).then((r) => {
+				panel.$body.find(".vo-more").remove();
+				if (!start) panel.$body.html(`<p class="vx-small vx-muted">${__("{0} groups", [r.total])}</p><ul class="vx-side-list"></ul>`);
+				const from = groups.length;
+				groups.push(...r.groups);
+				panel.$body.find("ul.vx-side-list").append(r.groups.map((g, k) => group_html(g, from + k)).join(""));
+				start += r.groups.length;
+				if (r.more) panel.$body.append(`<button type="button" class="vx-btn sm vo-more">${__("Show more")}</button>`);
+			});
+		}
+		panel.$body.on("click", ".vo-more", more);
+		panel.$body.on("click", ".vo-merge", function () {
+			const i = Number(this.dataset.g);
+			vertex_outreach.merge_companies(groups[i].companies, () => {
+				panel.$body.find(`li[data-g="${i}"]`).addClass("vx-done").find(".vx-row-btns").html(`<small>${__("Merged")}</small>`);
+				if (after) after();
+			});
+		});
+		more();
+	};
+
+	// The Merge tool for a group: pick the company that stays and the ones that are the same company. The others
+	// stay as aliases (their IDs and links keep working) and everything they had counts for it
+	// (operations/company.link_records). A second counted SLA asks first.
+	vertex_outreach.merge_companies = function (companies, done) {
+		const d = new frappe.ui.Dialog({
+			title: __("Merge companies"),
+			fields: [
+				{ fieldname: "keep", fieldtype: "Select", label: __("The company that stays"), reqd: 1, options: companies.map((c) => ({ value: c.id, label: `${c.name} (${c.id})` })), default: companies[0].id },
+				{ fieldtype: "HTML", options: `<p class="vx-small">${__("Tick the ones that are the same company. Leave any that are different.")}</p>` },
+				...companies.map((c) => ({ fieldname: `m_${c.id}`, fieldtype: "Check", label: `${c.name} (${c.id}${c.owner ? `, ${c.owner}` : ""})`, default: 1 })),
+			],
+			primary_action_label: __("Merge"),
+			primary_action(v) {
+				const others = companies.map((c) => c.id).filter((id) => id !== v.keep && v[`m_${id}`]);
+				if (!others.length) return frappe.show_alert({ message: __("Tick at least one company to merge."), indicator: "orange" }, 5);
+				const run = (confirm) => call("vertex_outreach.operations.company.link_records", { id: v.keep, others: JSON.stringify(others), confirm });
+				ui()
+					.busy(d.get_primary_btn(), () => run(0))
+					.then((r) => {
+						if (r.needs_confirm) {
+							return new Promise((resolve) =>
+								frappe.confirm(__("More than one counted SLA or portal win would be on this company. Merge anyway? The totals don't change; the extra win is listed for you to cancel if it is the same signing."), () => resolve(run(1)), () => resolve(null))
+							);
+						}
+						return r;
+					})
+					.then((r) => {
+						if (!r) return;
+						d.hide();
+						frappe.show_alert({ message: esc(r.message), indicator: "green" }, 5);
+						done && done(r);
+					});
+			},
+		});
+		ui().dialog(d).show();
+	};
+
 	// Reports vs system (G4): per team and day, what the report said against the records; each company opens
 	vertex_outreach.rvs_panel = function () {
 		const panel = ui().side_panel(__("Reports vs system"), { sub: __("What each team reported in the last 7 days against what the system recorded.") });

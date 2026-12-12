@@ -118,7 +118,16 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   SLA counted 10 Nov, reported again 10 Dec, waiting for review)
 
 ## H. Ops Dashboard
-- [ ] H1 new sections  - [ ] H2 Data health  - [ ] H3 click-through
+- [x] H1 Ops Dashboard keeps everything it had; adds per team "Follow-ups: N due today · N overdue · N waiting
+  on the partner · N cold · N steps done today" (central/health.followup_by_team), next to Needs checking
+  open/cleared today and WhatsApp groups X of Y; Recently taken and Reports vs system items (B, G); Data health
+- [x] H2 Data health card (central/health.py), Operations only, loaded after the dashboard: % of companies with
+  nothing to fix; likely duplicates (528 groups on the live copy, biggest first, each with Merge… =
+  link_records; nothing merged by itself), no name (25), no way to contact (36), no owner (138), numbers that
+  don't match (4). No name / no owner count only companies being worked (past New). Placeholder names
+  "(no name recorded)" count as no name and never group as duplicates. Live copy: 88%.
+- [x] H3 every number opens the records behind it: follow-up numbers, Data health lines, "signed but no portal"
+  (new list), no-show rate (the no-show meetings), Team reports in (Reports page); the rest already did
 
 ## I. Landing and navigation
 - [ ] I1 get_vertex_home  - [ ] I2 sidebar  - [ ] I3 sweep  - [ ] I4 verify earlier fixes  - [ ] I5 What's new
