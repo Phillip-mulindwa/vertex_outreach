@@ -3392,3 +3392,93 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 .vertex-ui.vx-help-row {
 	margin-bottom: 8px;
 }
+
+/* Past reports (My Work) and the daily report calendar (Ops Dashboard); existing tokens only */
+.vertex-ui .vx-dr-switch {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+}
+.vertex-ui .vx-s-days {
+	display: inline-flex;
+	gap: 8px;
+	align-items: center;
+	margin-left: 8px;
+}
+.vertex-ui .vx-s-past summary {
+	cursor: pointer;
+	list-style: none;
+}
+.vertex-ui .vx-s-past summary h2 {
+	display: inline;
+}
+.vertex-ui .vx-s-past-list {
+	list-style: none;
+	padding: 0;
+	margin: 10px 0 0;
+}
+.vertex-ui .vx-s-past-list li {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	flex-wrap: wrap;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--vx-line);
+}
+.vertex-ui .vx-s-dot.amber {
+	background: var(--vx-amber-bg);
+	border: 1px solid var(--vx-note-ink);
+}
+.vertex-ui .vx-dr-sent-list h2 {
+	font-size: 15px;
+	margin: 16px 0 6px;
+}
+.vertex-ui .vx-cal-wrap {
+	overflow-x: auto;
+	max-width: 100%;
+}
+.vertex-ui .vx-cal-table th {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--vx-muted);
+	padding: 4px 6px;
+	text-align: left;
+	white-space: nowrap;
+}
+.vertex-ui .vx-cal-table td {
+	padding: 3px;
+}
+.vertex-ui .vx-cal-day,
+.vertex-ui .vx-cal-key {
+	display: inline-block;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	border: 0;
+	cursor: pointer;
+}
+.vertex-ui .vx-cal-key {
+	width: 12px;
+	height: 12px;
+	cursor: default;
+}
+.vertex-ui .vx-cal-day.in,
+.vertex-ui .vx-cal-key.in {
+	background: var(--vx-brand);
+}
+.vertex-ui .vx-cal-day.warn,
+.vertex-ui .vx-cal-key.warn {
+	background: var(--vx-lime);
+}
+.vertex-ui .vx-cal-day.miss,
+.vertex-ui .vx-cal-key.miss {
+	background: var(--vx-faint-line);
+}
+.vertex-ui .vx-cal-day.asked {
+	outline: 2px solid var(--vx-note-ink);
+	outline-offset: 1px;
+}
+.vertex-ui .vx-cal-day:focus-visible {
+	outline: 2px solid var(--vx-ink);
+	outline-offset: 2px;
+}

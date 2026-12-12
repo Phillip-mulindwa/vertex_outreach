@@ -173,23 +173,26 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 ## Testing (section 6)
 - [ ] Seeded dataset fixture  - [ ] role tests  - [ ] livecopy click-through and dry runs
 
-## Stopped here (11 Dec, paused by the user)
-- Committed and done: A1-A5, B, C, D, E (+ Credited to fix c699f20), F (e436333), G (c5b2115).
-- vertex.localhost is the restored live copy (backup of 10 Dec 23:15 UTC), migrated, pause_scheduler 1 and
-  mute_emails 1 set. Browser code rebuilt (bench build --app vertex_outreach, 11 Dec 16:23): My Work's
-  broken buttons and links came from a bundle built on 10 Dec, before B-G. Hard-refresh the browser.
-- In progress, NOT committed: team names only from Team.display_name. The change is in
-  `git stash list` -> "Team names only from Team.display_name". The full suite with it was stopped part way
-  and had shown failures around test_corrections and test_goals (likely tests expecting "<person>'s team").
-- Next step: `git stash pop`, run test_corrections, test_goals, test_pairs and test_operations on
-  tests.localhost, update the tests that expect a label worked out from a person, commit; then run the full
-  suite (not yet run after F and G), then:
-  - Check Leads: company names link to the desk form /app/outreach-contact/<id>; switch to
-    vertex_outreach.company_link so they open the company panel (VAs and teams land on a refusal today).
-  - H: follow-up health per team on the team cards, Data health (530 likely-duplicate groups, biggest first,
-    each opening the Merge tool = operations.company.link_records), every number clickable. Notes in the
-    H section of the brief and in this file above.
-  - Then I, J, K, the click-through as each role on vertex.localhost, the final report.
+## Past reports (addendum, 12 Dec)
+- [x] My Work: "‹ Yesterday" and a Pick a day calendar next to the report line, and a Past reports list (last two
+  weeks, working days: Sent at <time> by <name> / Sent late on <date> / Not sent / Correction requested)
+- [x] A sent day opens read only with the companies it updated (each opens the company) and Request a correction
+  (the existing Report Correction flow; Operations' correction recomputes everything)
+- [x] A missed day up to 7 days back can be sent (team leads), goes through the same check, counts for its own
+  day, its draft is cleared, and it shows "Sent late on <date>" (late: first sent after 12:00 UK on the next
+  working day, the team lead's cutoff)
+- [x] Ops Dashboard: Daily reports calendar per team (on time / late / missing, outlined when a correction is
+  asked); each day opens that report on the Reports page
+- [x] Switching days in the report saves half-typed rows as that day's draft first; "Back to today"
+- Live copy (backup of 10 Dec): Team 3's 4 Dec is missing and 8 days back today, so only Operations can enter it
+  (Correct report); every team sent 7 Dec late.
+
+## Stopped here (12 Dec)
+- Done and committed: A-K (K6 skipped: inventory exposes no read-only numbers API; noted for inventory), the
+  sweep fixes, and the server-side click-through as each role on vertex.localhost.
+- Not done: a browser click-through (no browser on the VM), so layout and sideways scroll at 360-1600 px still need a
+  look by a person (checklist in the final report).
+- vertex.localhost: migrated and rebuilt 12 Dec; pause_scheduler 1 and mute_emails 1 still set.
 
 ## Check on live after deploy
 - Run Preview re-check on live first (the live copy of 10 Dec showed 286 of 1,497: Follow-up 217, SLA
@@ -198,7 +201,9 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   Right Resource Kenya, Rawaj Egypt).
 - The VM bench runs Frappe 15.79; live runs 15.130. Update the bench to match live later (the live copy
   migrated fine, but dropped 12 doctypes that exist only in the newer Frappe).
-- Nothing merged automatically: the 530 likely-duplicate groups (898 companies) are listed in Data health.
+- Nothing merged automatically: the likely-duplicate groups (528 groups, 885 companies on 12 Dec, once placeholder
+  names stopped grouping) are listed in Data health.
+- System health: after deploy, open /app/system-health as a System Manager; expect the scheduler running.
 
 ## For the inventory session
 - K4 drift: (1) inventory's team_label falls back to "<IT partner/lead>'s team" when Team.display_name is empty;

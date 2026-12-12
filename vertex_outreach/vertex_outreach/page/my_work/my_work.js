@@ -62,6 +62,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				<h1>${ui.greeting_html()}</h1>
 				<p class="vx-s-report"><span class="vx-s-dot ${sent ? "green" : "red"}" aria-hidden="true"></span>
 					${report_line(d, sent)}
+					<span class="vx-s-days"></span>
 					<a href="#vx-s-todo" class="vx-s-answer-link" data-answer-link ${answers ? "" : "hidden"}>${esc(todo_count_text(answers))}</a></p>
 			</section>
 			${d.work ? `<section class="vx-s-work vx-s-todo" id="vx-s-todo" aria-labelledby="vx-s-todo-h">${state.todo ? todo_html(state.todo) : ui.skeleton(3)}</section>` : ""}
@@ -78,6 +79,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				${d.can.mark ? `<button type="button" class="vx-s-big" data-act="mark">${ui.ICONS.check}<span>${__("Mark SLAs and portal")}</span></button>` : ""}
 				${d.can.log_meeting ? `<button type="button" class="vx-s-big" data-act="meeting">${ui.ICONS.plus}<span>${__("Log a meeting")}</span></button>` : ""}
 			</section>
+			${d.can.report ? `<section class="vx-s-work vx-s-past" aria-labelledby="vx-s-past-h" ${state.past_html ? "" : "hidden"}>${state.past_html || ""}</section>` : ""}
 			${d.can.upload ? `<p class="vx-s-small"><a href="${TEMPLATE_URL}">${__("Download the template")}</a></p>` : ""}
 			${d.work ? work_html(d.work) : ""}
 			${d.portfolio ? portfolio_html(d.portfolio) : ""}
@@ -147,6 +149,48 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 				})
 				.join("")}</ul>
 		</section>`;
+	}
+
+	// Past reports (operations/daily_report.past_reports): the team's last 14 working days, one row a day; each
+	// opens that day's report (read only once sent, with Request a correction; a missed day up to 7 days back
+	// can still be sent, and shows as sent late). Kept open or closed across refreshes.
+	function load_past() {
+		const $box = $main.find(".vx-s-past");
+		if (!$box.length) return;
+		frappe.call({ method: "vertex_outreach.operations.daily_report.past_reports", type: "GET" }).then((r) => {
+			const p = r && r.message;
+			if (!p || !p.days.length) return;
+			const row = (x) => {
+				const day = ui.date_in_words ? moment(x.date).format("ddd D MMM") : x.date;
+				const text =
+					x.state === "missing"
+						? x.can_send && p.can_pick_date
+							? __("Not sent · send it now")
+							: __("Not sent")
+						: x.late_on
+							? __("Sent late on {0} by {1}", [moment(x.late_on).format("D MMM"), x.by])
+							: __("Sent at {0} by {1}", [x.at, x.by]);
+				const asked = x.asked ? ` <span class="vx-pill warn">${__("Correction requested")}</span>` : "";
+				const dot = { on_time: "green", late: "amber", missing: "red" }[x.state];
+				const open = p.can_pick_date && (x.state !== "missing" || x.can_send);
+				return `<li><span class="vx-s-dot ${dot}" aria-hidden="true"></span><b>${esc(day)}</b>
+					${open ? `<button type="button" class="vx-s-link-btn" data-report-day="${esc(x.date)}">${esc(text)}</button>` : `<span>${esc(text)}</span>`}${asked}</li>`;
+			};
+			state.past_html = `<details ${state.past_open ? "open" : ""}><summary><h2 id="vx-s-past-h">${__("Past reports")}</h2></summary>
+				<ul class="vx-s-past-list">${p.days.map(row).join("")}</ul></details>`;
+			$box.html(state.past_html).prop("hidden", false);
+			if (p.can_pick_date) {
+				const prev = p.days.find((x) => x.date < frappe.datetime.get_today());
+				const $days = $main.find(".vx-s-days").empty();
+				if (prev) $days.append(`<button type="button" class="vx-s-link-btn" data-report-day="${esc(prev.date)}">‹ ${__("Yesterday")}</button>`);
+				const earliest = p.days[p.days.length - 1].date;
+				ui.uk_date_input({ value: "", min: earliest, max: frappe.datetime.get_today(), label: __("Pick a day"), on_change: (iso) => iso && open_report(iso) }).$el.addClass("vx-s-day-pick").appendTo($days);
+			}
+		});
+	}
+	function open_report(date) {
+		state.view = "report";
+		vertex_outreach.daily_report($main, { date, on_back: () => load() });
 	}
 
 	// "Today's report: ..." on a working day; on a weekend the last working day's ("Friday's
@@ -427,6 +471,15 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		if (file) upload(file);
 	});
 	$main.on("click", "[data-act=mark]", () => render_mark());
+	// <details> toggle doesn't bubble: the click on its summary comes just before it opens or closes
+	$main.on("click", ".vx-s-past summary", function () {
+		const open = !this.parentElement.open;
+		state.past_open = open;
+		if (state.past_html) state.past_html = state.past_html.replace(/^<details[^>]*>/, `<details ${open ? "open" : ""}>`);
+	});
+	$main.on("click", "[data-report-day]", function () {
+		open_report(this.dataset.reportDay);
+	});
 	$main.on("click", "[data-act=report]", () => {
 		state.view = "report";
 		vertex_outreach.daily_report($main, { on_back: () => load() });
@@ -971,6 +1024,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			vertex_outreach.live.around($main, render_home);
 			load_standings();
 			load_todo();
+			load_past();
 		});
 	}
 	wrapper.vo_my_work_reload = () => state.home && state.view === "home" && load();

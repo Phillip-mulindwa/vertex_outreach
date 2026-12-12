@@ -72,6 +72,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<div class="vx-panel vx-journey-panel">${sk(5)}</div>
 		</section>
 		<section class="vx-row"><div class="vx-panel vx-teams">${sk(4)}</div></section>
+		<section class="vx-row vx-cal-row" hidden><div class="vx-panel vx-cal"></div></section>
 		<section class="vx-row vx-health-row" hidden><div class="vx-panel vx-health"></div></section>
 		<section class="vx-row vx-gadgets-row" hidden><div class="vx-panel vx-gadgets"></div></section>
 		<section class="vx-row"><div class="vx-panel vx-people">${sk(6)}</div></section>
@@ -542,6 +543,36 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			<ul class="vx-side-list vx-health-list">${items}</ul>`);
 		$row.prop("hidden", false);
 	}
+	// Daily reports, last 14 working days, per team: on time, late or missing; each day opens that report on
+	// the Reports page (operations/daily_report.report_calendar)
+	function render_calendar(c) {
+		const $row = $body.find(".vx-cal-row");
+		if (!c || !c.teams.length) return $row.prop("hidden", true);
+		const WORD = { on_time: __("On time"), late: __("Late"), missing: __("Missing") };
+		const CLS = { on_time: "in", late: "warn", missing: "miss" };
+		const head = c.days.map((d) => `<th scope="col">${esc(moment(d).format("dd D"))}</th>`).join("");
+		const rows = c.teams
+			.map(
+				(t) => `<tr><th scope="row">${esc(t.label)}</th>${t.days
+					.map((x, i) => {
+						const title = `${t.label}, ${moment(c.days[i]).format("dddd D MMM")}: ${WORD[x.state]}${x.late_on ? ` (${moment(x.late_on).format("D MMM")})` : ""}${x.asked ? ` · ${__("Correction requested")}` : ""}`;
+						return `<td><button type="button" class="vx-cal-day ${CLS[x.state]}${x.asked ? " asked" : ""}" data-team="${esc(t.team)}" data-day="${esc(c.days[i])}" title="${esc(title)}" aria-label="${esc(title)}"></button></td>`;
+					})
+					.join("")}</tr>`
+			)
+			.join("");
+		$body.find(".vx-cal").html(`<div class="vx-ph"><div><h3>${__("Daily reports")}</h3><p>${__("The last two weeks, working days only. Each day opens that report.")}</p></div>
+			<div class="vx-legend"><span><i class="vx-cal-key in"></i>${WORD.on_time}</span><span><i class="vx-cal-key warn"></i>${WORD.late}</span><span><i class="vx-cal-key miss"></i>${WORD.missing}</span></div></div>
+			<div class="vx-cal-wrap"><table class="vx-cal-table"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`);
+		$row.prop("hidden", false);
+	}
+	function load_calendar() {
+		frappe
+			.call({ method: "vertex_outreach.operations.daily_report.report_calendar", type: "GET" })
+			.then((r) => render_calendar(r && r.message))
+			.catch(() => render_calendar(null));
+	}
+
 	function load_health() {
 		frappe
 			.call({ method: "vertex_outreach.central.health.get_data_health", type: "GET" })
@@ -559,8 +590,13 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				if (!r.message) return;
 				vertex_outreach.live.around($body, () => render(r.message));
 				// Operations only (the numbers check is theirs too); once per load
-				if (r.message.numbers_check) load_health();
-				else render_health(null);
+				if (r.message.numbers_check) {
+					load_health();
+					load_calendar();
+				} else {
+					render_health(null);
+					render_calendar(null);
+				}
 			},
 		});
 	}
@@ -633,6 +669,10 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	$main.on("click", ".vo-nop", () =>
 		vertex_outreach.company_list_panel(__("Signed, no portal access yet"), "vertex_outreach.central.health.signed_no_portal_list", { team: state.team || "" })
 	);
+	$main.on("click", ".vx-cal-day", function () {
+		frappe.route_options = { team: this.dataset.team, date: this.dataset.day };
+		frappe.set_route("vertex-reports");
+	});
 	$main.on("click", ".vo-fu", function () {
 		const { team, kind, label } = this.dataset;
 		vertex_outreach.company_list_panel(label, "vertex_outreach.central.health.followup_list", { team, kind });

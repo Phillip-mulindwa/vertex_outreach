@@ -149,3 +149,9 @@ Choices made where the brief left room. One line each: decision — why.
   per slow request would cost the small plan more than it tells us. A deploy or cache clear empties the list.
 - Inventory faults are Error Logs with defer_insert (the summary runs in GET requests, whose writes Frappe
   rolls back); a refusal (PermissionError) is normal and is not logged.
+
+## Past reports
+- "Late" means first sent after the team lead's cutoff (12:00 UK on the next working day), the same line that
+  makes a sent report read only. A late report counts for the day it was about, never the day it was sent.
+- Only those who may pick a day (team leads, Operations) get the day switcher and can send a missed day, as
+  before; on live every daily reporter is also a team lead.

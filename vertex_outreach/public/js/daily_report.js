@@ -100,6 +100,36 @@ frappe.provide("vertex_outreach");
 		const draft = { timer: null, every: null, dirty: false, sending: false };
 		const sec = (el) => $(el).closest("[data-section]").data("section");
 
+		// ‹ Yesterday · Today ›: working days only, never ahead of today nor before the earliest day allowed
+		const working = (iso, step) => {
+			let m = moment(iso);
+			do m = m.add(step, "days");
+			while (m.isoWeekday() > 5);
+			return m.format("YYYY-MM-DD");
+		};
+		function switcher_html(d) {
+			if (!d.can_pick_date) return "";
+			const prev = working(d.date, -1);
+			const next = working(d.date, 1);
+			const can_prev = !d.earliest || prev >= d.earliest;
+			const can_next = next <= d.default_date;
+			return `<span class="vx-dr-switch" role="group" aria-label="${__("Report day")}">
+				<button type="button" class="vx-s-btn ghost sm vx-dr-day-go" data-day="${prev}" ${can_prev ? "" : "disabled"} aria-label="${__("The working day before")}">‹ ${d.date === d.default_date ? __("Yesterday") : __("Earlier")}</button>
+				${d.date === d.default_date ? "" : `<button type="button" class="vx-s-btn ghost sm vx-dr-day-go" data-day="${d.default_date}">${__("Today")}</button>`}
+				<button type="button" class="vx-s-btn ghost sm vx-dr-day-go" data-day="${next}" ${can_next ? "" : "disabled"} aria-label="${__("The next working day")}">›</button>
+			</span>`;
+		}
+		// half-typed rows are saved as the day's draft before another day opens; coming back restores them
+		function go_day(iso) {
+			if (!iso || iso === state.date) return;
+			const saving = draft.dirty ? save_draft() : null;
+			Promise.resolve(saving).then(() => {
+				state.picked = iso !== (state.data && state.data.default_date);
+				load(iso);
+			});
+		}
+		const late_text = (s) => (s && s.late_on ? __("Sent late on {0}", [ui.uk_date(s.late_on)]) : "");
+
 		function title(d) {
 			if (d.correction) return __("Correct report");
 			return d.is_today ? __("Today's report") : __("{0}'s report", [esc(d.weekday)]);
@@ -177,6 +207,18 @@ frappe.provide("vertex_outreach");
 			return by ? __("{0} sent at {1} by {2}", [what, at, by]) : __("{0} sent at {1}", [what, at]);
 		}
 
+		// what the report updated: each company (opening its panel) and what was recorded for it
+		function sent_companies_html(d) {
+			const link = (r) => (r.lead ? vertex_outreach.company_link(r.company, r.lead) : esc(r.company));
+			const met = (d.rows || []).map((r) => `<li>${link(r)} <small>${esc([__(r.outcome), r.type && __(r.type)].filter(Boolean).join(" · "))}</small></li>`);
+			const won = (d.win_rows || []).map((r) => `<li>${link(r)} <small>${esc([r.sla && __("SLA signed"), r.portal && __("Portal given")].filter(Boolean).join(" · ") || __("SLA or portal"))}</small></li>`);
+			if (!met.length && !won.length) return "";
+			return `<div class="vx-dr-sent-list">
+				${met.length ? `<h2>${__("Meetings")}</h2><ul class="vx-side-list">${met.join("")}</ul>` : ""}
+				${won.length ? `<h2>${__("SLAs and portals")}</h2><ul class="vx-side-list">${won.join("")}</ul>` : ""}
+			</div>`;
+		}
+
 		// a finished day: no rows, no draft; what was sent, and a way to ask for a correction
 		function sent_view(d, extra = {}) {
 			stop_drafts();
@@ -189,12 +231,14 @@ frappe.provide("vertex_outreach");
 					<button type="button" class="vx-s-btn ghost vx-dr-back">← ${__("Back")}</button>
 					<h1>${esc(sent_line(d, s.at, s.by))}</h1>
 				</div>
-				<p class="vx-muted">${esc(d.team_label || "")}</p>
+				<p class="vx-muted">${esc(d.team_label || "")} ${switcher_html(d)}</p>
+				${s.late_on ? `<p><span class="vx-pill warn">${esc(late_text(s))}</span></p>` : ""}
 				<p class="vx-dr-summary">${esc(extra.summary || s.summary || "")}</p>
 				<p class="vx-dr-summary">${esc(extra.wins_summary || s.wins_summary || "")}</p>
 				${(extra.notes || []).map((n) => `<p class="vx-s-small">${esc(n)}</p>`).join("")}
 				${problems.length ? `<ul class="vx-s-fix">${problems.map((p) => `<li>${esc(p.company ? `${p.company}: ${p.reason}` : p.reason)}</li>`).join("")}</ul>` : ""}
 				${(d.asked || []).map((a) => `<p class="vx-dr-note vx-muted" role="note">${__("Asked Operations to correct it")}: ${esc(a.request)}</p>`).join("")}
+				${sent_companies_html(d)}
 				<div class="vx-s-row">
 					<button type="button" class="vx-s-btn pri vx-dr-back">${esc(opts.back_label || __("Back to My Work"))}</button>
 					${d.editable || problems.length ? `<button type="button" class="vx-s-btn vx-dr-again">${problems.length ? __("Fix the report") : __("Change the report")}</button>` : ""}
@@ -256,12 +300,14 @@ frappe.provide("vertex_outreach");
 			const locked = !d.editable;
 			$main.html(`<div class="vx-dr">
 				<div class="vx-s-head">
-					<button type="button" class="vx-s-btn ghost vx-dr-back">← ${__("Back")}</button>
+					${d.date !== d.default_date && d.can_pick_date ? `<button type="button" class="vx-s-btn ghost vx-dr-day-go" data-day="${d.default_date}">← ${__("Back to today")}</button>` : `<button type="button" class="vx-s-btn ghost vx-dr-back">← ${__("Back")}</button>`}
 					<h1>${title(d)}</h1>
 				</div>
 				<div class="vx-dr-meta">
 					<span>${esc(d.team_label)}</span>
 					<label class="vx-s-field vx-dr-date"><span>${__("Report date")}</span></label>
+					${switcher_html(d)}
+					${d.sent && d.sent.late_on ? `<span class="vx-pill warn">${esc(late_text(d.sent))}</span>` : ""}
 					${d.sent ? `<span class="vx-pill in">${d.sent.by ? __("Sent by {0} at {1}", [esc(d.sent.by), esc(d.sent.at)]) : __("Sent at {0}", [esc(d.sent.at)])}</span>` : `<span class="vx-pill miss">${__("Not sent yet")}</span>`}
 					<span class="vx-muted vx-dr-draft" role="status" aria-live="polite">${d.draft ? esc(__("Draft restored, saved at {0} by {1}", [d.draft.saved_at, d.draft.by])) : ""}</span>
 				</div>
@@ -279,11 +325,7 @@ frappe.provide("vertex_outreach");
 			if (d.can_pick_date) {
 				ui.uk_date_input({
 					value: d.date, min: d.earliest, max: d.today, label: __("Report date"),
-					on_change: (iso) => {
-						if (iso === state.date) return;
-						state.picked = true;
-						load(iso);
-					},
+					on_change: (iso) => go_day(iso),
 				}).$el.appendTo($date);
 			} else {
 				$date.append(`<b>${esc(ui.uk_date(d.date))}</b>`);
@@ -586,6 +628,9 @@ frappe.provide("vertex_outreach");
 		}
 
 		$main.off(".vxdr");
+		$main.on("click.vxdr", ".vx-dr-day-go", function () {
+			go_day(this.dataset.day);
+		});
 		$main.on("click.vxdr", ".vx-dr-back", () => {
 			save_draft();
 			stop_drafts();

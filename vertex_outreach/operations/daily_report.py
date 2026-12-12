@@ -194,6 +194,19 @@ def sent_report(team: str, day):
 	)
 
 
+def sent_late_on(report, day):
+	"""The UK date a report was first sent, when that was after the team lead's cutoff for its day (12:00 the next
+	working day); None when it was sent on time."""
+	if not report:
+		return None
+	from zoneinfo import ZoneInfo
+
+	from frappe.utils import get_datetime, get_system_timezone
+
+	first = get_datetime(report.creation).replace(tzinfo=ZoneInfo(get_system_timezone()))
+	return first.astimezone(wins.LONDON).date() if first > lead_deadline(day) else None
+
+
 def is_done(report) -> bool:
 	"""Sent with no problems: the day's draft is finished with."""
 	return bool(report) and report.status == importer.DONE
@@ -592,7 +605,9 @@ def sent_info(report, team: str, day) -> dict:
 	counts = counts_of([r for r in rows if r.get("section", MEETINGS) == MEETINGS and r.get("company")],
 		[r for r in rows if r.get("section") == WINS])
 	is_today = getdate(day) == goals.london_today()
+	late = sent_late_on(report, day)
 	return {"at": quick.london_time(report.modified), "first_at": quick.london_time(report.creation), "by": by,
+		"late_on": str(late) if late else None,
 		"done": is_done(report), "summary": meetings_text(counts, is_today), "wins_summary": wins_text(counts)}
 
 
@@ -1694,3 +1709,68 @@ def sla_only_meetings(teams: list[str] | None = None, days: int = REVIEW_DAYS) -
 			"earlier": str(r.earlier)}
 		for r in rows
 	]
+
+
+# Past reports (My Work and the Ops Dashboard)
+# --------------------------------------------
+
+PAST_DAYS = 14
+ON_TIME, LATE, MISSING, ASKED = "on_time", "late", "missing", "asked"
+
+
+def _days_back(days: int) -> list:
+	"""The working days of the last `days` days, newest first, today included."""
+	today = goals.london_today()
+	return [d for d in (today - timedelta(days=i) for i in range(days)) if metrics.is_working_day(d)]
+
+
+def report_states(teams: list[str], days: list) -> dict:
+	"""{team: {day: {"state", "at", "by", "late_on"}}}: two queries for every team and day."""
+	from vertex_outreach.operations.setup import full_names_of
+
+	prints = {fingerprint(t, d): (t, d) for t in teams for d in days}
+	reports = frappe.get_all(importer.REPORT_IMPORT, filters={"template": TEMPLATE,
+		"source_fingerprint": ["in", list(prints) or [""]]},
+		fields=["name", "source_fingerprint", "creation", "modified", "modified_by"])
+	names = full_names_of({r.modified_by for r in reports})
+	asked = {(r.team, str(r.report_date)) for r in frappe.get_all(CORRECTION, filters={"team": ["in", teams or [""]],
+		"status": REQUESTED, "partner_win": ["is", "not set"], "report_date": [">=", min(days) if days else getdate()]},
+		fields=["team", "report_date"])}
+	out = {t: {str(d): {"state": MISSING} for d in days} for t in teams}
+	for r in reports:
+		team, day = prints[r.source_fingerprint]
+		late = sent_late_on(r, day)
+		out[team][str(day)] = {"state": LATE if late else ON_TIME, "at": quick.london_time(r.modified),
+			"by": names.get(r.modified_by) or first_name_of(r.modified_by), "late_on": str(late) if late else None}
+	for team, day in asked:
+		if day in out.get(team, {}):
+			out[team][day]["asked"] = True
+	return out
+
+
+@frappe.whitelist()
+def past_reports(team: str | None = None) -> dict:
+	"""My Work's "Past reports": the team's last 14 days (working days), newest first, one row a day: sent (when,
+	by whom, late), not sent, or a correction asked. Only a day up to 7 days back can still be sent."""
+	only_for(REPORT_ROLES)
+	team = report_team(team)
+	days = _days_back(PAST_DAYS)
+	states = report_states([team], days)[team]
+	today = goals.london_today()
+	return {"team": team, "can_pick_date": can_pick_date(), "days": [
+		{"date": str(d), **states[str(d)], "can_send": states[str(d)]["state"] == MISSING
+			and (sees_everyone() or (today - d).days <= MAX_DAYS_BACK)} for d in days]}
+
+
+@frappe.whitelist()
+def report_calendar() -> dict:
+	"""The Ops Dashboard's report calendar: each active team's last 14 days, on time, late or missing."""
+	from vertex_outreach.central.owner import only_managers
+	from vertex_outreach.operations.setup import display_team
+
+	only_managers()
+	teams = frappe.get_all("Team", filters={"active": 1}, pluck="name", order_by="name")
+	days = list(reversed(_days_back(PAST_DAYS)))
+	states = report_states(teams, days)
+	return {"days": [str(d) for d in days], "teams": [{"team": t, "label": display_team(t),
+		"days": [states[t][str(d)] for d in days]} for t in teams]}
