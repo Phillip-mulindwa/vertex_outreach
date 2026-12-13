@@ -405,17 +405,11 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 				const goal = card && card.sla_target ? ui.goal_bar(card.slas_signed, card.sla_target, ui.status_bar_class(card.sla_status)) : `<span class="vx-muted">—</span>`;
 				const lead = card && card.lead_line ? esc(card.lead_line) : card ? __("No lead set") : __("Staff without a team");
 				return `<tr>
-					<td><div class="vx-tm"><div class="vx-av ${missing ? "bad" : ""}" aria-hidden="true">${esc(ui.initials(name))}</div><div>${
+					<td><div class="vx-tm"><div class="vx-av ${card && card.badge ? `t${card.badge.colour}` : ""} ${missing ? "bad" : ""}" aria-hidden="true">${esc(card && card.badge ? card.badge.text : ui.initials(name))}</div><div>${
 						card ? `<button type="button" class="n vx-linkbtn vo-team" data-team="${esc(card.team)}">${esc(name)}</button>` : `<div class="n">${esc(name)}</div>`
 					}<div class="s">${lead}${
 						card ? ` · <a class="vx-link" href="/app/vertex-portfolio?team=${encodeURIComponent(card.team)}">${__("Portfolio")}</a>` : ""
-					}</div>${
-						card
-							? `<div class="s vx-tm-checks"><a class="vx-link" href="/app/vertex-ops-lists?tab=fix&team=${encodeURIComponent(card.team)}">${__("Needs checking")}</a>: <span class="tn" data-live="checks-open|${esc(card.team)}">${__("{0} open", [card.checks_open || 0])}</span> · <span class="tn" data-live="checks-cleared|${esc(card.team)}">${__("{0} cleared today", [card.checks_cleared_today || 0])}</span></div>
-								<div class="s"><button type="button" class="vx-linkbtn vo-wa" data-team="${esc(card.team)}" title="${__("Met companies with no WhatsApp group yet")}">${__("WhatsApp groups: {0} of {1} met companies", [card.whatsapp_groups || 0, card.met_companies || 0])}</button></div>
-								${followup_line(card)}`
-							: ""
-					}</div></div></td>
+					}</div></div></div></td>
 					<td>${mix(s, { team })}</td>
 					<td class="r tn">${num("meetings_held", s.meetings_held, { team })}<small class="vx-muted"> / ${num("meetings_booked", s.meetings_booked || 0, { team, cls: "" })}</small></td>
 					<td class="r tn">${num("slas_signed", s.slas_signed, { team })}</td>
@@ -423,13 +417,21 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 					<td>${goal}</td>
 					${data.period === "Day" ? `<td>${targets_cell(card && card.targets)}</td>` : ""}
 					<td>${today}</td>
-				</tr>`;
+				</tr>${
+					// the team's details on their own full-width line, never squeezed into the name column
+					card
+						? `<tr class="vx-tm-detail"><td colspan="${data.period === "Day" ? 8 : 7}"><div class="vx-tm-more">
+							<div class="s vx-tm-checks"><a class="vx-link" href="/app/vertex-ops-lists?tab=fix&team=${encodeURIComponent(card.team)}">${__("Needs checking")}</a>: <span class="tn" data-live="checks-open|${esc(card.team)}">${__("{0} open", [card.checks_open || 0])}</span> · <span class="tn" data-live="checks-cleared|${esc(card.team)}">${__("{0} cleared today", [card.checks_cleared_today || 0])}</span></div>
+							<div class="s"><button type="button" class="vx-linkbtn vo-wa" data-team="${esc(card.team)}" title="${__("Met companies with no WhatsApp group yet")}">${__("WhatsApp groups: {0} of {1} met companies", [card.whatsapp_groups || 0, card.met_companies || 0])}</button></div>
+							${followup_line(card)}</div></td></tr>`
+						: ""
+				}`;
 			})
 			.join("");
 		$body.find(".vx-teams").html(`<div class="vx-ph"><div><h3>${__("Teams {0}", [ui.THIS[data.period]])}</h3><p>${__("Select a team for its figures, goals and recent entries, or a number for the companies behind it")}</p></div></div>
 			${
 				rows
-					? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr><th>${__("Team")}</th><th>${__("Meeting mix")}</th><th class="r" title="${__("Meetings held / booked (every meeting but cancelled)")}">${__("Held / booked")}</th>
+					? `<div class="vx-table-wrap"><table class="vx-table vx-teams-table ${data.period === "Day" ? "day" : ""}"><thead><tr><th>${__("Team")}</th><th>${__("Meeting mix")}</th><th class="r" title="${__("Meetings held / booked (every meeting but cancelled)")}">${__("Held / booked")}</th>
 						<th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th><th>${__("Goal")}</th>${data.period === "Day" ? `<th>${__("Today's targets")}</th>` : ""}<th>${data.period === "Day" ? __("Report") : __("Reports")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
 					: `<div class="vx-empty">${__("No teams in view.")}</div>`
 			}`);

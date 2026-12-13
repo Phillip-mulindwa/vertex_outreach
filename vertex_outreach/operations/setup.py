@@ -49,6 +49,45 @@ def team_leads() -> dict[str, dict]:
 	return out
 
 
+BADGE_COLOURS = 8  # .vx-av.t0 … .t7 in the stylesheet
+
+
+def _initial(name: str | None) -> str:
+	word = (name or "").strip().split("@")[0].replace(".", " ").split()
+	return word[0][0].upper() if word else ""
+
+
+def team_badges(leads: dict | None = None) -> dict[str, dict]:
+	"""{team: {"text", "colour"}}: a badge no two teams share (live, 13 Dec: "Jude's team" and "Jordan's team"
+	were both "JT"). The first two letters of the name the team goes by ("Jude's team" -> JU); on a clash the
+	lead's and IT partner's initials, the lead's first two letters, then a number. Each team has its own colour
+	(in name order)."""
+	leads = leads if leads is not None else team_leads()
+	out, used = {}, set()
+	for i, team in enumerate(sorted(leads)):
+		x = leads[team]
+		lead, partner = x.get("lead_name") or "", x.get("it_partner_name") or ""
+		label_words = [w for w in (x.get("label") or team).replace("'s", "").split() if w.lower() != "team"]
+		options = [
+			# the name people know the team by first: "Jude's team" -> JU, "Jordan's team" -> JO
+			label_words[0][:2].upper() if label_words else "",
+			(_initial(lead) + _initial(partner)) if lead and partner else "",
+			_initial(lead) + (lead.split()[0][1:2].upper() if lead.split() else ""),
+			"".join(_initial(w) for w in label_words[:2]),
+			team[:2].upper(),
+		]
+		text = next((o for o in options if len(o) >= 2 and o not in used), None)
+		if not text:
+			base = next((o for o in options if o), team[:1].upper() or "T")
+			n = 2
+			while f"{base[:2]}{n}" in used:
+				n += 1
+			text = f"{base[:2]}{n}"
+		used.add(text)
+		out[team] = {"text": text, "colour": i % BADGE_COLOURS}
+	return out
+
+
 def team_labels() -> dict[str, str]:
 	"""{team: "<lead first name>'s team"}, or the stored name for a team without a lead."""
 	from vertex_outreach.operations import metrics

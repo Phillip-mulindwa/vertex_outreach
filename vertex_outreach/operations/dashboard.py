@@ -180,6 +180,9 @@ def _build_payload(day, team, period, scope) -> dict:
 	checks = checks_by_team()
 	groups = whatsapp_by_team()
 	follow = followup_by_team()
+	from vertex_outreach.operations.setup import team_badges
+
+	badges = team_badges(leads)
 	for card in panels["team_cards"]:
 		card.update(checks.get(card["team"], {"checks_open": 0, "checks_cleared_today": 0}))
 		# follow-up health (H1): Due today, Overdue, Waiting on partner, Cold, and steps done today
@@ -192,6 +195,7 @@ def _build_payload(day, team, period, scope) -> dict:
 		card["missing"] = mine["expected"] - mine["in"]
 		card["lead_name"] = leads.get(card["team"], {}).get("lead_name")
 		card["lead_line"] = leads.get(card["team"], {}).get("lead_line", "")
+		card["badge"] = badges.get(card["team"])
 		card["label"] = leads.get(card["team"], {}).get("label", card["team"])
 		# "Sent by Gilbert at 17:05": the team's report counts once, whoever of the pair sent it
 		first = mine.get("sent", {}).get(str(reports["dates"][0])) if reports["dates"] and period == "Day" else None

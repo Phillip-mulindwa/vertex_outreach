@@ -3640,3 +3640,63 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 		transition: none;
 	}
 }
+
+/* Ops Dashboard teams table: fits 1280px with no sideways scroll; each team's details on their own line */
+.vertex-ui table.vx-teams-table {
+	table-layout: fixed;
+}
+.vertex-ui .vx-teams-table th:nth-child(1) {
+	width: 24%;
+}
+.vertex-ui .vx-teams-table th:nth-child(2) {
+	width: 16%;
+}
+.vertex-ui .vx-teams-table th:nth-child(3) {
+	width: 11%;
+}
+.vertex-ui .vx-teams-table th:nth-child(4),
+.vertex-ui .vx-teams-table th:nth-child(5) {
+	width: 7%;
+}
+.vertex-ui .vx-teams-table th:nth-child(6) {
+	width: 15%;
+}
+.vertex-ui .vx-teams-table.day th:nth-child(7) {
+	width: 10%;
+}
+.vertex-ui .vx-teams-table th,
+.vertex-ui .vx-teams-table td {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.vertex-ui .vx-teams-table tr:has(+ .vx-tm-detail) td {
+	border-bottom: 0;
+	padding-bottom: 6px;
+}
+.vertex-ui .vx-teams-table .vx-tm-detail td {
+	padding-top: 0;
+	padding-left: 50px;
+}
+.vertex-ui .vx-tm-more {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 20px;
+}
+/* the team badge: one colour per team (setup.team_badges) */
+.vertex-ui .vx-av.t0 { background: #dcebe2; color: #163d2c; }
+.vertex-ui .vx-av.t1 { background: #e3e8f7; color: #22346b; }
+.vertex-ui .vx-av.t2 { background: #f7e6d6; color: #6b3b12; }
+.vertex-ui .vx-av.t3 { background: #efe0f3; color: #57266b; }
+.vertex-ui .vx-av.t4 { background: #dff1f3; color: #14545c; }
+.vertex-ui .vx-av.t5 { background: #f6f1d2; color: #5c4e0d; }
+.vertex-ui .vx-av.t6 { background: #f5dde0; color: #6b1f2a; }
+.vertex-ui .vx-av.t7 { background: #e6efd6; color: #3c5714; }
+@media (max-width: 900px) {
+	.vertex-ui table.vx-teams-table {
+		table-layout: auto;
+		min-width: 720px;
+	}
+	.vertex-ui .vx-teams-table .vx-tm-detail td {
+		padding-left: 0;
+	}
+}
