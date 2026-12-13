@@ -88,13 +88,15 @@ class TestLeadsStayOnMyWork(LeadTestCase):
 		bootinfo = {"user": {}, "page_info": {p: {} for p in (*access.MANAGER_PAGES, "my-work")}}
 		access.trim_checker_boot(bootinfo)
 		frappe.set_user("Administrator")
-		self.assertEqual(list(bootinfo["page_info"]), ["my-work"])
-		self.assertEqual(set(bootinfo["my_work_only"]), {"ops-dashboard", "vertex-goals", "vertex-reports", "vertex-wins",
-			"vertex-teams"})
+		# the dashboard, goals and reports have a team view (live, 13 Dec); wins and teams stay Operations'
+		self.assertEqual(list(bootinfo["page_info"]), ["ops-dashboard", "vertex-goals", "vertex-reports", "my-work"])
+		self.assertEqual(set(bootinfo["my_work_only"]), {"vertex-wins", "vertex-teams"})
 		guard = (JS / "checker_routes.js").read_text()
 		self.assertIn("(boot.my_work_only || []).includes(first)", guard)
 		my_work = (PAGES / "my_work" / "my_work.js").read_text()
-		self.assertIn("!frappe.boot.uploads_on_my_work", my_work[my_work.index("const dashboard ="):][:200])
+		# My Work's header links each page the person may open (page_info), the dashboard among them
+		self.assertIn('["ops-dashboard", __("Dashboard")]', my_work)
+		self.assertIn("can[key]", my_work)
 		# managers keep everything
 		frappe.set_user(self.dina)
 		bootinfo = {"user": {}, "page_info": {p: {} for p in access.MANAGER_PAGES}}
@@ -125,8 +127,11 @@ class TestNoOtherTeamsData(LeadTestCase):
 		self.assert_403(dashboard.get_records, "meetings_held", date="2026-11-24", user=self.chloe)
 		self.assert_403(dashboard.export_xlsx, date="2026-11-24", team="Team 2")
 		self.assert_403(standings.team_panel, "Team 2")
-		for api in (manage.get_teams, manage.get_reports, manage.get_wins, manage.pending_claims):
+		for api in (manage.get_teams, manage.get_wins, manage.pending_claims):
 			self.assert_403(api)
+		# reports: only their own team's, whatever team is asked for
+		self.assertTrue(all(r["team"] != "Chloe's team" for r in
+			self.as_user(self.tess, manage.get_reports, team="Team 2")["reports"]))
 
 	def test_what_a_team_lead_gets_holds_only_their_team(self):
 		self.reports()

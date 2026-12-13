@@ -33,10 +33,12 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 		},
 		__("Goal period")
 	).appendTo($ctrl);
+	// managers only (data.can_edit): team users read their team's goals
+	const $edit = $(`<span class="vx-goal-edit" hidden></span>`).appendTo($ctrl);
 	ui.button(__("Copy last period"), { click: () => vertex_outreach.copy_last_period_goals(load) })
 		.attr("title", __("Copy last period's goals"))
-		.appendTo($ctrl);
-	ui.button(__("Add goal"), { icon: "plus", primary: true, click: () => edit_goal({}) }).appendTo($ctrl);
+		.appendTo($edit);
+	ui.button(__("Add goal"), { icon: "plus", primary: true, click: () => edit_goal({}) }).appendTo($edit);
 
 	const $list = $(`<div><section class="vx-row"><div class="vx-panel">${ui.skeleton(6)}</div></section></div>`).appendTo($main);
 
@@ -89,6 +91,9 @@ frappe.pages["vertex-goals"].on_page_load = function (wrapper) {
 	function render(data) {
 		state.data = data;
 		state.can_set_universal = data.can_set_universal;
+		state.can_edit = !!data.can_edit;
+		$edit.prop("hidden", !state.can_edit);
+		$main.toggleClass("vx-read-only", !state.can_edit); // no Edit or Add on each goal either
 		const count = data.groups.reduce((n, g) => n + g.goals.filter((x) => !x.inherited_from).length, 0);
 		$when.text(`${ui.date_in_words(data.date)} · ${count === 1 ? __("1 current goal") : __("{0} current goals", [count])}`);
 		const groups = data.groups

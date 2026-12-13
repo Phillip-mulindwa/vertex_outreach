@@ -50,7 +50,8 @@ PERIODS = ("Day", "Week", "Month")
 LONDON = ZoneInfo("Europe/London")
 # set team goals and anyone's goals
 GOAL_ADMIN_ROLES = (OPERATIONS_DIRECTOR, "Outreach Manager", "System Manager")
-GOALS_PAGE_ROLES = GOAL_ADMIN_ROLES
+# the Goals page: the managers set goals; team users read their own team's (and the company's) only
+GOALS_PAGE_ROLES = (*GOAL_ADMIN_ROLES, "Team Lead", "Daily Reporter")
 
 MET, ON_PACE, SLIGHTLY_BEHIND, BEHIND, BELOW_CONCERN = (
 	"Met",
@@ -593,7 +594,15 @@ def _goals_page(day: date, period: str | None) -> dict:
 		group["goals"].sort(key=lambda x: (x["scope"] == PERSON, x["who"].lower(), x["metric"]))
 	# Whole company and Every team goals first, then each team
 	ordered = [u for u in universal.values() if u["goals"]] + ordered
+	can_edit = sees_everyone()
+	if not can_edit:
+		from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
+
+		own = team_of_user(frappe.session.user)
+		ordered = [g for g in ordered if g["kind"] != TEAM or (own and g["team"] == own)]
 	return {
+		# team users read only: no Add goal or Copy last period
+		"can_edit": can_edit,
 		"date": str(day),
 		"period": period or "",
 		"groups": ordered,

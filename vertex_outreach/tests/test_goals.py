@@ -626,7 +626,7 @@ class TestMyWork(GoalsTestCase):
 		# a Daily Reporter lands on My Work, also when they check leads (first match wins)
 		self.assertEqual(access.home_route(checker.name), "/app/my-work")
 		self.assertTrue(self.as_user(self.amina, frappe.get_doc("Page", "my-work").is_permitted))
-		self.assertFalse(self.as_user(self.amina, frappe.get_doc("Page", "vertex-goals").is_permitted))
+		self.assertTrue(self.as_user(self.amina, frappe.get_doc("Page", "vertex-goals").is_permitted))  # read only
 		self.assertTrue(self.as_user(self.dina, frappe.get_doc("Page", "vertex-goals").is_permitted))
 
 	def test_my_work_needs_an_operations_role(self):
@@ -694,8 +694,11 @@ class TestGoalsPage(GoalsTestCase):
 		self.assertEqual([g["who"] for g in groups["Team 2"]], ["Chloe Nakato"])
 		monthly = self.as_user(self.dina, goals.get_goals, TODAY, "Month")
 		self.assertEqual(sum(len(g["goals"]) for g in monthly["groups"]), 1)
-		with self.assertRaises(frappe.PermissionError):
-			self.as_user(self.tess, goals.get_goals, TODAY)
+		# a team lead reads their own team's goals only, and may not set any (live, 13 Dec)
+		mine = self.as_user(self.tess, goals.get_goals, TODAY)
+		self.assertFalse(mine["can_edit"])
+		self.assertNotIn("Team 2", [g["team"] for g in mine["groups"]])
+		self.assertIn("Team 1", [g["team"] for g in mine["groups"]])
 
 	def test_quick_add_and_edit(self):
 		saved = self.as_user(self.dina, goals.save_goal, {"scope": "Team", "team": "Team 2", "metric": "meetings_held",

@@ -21,6 +21,21 @@ from vertex_outreach.operations.scope import REVIEW_ROLES, SEE_ALL_ROLES
 from vertex_outreach.operations.setup import full_names_of, team_leads
 
 MANAGER_ROLES = SEE_ALL_ROLES
+# the Reports page: the managers see every team's; a team user reads their own team's only
+REPORT_PAGE_ROLES = (*SEE_ALL_ROLES, "Team Lead", "Daily Reporter")
+
+
+def _own_team_only(team: str | None) -> tuple[str | None, bool]:
+	"""(the team to show, is a manager). A team user always gets their own team."""
+	from vertex_outreach.operations.scope import sees_everyone
+	from vertex_outreach.vertex_outreach.doctype.team.team import team_of_user
+
+	if sees_everyone():
+		return team, True
+	own = team_of_user(frappe.session.user)
+	if not own:
+		frappe.throw(_("You are not in a team yet. Ask Operations to add you to one."), frappe.PermissionError)
+	return own, False
 PAGE_LENGTH = 25
 
 
@@ -51,7 +66,8 @@ REPORT_STATUS = {
 def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None = None,
 	status: str | None = None) -> dict:
 	"""Uploaded daily reports, newest first, with who sent them and a plain status."""
-	only_for(MANAGER_ROLES)
+	only_for(REPORT_PAGE_ROLES)
+	team, manager = _own_team_only(team)
 	start, page_length = _page(start, page_length)
 	filters = {}
 	if status == "problems":
@@ -74,11 +90,13 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 	from vertex_outreach.operations.daily_report import correction_requests, sla_only_meetings
 
 	return {
+		# a team user reads only (their past days open from My Work, with Request a correction)
+		"can_manage": manager,
 		# team leads' requests to correct a report (Correct report opens it in place)
-		"requests": correction_requests([team] if team else None),
+		"requests": correction_requests([team] if team else None) if manager else [],
 		# a meeting logged on the day of an SLA or portal, for a company met before: likely added
 		# only for the SLA, to move to SLAs signed and portals given with Correct report
-		"sla_only": sla_only_meetings([team] if team else None),
+		"sla_only": sla_only_meetings([team] if team else None) if manager else [],
 		"total": total,
 		"start": start,
 		"page_length": page_length,
@@ -100,7 +118,7 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 				"dates": [str(r.date_from) if r.date_from else None, str(r.date_to) if r.date_to else None],
 				# a one-day report of a team can be corrected in place
 				"correct": {"team": r.team or teams.get(r.uploaded_by), "date": str(r.date_from)}
-				if r.date_from and r.date_from == r.date_to and (r.team or teams.get(r.uploaded_by)) else None,
+				if manager and r.date_from and r.date_from == r.date_to and (r.team or teams.get(r.uploaded_by)) else None,
 			}
 			for r in rows
 		],
@@ -110,8 +128,11 @@ def get_reports(start: int = 0, page_length: int = PAGE_LENGTH, team: str | None
 @frappe.whitelist()
 def report_rows(report: str | None = None, day: str | None = None) -> dict:
 	"""The rows that need a look, in plain words: one report's errors and warnings, or every row
-	with a warning on `day`."""
-	only_for(MANAGER_ROLES)
+	with a warning on `day`. A team user: only their own team's reports."""
+	only_for(REPORT_PAGE_ROLES)
+	own, manager = _own_team_only(None)
+	if not manager and (not report or frappe.db.get_value("Report Import", report, "team") != own):
+		frappe.throw(_("You can only see your own team's reports."), frappe.PermissionError)
 	from vertex_outreach.operations.quick import plain_reason
 
 	if report:

@@ -45,6 +45,8 @@ VERTEX_ROLES = (*MANAGER_ROLES, "Team Lead", "Daily Reporter")
 REPLACED_WORKSPACES = ("Operations",)
 # the managers' Vertex pages: team leads and daily reporters use My Work instead and are sent there
 MANAGER_PAGES = ("ops-dashboard", "vertex-goals", "vertex-reports", "vertex-wins", "vertex-teams")
+# the managers' pages a team user never opens (the dashboard, goals and reports have a team view)
+TEAM_HIDDEN_PAGES = ("vertex-wins", "vertex-teams")
 # A checker who also sends daily reports may open, besides Check Leads: My Work, their own Report
 # Imports and Meeting Logs, and their own goals (read only). Every other operations list, form,
 # page and workspace stays closed to them.
@@ -84,12 +86,14 @@ def is_va_reader(user: str | None = None) -> bool:
 
 
 def is_checker(user: str | None = None) -> bool:
-	"""Outreach User without Outreach Manager or System Manager. Administrator never is."""
+	"""A lead checker only: Outreach User without Outreach Manager or System Manager, and without Team Lead or
+	Daily Reporter (a team user who also checks leads keeps the team's pages: My Work, the company page, Check
+	Leads, the Ops Dashboard's team view, goals and reports). Administrator never is."""
 	user = user or frappe.session.user
 	if user == "Administrator":
 		return False
 	roles = frappe.get_roles(user)
-	return OUTREACH_USER in roles and not any(role in roles for role in ADMIN_ROLES)
+	return OUTREACH_USER in roles and not any(role in roles for role in (*ADMIN_ROLES, TEAM_LEAD, DAILY_REPORTER))
 
 
 def is_meeting_logger_only(user: str | None = None) -> bool:
@@ -103,9 +107,8 @@ def is_meeting_logger_only(user: str | None = None) -> bool:
 
 
 def is_reporting_checker(user: str | None = None) -> bool:
-	"""A checker who also sends daily reports (Daily Reporter)."""
-	user = user or frappe.session.user
-	return is_checker(user) and DAILY_REPORTER in frappe.get_roles(user)
+	"""No longer exists: a checker who also sends daily reports is a team user (is_checker). Kept for callers."""
+	return False
 
 
 def lands_on_my_work(user: str | None = None) -> bool:
@@ -145,6 +148,38 @@ def without_hidden(pages, hidden: set[str] | None):
 
 
 def get_vertex_home(user: str | None = None) -> str | None:
+	"""The person's own page (_home_route), but never a page they can't open: then the first page of
+	FALLBACK_HOMES they can, else the normal desk."""
+	user = user or frappe.session.user
+	route = _home_route(user)
+	if not route or not route.startswith("/app/"):
+		return route
+	allowed = allowed_pages(user)
+	if allowed is None or _page_of(route) in allowed or not frappe.db.exists("Page", _page_of(route)):
+		return route  # a workspace or list, not a Page
+	return next((f"/app/{p}" for p in FALLBACK_HOMES if p in allowed), None)
+
+
+FALLBACK_HOMES = ("my-work", "ops-dashboard", "check-leads", "devices")
+
+
+def _page_of(route: str) -> str:
+	return route.removeprefix("/app/").split("/")[0].split("?")[0]
+
+
+def allowed_pages(user: str) -> set[str] | None:
+	"""The pages Frappe lets `user` open (Page roles, or a Custom Role that replaces them); None if unknown."""
+	from frappe.boot import get_allowed_pages
+
+	if user != frappe.session.user:
+		return None  # Frappe works it out for the person signed in only
+	try:
+		return set(get_allowed_pages(cache=False))
+	except Exception:
+		return None
+
+
+def _home_route(user: str) -> str | None:
 	"""The one rule for where someone lands: after logging in, on the bare site address, on /app or
 	Frappe's near-empty workspaces, and from the logo. First match wins:
 
@@ -156,7 +191,6 @@ def get_vertex_home(user: str | None = None) -> str | None:
 	Outreach User (the VAs) -> Check Leads
 	Meeting Logger -> the Meeting Log
 	Administrator, and anyone else -> the normal desk (None)"""
-	user = user or frappe.session.user
 	if user in ("Administrator", "Guest"):
 		return None
 	roles = set(frappe.get_roles(user))
@@ -297,9 +331,9 @@ def trim_checker_boot(bootinfo):
 		# staff upload on My Work and never open the Report Import form (checker_routes.js)
 		bootinfo["uploads_on_my_work"] = True
 		# nor the managers' pages: their team's place and goal are on My Work
-		bootinfo["my_work_only"] = list(MANAGER_PAGES)
+		bootinfo["my_work_only"] = list(TEAM_HIDDEN_PAGES)
 		if bootinfo.get("page_info"):
-			bootinfo["page_info"] = {k: v for k, v in bootinfo["page_info"].items() if k not in MANAGER_PAGES}
+			bootinfo["page_info"] = {k: v for k, v in bootinfo["page_info"].items() if k not in TEAM_HIDDEN_PAGES}
 	elif lands_on_dashboard():
 		bootinfo["outreach_home"] = DASHBOARD_PAGE
 	elif is_meeting_logger_only():

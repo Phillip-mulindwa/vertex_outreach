@@ -37,8 +37,10 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 		},
 		__("Which reports")
 	).appendTo($ctrl);
-	ui.button(__("Correct report"), { click: () => pick_report() }).appendTo($ctrl);
-	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(reload) }).appendTo($ctrl);
+	// managers only (data.can_manage): a team user reads their own team's reports
+	const $manage = $(`<span class="vx-report-manage" hidden></span>`).appendTo($ctrl);
+	ui.button(__("Correct report"), { click: () => pick_report() }).appendTo($manage);
+	ui.button(__("Upload report"), { icon: "upload", primary: true, click: () => vertex_outreach.upload_report_panel(reload) }).appendTo($manage);
 
 	const $requests = $(`<section class="vx-row" hidden><div class="vx-panel vx-att vx-requests"></div></section>`).appendTo($main);
 	const $sla_only = $(`<section class="vx-row" hidden><div class="vx-panel vx-att vx-sla-only"></div></section>`).appendTo($main);
@@ -111,6 +113,8 @@ frappe.pages["vertex-reports"].on_page_load = function (wrapper) {
 
 	function render() {
 		const d = state.data;
+		$manage.prop("hidden", !d.can_manage);
+		$team.prop("hidden", !d.can_manage);
 		render_requests();
 		render_sla_only();
 		if ($team.children().length === 1) for (const t of d.teams) $team.append(`<option value="${esc(t.value)}">${esc(t.label)}</option>`);

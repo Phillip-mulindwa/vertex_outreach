@@ -138,7 +138,8 @@ class TestManagerPages(NavigationTestCase):
 		for key in ("vertex-reports", "vertex-wins", "vertex-teams", "ops-dashboard", "vertex-goals"):
 			page = frappe.get_doc("Page", key)
 			self.assertTrue(self.as_user(self.dina, page.is_permitted), key)
-			self.assertFalse(self.as_user(self.amina, page.is_permitted) and key != "ops-dashboard", key)
+			# team users open the dashboard, goals and reports (their team's); never wins or teams
+			self.assertEqual(bool(self.as_user(self.amina, page.is_permitted)), key not in ("vertex-wins", "vertex-teams"), key)
 		# the managers' pages never send anyone to a Frappe list or form
 		for path in [*(PAGES / p / f"{p}.js" for p in ("ops_dashboard", "vertex_goals", "vertex_reports", "vertex_wins",
 			"vertex_teams")), JS / "manage.js", JS / "standings.js"]:
@@ -161,8 +162,12 @@ class TestManagerPages(NavigationTestCase):
 		self.assertEqual((rows[0]["needs_fixing"], rows[0]["row"]), (True, 2))
 		self.assertIn("isn't one we know", rows[0]["reason"])
 		self.assertEqual(self.as_user(self.dina, manage.get_reports, status="problems")["total"], 1)
-		with self.assertRaises(frappe.PermissionError):
-			self.as_user(self.amina, manage.get_reports)
+		# a team user reads their own team's reports only, with nothing to manage (live, 13 Dec)
+		mine = self.as_user(self.amina, manage.get_reports, team="Team 2")
+		self.assertFalse(mine["can_manage"])
+		self.assertEqual((mine["total"], mine["requests"]), (2, []))  # Amina's two, never Chloe's
+		self.assertTrue(all(r["team"] != "Chloe's team" for r in mine["reports"]))
+		self.assertTrue(all(r["correct"] is None for r in mine["reports"]))
 
 	def test_partner_wins_page_and_the_duplicate_review(self):
 		lead = self.lead()

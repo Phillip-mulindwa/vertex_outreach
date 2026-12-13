@@ -29,12 +29,20 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	const toast = (message, ok = true) => frappe.show_alert({ message: esc(message), indicator: ok ? "green" : "orange" }, 5);
 
 	$(wrapper).addClass("vertex-ui vx-frame vx-simple");
-	// team leads and daily reporters don't use the dashboard (uploads_on_my_work); managers do
-	const dashboard = (frappe.boot.page_info || {})["ops-dashboard"] && !frappe.boot.checker_routes && !frappe.boot.uploads_on_my_work;
+	// the person's other pages, each only if the desk lets them open it (page_info; inventory's Devices only when
+	// that app is installed and allows it)
+	const can = frappe.boot.page_info || {};
+	const pages = [
+		["ops-dashboard", __("Dashboard")],
+		["vertex-goals", __("Goals")],
+		["vertex-reports", __("Reports")],
+		["check-leads", __("Check leads")],
+	].filter(([key]) => can[key] && !frappe.boot.checker_routes);
+	if ((frappe.boot.inventory || {}).devices) pages.push(["devices", __("Devices")]);
 	const $root = $(`<div class="vx-s">
 		<header class="vx-s-bar">
 			<img class="vx-s-logo" src="/assets/vertex_outreach/images/vertex-logo-horizontal.png" alt="${__("Vertex International Recruitment")}">
-			<div class="vx-s-right">${dashboard ? `<a class="vx-s-link" href="/app/ops-dashboard">${__("Dashboard")}</a>` : ""}
+			<div class="vx-s-right"><nav class="vx-s-nav" aria-label="${__("Your pages")}">${pages.map(([key, label]) => `<a class="vx-s-link" href="/app/${key}">${esc(label)}</a>`).join("")}</nav>
 				<div class="vx-s-help">${ui.help_button("my-work")}</div></div>
 		</header>
 		<main class="vx-s-main" aria-live="polite"></main>

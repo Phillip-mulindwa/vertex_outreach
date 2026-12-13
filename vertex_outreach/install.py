@@ -29,6 +29,9 @@ def after_install():
 	seed_options()
 	setup_weekly_report()
 	operations_setup.after_migrate()
+	from vertex_outreach.central.page_access import ensure_page_roles
+
+	ensure_page_roles()  # a Custom Role never hides a page from the roles it is for
 	# a fresh site marks patches as done without running them
 	restrict_standard_workspaces()
 

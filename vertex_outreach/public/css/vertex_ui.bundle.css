@@ -3482,3 +3482,16 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	outline: 2px solid var(--vx-ink);
 	outline-offset: 2px;
 }
+
+/* a team user's Goals page: read only */
+.vertex-ui .vx-read-only .vo-edit,
+.vertex-ui .vx-read-only .vo-add {
+	display: none;
+}
+
+/* My Work's header: the person's other pages */
+.vertex-ui .vx-s-nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+}

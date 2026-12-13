@@ -87,7 +87,7 @@ frappe.provide("vertex_outreach.ui");
 		{ key: "ops-dashboard", label: __("Dashboard"), icon: "dashboard", page: true },
 		{ key: "my-work", label: __("My work"), icon: "work", page: true },
 		{ key: "vertex-goals", label: __("Goals"), icon: "goals", page: true },
-		{ key: "check-leads", label: __("Check leads"), icon: "leads", page: true, checkers_only: true },
+		{ key: "check-leads", label: __("Check leads"), icon: "leads", page: true },
 		{ key: "vertex-reports", label: __("Reports"), icon: "reports", page: true },
 		{ key: "vertex-wins", label: __("Partner wins"), icon: "wins", page: true },
 		{ key: "vertex-teams", label: __("Teams"), icon: "teams", page: true },

@@ -58,7 +58,8 @@ class TestPatch(CheckerReportingTestCase):
 		self.assertNotIn("Daily Reporter", frappe.get_roles(MANAGER))
 		created = set(frappe.get_all("Staff Profile", pluck="name")) - before
 		self.assertIn(CHECKER, created)
-		self.assertTrue(all(access.is_checker(u) for u in created))
+		# they were checkers; with Daily Reporter they are team users now (access.is_checker)
+		self.assertTrue(all("Outreach User" in frappe.get_roles(u) for u in created))
 		self.assertTrue(all(frappe.db.get_value("User", u, "enabled") for u in created))
 
 		profiles = frappe.db.count("Staff Profile")
@@ -97,20 +98,15 @@ class TestReportingChecker(CheckerReportingTestCase):
 			access.set_login_home_page()
 			self.assertEqual(frappe.local.response["home_page"], access.MY_WORK_ROUTE)
 
-	def test_opens_my_work_and_its_records_and_nothing_else(self):
+	def test_a_checker_who_reports_is_a_team_user_with_the_team_pages(self):
+		"""Live, 13 Dec: team leads who also check leads were locked to Check Leads and My Work."""
+		self.assertFalse(access.is_checker(CHECKER))
 		bootinfo = self.boot()
-		for path in ("/app/check-leads", "/app/my-work", "/app/report-import/new", "/app/report-import",
-			"/app/meeting-log", "/app/vertex-goal", "/app/outreach", "/app/outreach-contact"):
-			self.assertEqual(desk_opens(bootinfo, path), path, path)
-		for path in ("/app/ops-dashboard", "/app/vertex-goals", "/app/operations", "/app/partner-win",
-			"/app/team", "/app/staff-profile", "/app/import-template", "/app/report-import-row",
-			"/app/user", "/app/leaderboard"):
-			self.assertEqual(desk_opens(bootinfo, path), access.CHECK_LEADS_ROUTE, path)
-		self.assertEqual(sorted(bootinfo["user"]["can_create"]), ["Meeting Log", "Report Import"])
-		self.assertEqual(bootinfo["checker_own_records"], ["report-import", "meeting-log", "vertex-goal"])
-		self.assertNotIn("Operations", [w["name"] for w in bootinfo["allowed_workspaces"]])
-		self.assertEqual([p.name for p in self.as_user(CHECKER, access.workspace_sidebar_items)["pages"]],
-			["Outreach"])
+		self.assertIsNone(bootinfo.get("checker_routes"), "no checker route guard")
+		for page in ("my-work", "check-leads", "vertex-company", "ops-dashboard", "vertex-goals", "vertex-reports"):
+			self.assertIn(page, bootinfo["page_info"], page)
+		for page in ("vertex-wins", "vertex-teams"):
+			self.assertNotIn(page, bootinfo["page_info"], page)
 
 	def test_plain_checker_lockdown_is_unchanged(self):
 		make_user("checker.two@vertex-vo.example", "Outreach User")

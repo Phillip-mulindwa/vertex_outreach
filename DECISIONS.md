@@ -155,3 +155,11 @@ Choices made where the brief left room. One line each: decision — why.
   makes a sent report read only. A late report counts for the day it was about, never the day it was sent.
 - Only those who may pick a day (team leads, Operations) get the day switcher and can send a missed day, as
   before; on live every daily reporter is also a team lead.
+
+## Page access (live, 13 Dec)
+- A lead checker is only someone with Outreach User and no team role: Team Lead or Daily Reporter makes them a team
+  user, with My Work, the company page, Check Leads, the Ops Dashboard (team view), Goals and Reports (their own
+  team's, read only). Wins and Teams stay Operations'.
+- A Custom Role for a page replaces the page's own roles in Frappe. Every migrate puts the page's own roles back
+  into any Custom Role on our pages and inventory's (central/page_access.py); it only adds.
+- get_vertex_home never sends anyone to a page Frappe won't open for them: it falls back to the next page they can.
