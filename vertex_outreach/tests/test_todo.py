@@ -118,3 +118,39 @@ class TestOneQuestionPerThing(TestTodo):
 		follow = self.item(lead=self.co, kind="Follow-up", problem="Follow up", severity="Medium")
 		card = self.mine(self.todo())
 		self.assertIn(follow, [q["name"] for q in card["questions"]])
+
+
+class TestChips(TestTodo):
+	"""Live, 13 Dec: "Data checks" showed follow-ups, "Due today" showed overdue cards."""
+
+	def test_due_today_and_overdue_are_separate_and_counts_match(self):
+		from vertex_outreach.central.recompute import recompute_company
+
+		late_co = frappe.get_doc({"doctype": CONTACT, "organization": "Late Lodge", "email": "hi@late-vo.example",
+			"owner_type": "Team", "owner_team": "Team 1", "owner_basis": "Assigned"}).insert(ignore_permissions=True).name
+		self.held(self.co)  # met today: the email is due today
+		self.held(late_co, day=add_days(today(), -20))
+		recompute_company(late_co)
+		out = self.todo(limit=50)
+		self.assertIn("due_today", self.mine(out)["chips"])
+		self.assertNotIn("overdue", self.mine(out)["chips"])
+		late = next(c for c in out["cards"] if c["id"] == late_co)
+		self.assertEqual(late["chips"][:1], ["overdue"])
+		self.assertNotIn("due_today", late["chips"])
+		for chip in ("overdue", "due_today", "follow_ups", "data"):
+			shown = self.todo(chip=chip, limit=50)
+			self.assertEqual(shown["total"], shown["counts"][chip], chip)
+			self.assertEqual(len(shown["cards"]), min(shown["total"], 50), chip)
+		self.assertEqual({c["id"] for c in self.todo(chip="due_today", limit=50)["cards"]} & {late_co}, set())
+		self.assertEqual({c["id"] for c in self.todo(chip="overdue", limit=50)["cards"]} & {self.co}, set())
+
+	def test_data_checks_show_only_data_problems(self):
+		self.held(self.co)
+		data = self.item(lead=self.co, kind="Data problem", problem="Country is missing", severity="Low")
+		self.item(lead=self.co, kind="Follow-up", problem="Follow up", severity="Medium")
+		card = next(c for c in self.todo(chip="data")["cards"] if c["id"] == self.co)
+		self.assertEqual([q["name"] for q in card["questions"]], [data])
+		self.assertTrue(card["hide_step"])
+		self.assertIsNone(card["no_show"])
+		js = (frappe.get_app_path("vertex_outreach", "vertex_outreach", "page", "my_work", "my_work.js"))
+		self.assertIn('c.hide_step ? "" :', open(js).read())

@@ -3,7 +3,7 @@
 
 """My Work's one To do (workstream D): one card per company, name first, with everything it needs from the
 team: its open questions (Needs Checking), its next journey step, a no-show to rebook, an SLA waiting for a
-signature. Filter chips (Due today, No-shows, Follow-ups, SLAs, Data checks, Ownership), 10 cards at a time,
+signature. Filter chips (Overdue, Due today, No-shows, Follow-ups, SLAs, Data checks, Ownership), 10 cards at a time,
 and a stable order: overdue, due today, no-shows, questions by severity, waiting, cold; then by due date and
 name, so cards never swap places on a refresh.
 
@@ -23,8 +23,9 @@ from vertex_outreach.central.constants import CONTACT
 
 PAGE = 10
 NO_SHOW_DAYS = 30
-CHIPS = ("due_today", "no_shows", "follow_ups", "slas", "data", "ownership")
+CHIPS = ("overdue", "due_today", "no_shows", "follow_ups", "slas", "data", "ownership")
 CHIP_LABELS = {
+	"overdue": "Overdue",
 	"due_today": "Due today",
 	"no_shows": "No-shows",
 	"follow_ups": "Follow-ups",
@@ -61,7 +62,10 @@ def _rank(card) -> tuple:
 def _chips(card) -> list[str]:
 	types = {q["type"] for q in card["questions"]}
 	out = []
-	if card["group"] in (L.OVERDUE, L.DUE_TODAY):
+	# "Due today" is due today only; overdue has its own chip (live, 13 Dec)
+	if card["group"] == L.OVERDUE:
+		out.append("overdue")
+	if card["group"] == L.DUE_TODAY:
 		out.append("due_today")
 	if card["no_show"]:
 		out.append("no_shows")
@@ -74,6 +78,27 @@ def _chips(card) -> list[str]:
 	if "ownership" in types:
 		out.append("ownership")
 	return out
+
+
+# What each chip shows on a card: only its own kind of question, and the journey step only where the chip is
+# about the step ("Data checks" shows data problems only, never the follow-up beside them)
+CHIP_TYPES = {"follow_ups": {"follow_up"}, "slas": {"sla_unclear"}, "data": {"data", "junk"},
+	"ownership": {"ownership"}, "no_shows": set()}
+CHIP_STEPS = {"follow_ups": FOLLOW_UP_STEPS, "slas": SLA_STEPS}
+
+
+def as_chip(card: dict, chip: str | None) -> dict:
+	if chip not in CHIP_TYPES:
+		return card
+	c = dict(card)
+	c["questions"] = [q for q in card["questions"] if q["type"] in CHIP_TYPES[chip]]
+	if card["step"] not in CHIP_STEPS.get(chip, ()):
+		c.update(step=None, due=None, due_words="", overdue=False, hide_step=True)
+	if chip != "no_shows":
+		c["no_show"] = None
+	if chip != "slas":
+		c["sla_waiting"] = False
+	return c
 
 
 def cards_for(teams: list[str], day=None, user: str | None = None) -> list[dict]:
@@ -177,7 +202,7 @@ def get_todo(chip: str | None = None, start: int | str = 0, limit: int | str = P
 	chip = chip if chip in CHIPS else None
 	shown = [c for c in all_cards if chip in c["chips"]] if chip else all_cards
 	start, limit = max(cint(start), 0), min(max(cint(limit) or PAGE, 1), 50)
-	page = shown[start:start + limit]
+	page = [as_chip(c, chip) for c in shown[start:start + limit]]
 	known = journeys([c["id"] for c in page])
 	for c in page:
 		c["journey"] = known.get(c["id"])

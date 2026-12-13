@@ -323,7 +323,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			<div class="vx-td-head">${vertex_outreach.company_link(c.company, c.id)} ${vertex_outreach.stage_pill(c.stage)}${vertex_outreach.whatsapp_badge({ stage: c.stage, whatsapp_group: c.whatsapp })} ${due}
 				${c.vertex_id ? `<small class="tn vx-id">${esc(c.vertex_id)}</small>` : ""}</div>
 			${ns}${sla}
-			<div class="vx-td-journey" data-td-journey="${esc(c.id)}">${vertex_outreach.journey_html(j, true)}</div>
+			${c.hide_step ? "" : `<div class="vx-td-journey" data-td-journey="${esc(c.id)}">${vertex_outreach.journey_html(j, true)}</div>`}
 			${c.questions.length ? vertex_outreach.checks_list_html(c.questions, { company: false }) : ""}
 		</li>`;
 	}
