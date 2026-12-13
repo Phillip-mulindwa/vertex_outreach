@@ -205,6 +205,28 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   names stopped grouping) are listed in Data health.
 - System health: after deploy, open /app/system-health as a System Manager; expect the scheduler running.
 
+## Live check fixes (13 Dec, as Dorothy and as admin) — one commit each
+- [x] 1 Page access: team users are no longer treated as lead checkers; Custom Roles on our pages get their
+  pages' own roles back (patch v1_16.page_roles_back, and on every migrate; adds only); home never a closed page
+- [x] 2 Signed / portal-active companies: earlier steps optional, never overdue; patch closes old follow-ups
+  (live copy: 211 companies, 266 items closed)
+- [x] 3 One question per thing: a journey step hides the follow-up/SLA questions it covers; doing it closes them
+- [x] 4 Real fix buttons per category; "Resolve with a note" under More
+- [x] 5 Only actions that fit; "Partner stopped working with us" (Operations, under More, with Undo)
+- [x] 6 Chips: Overdue separate from Due today; Data checks only data; counts match lists
+- [x] 7 Speed: get_todo ~0.2 s cold / ~0.04 s cached on the live copy (was 5.8 s there, 1.34 s live); no freeze
+- [x] 8 Search placeholder; likely duplicates folded as "+n similar records"
+- [x] 9 Race board (built from the brief's summary; the full race-board text never arrived)
+- [x] 10 Partner journey never over 100%; portals as counts
+- [x] 11 Teams table fits 1280px; unique badges and colours
+- [x] 12 ‹ Yesterday · Today ›; morning strip of yesterday's reports
+- [x] 13 Scheduler: heavy jobs on the long queue; System health shows scheduler on/off and each job's runs
+- [x] 14 Width sweep (rules checked by test_width_sweep; no browser on the VM)
+- After deploy: migrate prints "Page access: ..." and "Finished companies: ..."; then open System health and
+  check the scheduler reads On and the numbers check has a last run the next morning.
+- Hand-fixes done on live for item 1 were never sent ("[I will tell you]" placeholder): the patch makes them
+  unnecessary, but tell me what was changed by hand so nothing is doubled.
+
 ## For the inventory session
 - K4 drift: (1) inventory's team_label falls back to "<IT partner/lead>'s team" when Team.display_name is empty;
   outreach now shows the Team's own name there (DECISIONS: team names). Same on live today, as every team has
