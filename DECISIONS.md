@@ -205,3 +205,12 @@ Choices made where the brief left room. One line each: decision — why.
 - Today with nothing recorded by any team yet shows This week instead, with a line saying so.
 - My Work's card is a small race: every team's place badge and colour; only the person's own team has its bar
   (against the pace mark) and numbers, as other teams' figures stay private to Operations.
+
+## Scheduler (live, 13 Dec: the nightly numbers check showed "never")
+- The live copy's backup is from 10 Dec, before the numbers check, the re-check and two clean-ups were deployed,
+  so it can't show why live said "never". All six Vertex jobs are registered (a test checks hooks against the
+  job list). On the live copy the whole nightly job takes ~21 s (check 9 s, recompute of 8,763 companies 12 s).
+- The two that read every company (numbers check, re-check) now run on the long queue ("daily_long"), so a slow
+  night on the small plan can't hit the default queue's 5-minute limit.
+- System health shows the scheduler On, Off or Paused, and each job's last run, how it ended, and its next run,
+  so the reason is visible on live itself.

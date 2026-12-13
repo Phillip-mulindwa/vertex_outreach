@@ -207,6 +207,9 @@ scheduler_events = {
 		"vertex_outreach.central.status.clean_search_log",
 		# drafts of reports already sent (a late autosave) are deleted
 		"vertex_outreach.operations.daily_report.clear_sent_drafts",
+	],
+	# the long queue (no 5-minute limit) for the two that read every company: safe on a small plan
+	"daily_long": [
 		# Needs Checking items the records have already answered: closed only while Auto re-check is on,
 		# otherwise previewed (central/recheck.py)
 		"vertex_outreach.central.recheck.daily",

@@ -80,3 +80,33 @@ class TestSystemHealth(FrappeTestCase):
 			self.assertIsNone(inventory.summary())
 		self.assertTrue(log.call_args.kwargs["title"].startswith(sh.INVENTORY_TITLE))
 		self.assertTrue(log.call_args.kwargs["defer_insert"])
+
+
+class TestScheduler(FrappeTestCase):
+	"""Live, 13 Dec: the numbers check showed "never". Every Vertex job is registered (the heavy two on the long
+	queue), and System health says whether the scheduler is on and when each job last and next runs."""
+
+	def test_every_job_is_registered_and_the_heavy_ones_run_long(self):
+		from vertex_outreach import hooks
+
+		daily = hooks.scheduler_events["daily"] + hooks.scheduler_events["daily_long"]
+		self.assertEqual(set(daily), set(sh.JOB_LABELS))
+		self.assertIn("vertex_outreach.central.numbers.nightly", hooks.scheduler_events["daily_long"])
+		out = sh.scheduler()
+		self.assertEqual(out["not_registered"], [])
+		jobs = {j["label"]: j for j in out["jobs"]}
+		self.assertEqual(jobs["Nightly numbers check"]["frequency"], "Daily Long")
+		self.assertTrue(jobs["Nightly numbers check"]["next_due"])
+		self.assertIn("on", out)
+
+	def test_a_run_shows_with_its_result(self):
+		name = frappe.db.get_value("Scheduled Job Type", {"method": "vertex_outreach.central.numbers.nightly"})
+		frappe.db.set_value("Scheduled Job Type", name, "last_execution", "2026-12-13 00:00:05")
+		frappe.get_doc({"doctype": "Scheduled Job Log", "scheduled_job_type": name, "status": "Complete"}).insert(
+			ignore_permissions=True)
+		job = next(j for j in sh.scheduler()["jobs"] if j["job"] == name)
+		self.assertEqual((job["last_run"][:10], job["last_status"]), ("2026-12-13", "Complete"))
+		js = open(frappe.get_app_path("vertex_outreach", "vertex_outreach", "page", "system_health",
+			"system_health.js")).read()
+		self.assertIn("d.scheduler", js)
+		frappe.db.rollback()

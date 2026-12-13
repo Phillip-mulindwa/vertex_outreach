@@ -56,7 +56,22 @@ frappe.pages["system-health"].on_page_load = function (wrapper) {
 			`<li><div><b>${__("Re-check of Needs Checking")}</b><p class="vx-small vx-muted">${esc(when(d.recheck.on))}${d.recheck.result ? ` · ${esc(d.recheck.result)}` : ""}</p></div></li>` +
 			`<li><div><b>${__("Page errors from the teams")}</b></div><span class="vx-pill ${d.page_errors ? "warn" : "in"} tn">${d.page_errors}</span></li>` +
 			(d.inventory ? `<li><div><b>${__("Inventory link failures")}</b></div><span class="vx-pill ${d.inventory_errors ? "warn" : "in"} tn">${d.inventory_errors}</span></li>` : "");
-		$body.html(`<section class="vx-row vx-r2">${panel(__("Checks"), __("The nightly jobs and what the pages reported"), checks)}
+		// the scheduler: on or off, and each Vertex job's last run, its result and its next run
+		const sc = d.scheduler || { jobs: [], not_registered: [] };
+		const STATUS = { Complete: "in", Failed: "miss", Start: "warn", Scheduled: "off" };
+		const sched =
+			`<li><div><b>${__("Scheduler")}</b><p class="vx-small vx-muted">${sc.on ? __("On: background jobs run") : __("Off: no nightly job runs until it is turned on (System Settings, or ask Frappe Cloud support)")}</p></div>
+				<span class="vx-pill ${sc.on && !sc.paused ? "in" : "miss"}">${sc.paused ? __("Paused") : sc.on ? __("On") : __("Off")}</span></li>` +
+			sc.jobs
+				.map(
+					(j) => `<li><div><a class="vx-link" href="/app/scheduled-job-log?scheduled_job_type=${encodeURIComponent(j.job)}">${esc(j.label)}</a>
+					<p class="vx-small vx-muted">${esc(__("{0} · last run {1} · next {2}", [__(j.frequency), when(j.last_run), j.stopped ? __("stopped") : when(j.next_due)]))}</p></div>
+					<span class="vx-pill ${j.stopped ? "miss" : STATUS[j.last_status] || "off"}">${esc(j.stopped ? __("Stopped") : j.last_status ? __(j.last_status) : __("Not run yet"))}</span></li>`
+				)
+				.join("") +
+			sc.not_registered.map((name) => `<li><div><b>${esc(name)}</b><p class="vx-small vx-muted">${__("Not registered: run bench migrate")}</p></div><span class="vx-pill miss">${__("Missing")}</span></li>`).join("");
+		$body.html(`<section class="vx-row">${panel(__("Background jobs"), __("Whether the scheduler is on, and when each nightly job last ran"), sched)}</section>
+			<section class="vx-row vx-r2">${panel(__("Checks"), __("The nightly jobs and what the pages reported"), checks)}
 			${panel(__("Failed background jobs"), __("Scheduled jobs that stopped with an error"), jobs)}</section>
 			<section class="vx-row vx-r2">${panel(__("Errors"), __("Grouped by what failed; most frequent first"), errors)}
 			${panel(__("Slow calls"), __("Requests that took over a second"), slow)}</section>`);

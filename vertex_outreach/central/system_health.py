@@ -143,6 +143,45 @@ def _failed_jobs(hours: int = 48) -> dict:
 	return {"scheduled": rows, "queued_failed": queued_failed}
 
 
+JOB_LABELS = {
+	"vertex_outreach.central.numbers.nightly": "Nightly numbers check",
+	"vertex_outreach.central.recheck.daily": "Re-check of Needs Checking",
+	"vertex_outreach.central.pool.daily": "Follow-up pool",
+	"vertex_outreach.contacts.release_stale_claims": "Release stale claims",
+	"vertex_outreach.central.status.clean_search_log": "Search log clean-up",
+	"vertex_outreach.operations.daily_report.clear_sent_drafts": "Sent report drafts clean-up",
+}
+
+
+def scheduler() -> dict:
+	"""Is the scheduler on, and each Vertex job: registered, its last run, how that run ended and when it is next
+	due (live, 13 Dec: the numbers check showed "never")."""
+	from frappe.utils.scheduler import is_scheduler_disabled
+
+	jobs = frappe.get_all("Scheduled Job Type", filters={"method": ["like", "vertex_outreach.%"]},
+		fields=["name", "method", "frequency", "stopped", "last_execution"], order_by="method")
+	logs = {}
+	if jobs:
+		for name, status, at in frappe.db.sql("""select l.`scheduled_job_type`, l.`status`, l.`creation`
+			from `tabScheduled Job Log` l join (select `scheduled_job_type`, max(`creation`) as `latest`
+				from `tabScheduled Job Log` where `scheduled_job_type` in %(jobs)s group by `scheduled_job_type`) m
+			on m.`scheduled_job_type` = l.`scheduled_job_type` and m.`latest` = l.`creation`""",
+			{"jobs": tuple(j.name for j in jobs)}):
+			logs[name] = {"status": status, "at": str(at)}
+	out = []
+	for j in jobs:
+		try:
+			next_due = str(frappe.get_doc("Scheduled Job Type", j.name).get_next_execution())
+		except Exception:
+			next_due = None
+		out.append({"job": j.name, "label": _(JOB_LABELS.get(j.method, j.method.rsplit(".", 2)[-2])),
+			"frequency": j.frequency, "stopped": bool(j.stopped), "last_run": str(j.last_execution or "") or None,
+			"last_status": (logs.get(j.name) or {}).get("status"), "next_due": None if j.stopped else next_due})
+	missing = sorted(set(JOB_LABELS) - {j.method for j in jobs})
+	return {"on": not is_scheduler_disabled(verbose=False), "paused": bool(cint(frappe.conf.get("pause_scheduler"))),
+		"jobs": out, "not_registered": [_(JOB_LABELS[m]) for m in missing]}
+
+
 @frappe.whitelist()
 def get_system_health() -> dict:
 	if "System Manager" not in frappe.get_roles():  # frappe.only_for lets everyone through under tests
@@ -159,5 +198,6 @@ def get_system_health() -> dict:
 		"numbers": {"on": s.get("last_numbers_check_on"), "differences": s.get("last_numbers_check_differences")},
 		"recheck": {"on": s.get("last_recheck_on"), "result": s.get("last_recheck_result")},
 		"scheduler_paused": bool(cint(frappe.conf.get("pause_scheduler"))),
+		"scheduler": scheduler(),
 		"inventory": "vertex_inventory" in frappe.get_installed_apps(),
 	}
