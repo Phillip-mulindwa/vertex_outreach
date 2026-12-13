@@ -52,20 +52,26 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		const name = r.label || r.team;
 		const ranked = c.target != null && !!c.position;
 		const zone = c.zone || "green";
+		// the bar's colour is against the pace line: green on or ahead, amber up to 15% behind, red further
+		const bar = c.pace_zone || zone;
 		const progress = ranked ? Math.max(0, Math.min(100, c.progress)) : 0;
 		const pin_left = progress >= 100 ? "calc(100% - 17px)" : progress <= 0 ? "17px" : `max(17px, ${progress}%)`;
 		const label = ranked ? __("{0}: {1}, {2}", [name, c.position_label, c.text]) : __("{0}: {1}", [name, c.text]);
 		const track = ranked
 			? `<div class="pace" style="left:${data.pace}%"></div>
-				<div class="fill ${zone === "green" ? "" : zone}" style="width:${progress}%"></div>
-				<div class="pin ${zone === "green" ? "" : zone}" style="left:${pin_left}">${c.position}</div>
+				<div class="fill ${bar === "green" ? "" : bar}" style="width:${progress}%"></div>
+				<div class="pin ${bar === "green" ? "" : bar}" style="left:${pin_left}">${c.position}</div>
 				<div class="goalline"></div>`
 			: "";
+		const records = opts.open_records && c.record_metric
+			? `role="button" tabindex="0" data-records="${esc(c.record_metric)}" title="${esc(__("Open the records"))}"
+				aria-label="${esc(__("Open {0}'s records", [name]))}"`
+			: 'aria-hidden="true"';
 		return `<div class="vx-lane expand ${r.mine ? "mine" : ""}" role="listitem" data-team="${esc(r.team)}"
 				tabindex="0" aria-haspopup="dialog" aria-label="${esc(label)}">
 				${badge(ranked ? c.position : null, ranked ? c.position_label : "—", zone)}
 				<div class="nm">${esc(name)}<small>${esc(c.text)}</small></div>
-				<div class="vx-track" aria-hidden="true">${track}</div>
+				<div class="vx-track ${opts.open_records ? "opens" : ""}" ${records}>${track}</div>
 				<div class="sc tn">${ranked ? `${c.progress}<small>%</small>` : "—"}</div>
 			</div>`;
 	}
@@ -91,6 +97,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		const ranked = !!r.position;
 		const name = r.label || r.team; // Team.display_name
 		const zone = r.zone || "green";
+		const bar = r.pace_zone || zone;
 		const progress = ranked ? Math.max(0, Math.min(100, r.progress)) : 0;
 		const pin_left = progress >= 100 ? "calc(100% - 17px)" : progress <= 0 ? "17px" : `max(17px, ${progress}%)`;
 		const figures = data.metrics
@@ -103,8 +110,8 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 			: __("{0}: no goals this period", [name]);
 		const track = ranked
 			? `<div class="pace" style="left:${data.pace}%"></div>
-				<div class="fill ${zone === "green" ? "" : zone}" style="width:${progress}%"></div>
-				<div class="pin ${zone === "green" ? "" : zone}" style="left:${pin_left}">${r.position}</div>
+				<div class="fill ${bar === "green" ? "" : bar}" style="width:${progress}%"></div>
+				<div class="pin ${bar === "green" ? "" : bar}" style="left:${pin_left}">${r.position}</div>
 				<div class="goalline"></div>`
 			: "";
 		return `<div class="vx-lane expand ${r.mine ? "mine" : ""}" role="listitem" data-team="${esc(r.team)}"
@@ -138,7 +145,8 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		$race.find(".vx-race-note").remove();
 		if (data.fallback) $race.find(".vx-race-head").after(`<p class="vx-race-note">${esc(data.fallback.text)}</p>`);
 		$race.find(".vx-race-foot").html(`
-			<span><i style="width:2px;height:12px;background:rgba(255,255,255,.4)"></i>${__("Where teams should be by today")}</span>
+			<span><i style="width:2px;height:12px;background:repeating-linear-gradient(180deg,rgba(255,255,255,.6) 0 3px,transparent 3px 5px)"></i>${__("Pace: where teams should be by today")}</span>
+			<span>${__("Green on pace · amber up to 15% behind · red further behind")}</span>
 			<span><i style="width:10px;height:2px;background:repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 5px)"></i>${esc(GOAL_WORD[data.period])}</span>
 			<span>${
 				opts.metric_tabs && data.race_metrics
@@ -185,7 +193,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 			}
 			this.getBoundingClientRect(); // apply the starting point before moving
 			requestAnimationFrame(() => {
-				this.style.transition = "transform .5s ease";
+				this.style.transition = "transform .6s ease";
 				this.style.transform = "";
 				if (fill) {
 					fill.style.transition = "width .6s ease";
@@ -199,6 +207,14 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		});
 	}
 
+	// clicking a bar opens the records behind it; anywhere else on the lane opens the team's panel
+	$race.on("click keydown", ".vx-track[data-records]", (e) => {
+		if (e.type === "keydown" && !["Enter", " "].includes(e.key)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const team = $(e.currentTarget).closest(".vx-lane").data("team");
+		opts.open_records(e.currentTarget.dataset.records, team, state.period);
+	});
 	$race.on("click keydown", ".vx-lane.expand", (e) => {
 		if (e.type === "keydown" && !["Enter", " "].includes(e.key)) return;
 		e.preventDefault();

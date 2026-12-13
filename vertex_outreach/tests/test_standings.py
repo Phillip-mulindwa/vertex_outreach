@@ -255,30 +255,30 @@ class TestRace(TestStandings):
 	def test_week_lanes_show_the_week_so_far_and_the_daily_rate(self):
 		data = self.build(viewer=self.dina)
 		one, two = self.lane(data, "Team 1", "meetings_held"), self.lane(data, "Team 2", "meetings_held")
-		self.assertEqual(one["text"], "Week so far: 12 of 10 (2 a day)")
+		self.assertEqual(one["text"], "12 of 10 this week · 6 ahead of pace")
 		self.assertEqual((one["actual"], one["target"], one["per_day"], one["progress"]), (12, 10, 2, 100))
-		self.assertEqual(two["text"], "Week so far: 3 of 10 (2 a day)")
+		self.assertEqual(two["text"], "3 of 10 this week · 3 behind pace")
 		self.assertEqual((one["position"], two["position"], two["zone"]), (1, 2, RED))
 		# ranked on this metric alone: Team 2 has no SLA goal, so it has no place on SLAs
 		slas = self.lane(data, "Team 1", "slas_signed"), self.lane(data, "Team 2", "slas_signed")
-		self.assertEqual(slas[0]["text"], "Week so far: 3 of 5 (1 a day)")
+		self.assertEqual(slas[0]["text"], "3 of 5 this week · on pace")
 		self.assertEqual(slas[0]["position"], 1)
-		self.assertEqual(slas[1]["text"], "4 so far, no goal")
+		self.assertEqual(slas[1]["text"], "4 this week, no goal")
 		self.assertIsNone(slas[1]["position"])
 
 	def test_daily_lanes_read_of_the_days_target(self):
 		data = self.build(viewer=self.dina, period="Day")
-		self.assertEqual(self.lane(data, "Team 1", "meetings_held")["text"], "12 of 2 today")  # 10 a week is 2 a day
+		self.assertEqual(self.lane(data, "Team 1", "meetings_held")["text"], "12 of 2 today · 10 ahead of pace")  # 10 a week is 2 a day
 		self.goal(team="Team 2", metric="meetings_held", period="Day", target_value=16)
 		data = self.build(viewer=self.dina, period="Day")
-		self.assertEqual(self.lane(data, "Team 2", "meetings_held")["text"], "3 of 16 today")
+		self.assertEqual(self.lane(data, "Team 2", "meetings_held")["text"], "3 of 16 today · 13 behind pace")
 		self.assertEqual(self.lane(data, "Team 2", "slas_signed")["text"], "4 today, no goal")
 
 	def test_the_headline_is_the_same_metric_for_the_whole_company(self):
 		data = self.build(viewer=self.dina)
 		h = data["headline"]["meetings_held"]
 		self.assertEqual((h["actual"], h["target"], h["label"]), (15, 20, "Sum of team goals"))
-		self.assertEqual(h["text"], "Week so far: 15 of 20 (4 a day)")
+		self.assertEqual(h["text"], "15 of 20 this week · 3 ahead of pace")
 		left = goals.remaining_working_days(WEDNESDAY, "Week") or 1
 		self.assertEqual(h["needed_per_day"], -(-5 // left))
 		self.assertIsNone(data["headline"]["portal_given"]["target"])  # no goal anywhere

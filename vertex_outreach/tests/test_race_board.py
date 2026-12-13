@@ -69,6 +69,50 @@ class TestRaceBoard(TestStandings):
 		self.assertIn("slide($lanes, before)", js)
 		self.assertIn("data.fallback", js)
 
+	def test_bar_colour_is_against_the_pace_line(self):
+		G, A, R = standings.GREEN, standings.AMBER, standings.RED
+		self.assertEqual([standings.pace_zone(a, 10) for a in (10, 12, 8.5, 8.4, 0)], [G, G, A, R, R])
+		self.assertIsNone(standings.pace_zone(3, 0), "no goal, no colour")
+		for period in ("Day", "Week", "Month"):
+			for r in self.build(viewer=self.dina, period=period)["rows"]:
+				c = r["race"]["meetings_held"]
+				if c["target"] is not None:
+					self.assertIn(c["pace_zone"], (G, A, R), period)
+					self.assertEqual(c["record_metric"], "meetings_held")
+
+	def test_the_line_under_each_bar(self):
+		self.assertEqual(standings.lane_text(9, 16, "Day", expected=12), "9 of 16 today · 3 behind pace")
+		self.assertEqual(standings.lane_text(30, 80, "Week", expected=29.5), "30 of 80 this week · on pace")
+		self.assertEqual(standings.lane_text(14, 40, "Month", expected=11), "14 of 40 this month · 3 ahead of pace")
+		self.assertEqual(standings.lane_text(4, None, "Day"), "4 today, no goal")
+
+	def test_ties_share_a_place_and_my_work_says_where_you_are(self):
+		def row(team, label, pos, held, mine=False):
+			return {"team": team, "label": label, "position": pos, "position_label": standings.ordinal(pos),
+				"mine": mine, "metrics": {"meetings_held": {"actual": held}}}
+		rows = [row("T1", "Cornelius's team", 1, 12), row("T2", "Ours", 2, 9, True), row("T3", "Jude's team", 3, 4)]
+		self.assertEqual(standings.place_line(rows, rows[1]), "You're 2nd, 3 meetings behind Cornelius's team")
+		self.assertEqual(standings.place_line(rows, rows[0]), "You're 1st, 3 meetings ahead of Ours")
+		tied = [row("T1", "Cornelius's team", 1, 9), row("T2", "Ours", 1, 9, True)]
+		self.assertEqual(standings.place_line(tied, tied[1]), "You're 1st, level with Cornelius's team")
+		card = standings.compact(standings.build(WEDNESDAY, "Week", self.tess))
+		self.assertTrue(card["me_line"].startswith("You're "))
+		entries = [standings.Entry("a", 1.0), standings.Entry("b", 1.0), standings.Entry("c", 0.5)]
+		ranked = standings.rank(entries, standings.Rules())
+		self.assertEqual([e.position for e in ranked], [1, 1, 3], "ties share a place")
+
+	def test_a_bar_opens_its_records_and_the_pace_line_is_dashed(self):
+		js = open(frappe.get_app_path("vertex_outreach", "public", "js", "standings.js")).read()
+		self.assertIn("data-records", js)
+		self.assertIn("opts.open_records(", js)
+		self.assertIn("c.pace_zone", js)
+		ops = open(frappe.get_app_path("vertex_outreach", "vertex_outreach", "page", "ops_dashboard",
+			"ops_dashboard.js")).read()
+		self.assertIn("open_records: (metric, team) => show_records(", ops)
+		css = open(frappe.get_app_path("vertex_outreach", "public", "css", "vertex_ui.bundle.css")).read()
+		self.assertIn("border-left: 2px dashed", css)
+		self.assertIn('"transform .6s ease"', js)
+
 	def lane(self, data, team, metric):
 		return self.row(data, team)["race"][metric]
 

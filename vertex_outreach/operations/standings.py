@@ -248,6 +248,8 @@ def build(day: date, period: str, viewer: str, rules: Rules | None = None) -> di
 			# how far along the whole period's goal: the score times the share of it due by now
 			"progress": None if e.score is None else round(100 * e.score * share),
 			"zone": e.zone,
+			# the bar's colour against the pace line (the score is actual / where the team should be by now)
+			"pace_zone": None if e.score is None else pace_zone(e.score, 1),
 			"mine": e.key == my_team,
 			"metrics": {
 				m: {
@@ -316,15 +318,40 @@ def _n(value):
 	return int(value) if value == int(value) else value
 
 
-def lane_text(actual, target, period: str, per_day) -> str:
-	"""'10 of 16 today'; 'Week so far: 30 of 80 (16 a day)'; 'Month so far: ...'. The daily rate
-	makes a goal scaled from another period explicit."""
+AMBER_BAND = 0.15  # within 15% below pace is amber; further below is red
+
+
+def pace_zone(actual, expected) -> str | None:
+	"""The bar's colour against the pace line: green at or ahead of it, amber within 15% below, red further
+	below. None without a goal."""
+	if not expected or expected <= 0:
+		return None
+	ratio = flt(actual) / expected
+	if ratio >= 1 - goals.EPSILON:
+		return GREEN
+	return AMBER if ratio >= 1 - AMBER_BAND - goals.EPSILON else RED
+
+
+def pace_words(actual, expected) -> str:
+	"""'3 behind pace', '2 ahead of pace' or 'on pace' (whole records: 2.4 expected and 1 done is 2 behind)."""
+	gap = flt(expected) - flt(actual)
+	if gap > goals.EPSILON:
+		return _("{0} behind pace").format(math.ceil(gap - goals.EPSILON))
+	if -gap >= 1:
+		return _("{0} ahead of pace").format(math.floor(-gap + goals.EPSILON))
+	return _("on pace")
+
+
+PERIOD_WORDS = {"Day": "today", "Week": "this week", "Month": "this month"}
+
+
+def lane_text(actual, target, period: str, per_day=None, expected=None) -> str:
+	"""The line under each bar: '9 of 16 today · 3 behind pace'; '30 of 80 this week · on pace'."""
+	when = _(PERIOD_WORDS.get(period, "so far"))
 	if target is None:
-		return _("{0} {1}, no goal").format(_n(actual), _("today") if period == "Day" else _("so far"))
-	if period == "Day":
-		return _("{0} of {1} today").format(_n(actual), _n(target))
-	so_far = _("Week so far") if period == "Week" else _("Month so far")
-	return _("{0}: {1} of {2} ({3} a day)").format(so_far, _n(actual), _n(target), _n(per_day))
+		return _("{0} {1}, no goal").format(_n(actual), when)
+	text = _("{0} of {1} {2}").format(_n(actual), _n(target), when)
+	return f"{text} · {pace_words(actual, expected)}" if expected is not None else text
 
 
 def race(day, period: str, teams, by_team, eff, share: float, rules: Rules) -> tuple[dict, dict]:
@@ -351,7 +378,10 @@ def race(day, period: str, teams, by_team, eff, share: float, rules: Rules) -> t
 				"target": _n(target) if target else None,
 				"per_day": _n(target / days) if target else None,
 				"progress": min(100, round(100 * actual / target)) if target else None,
-				"text": lane_text(actual, target or None, period, target / days if target else None),
+				"text": lane_text(actual, target or None, period, target / days if target else None,
+					expected if target else None),
+				"pace_zone": pace_zone(actual, expected) if target else None,
+				"record_metric": key,
 			}
 			cells[t][metric] = cell
 			entries.append(Entry(t, score(actual, expected, rules.cap) if target else None, raw=actual))
@@ -369,7 +399,8 @@ def race(day, period: str, teams, by_team, eff, share: float, rules: Rules) -> t
 			"actual": actual,
 			"target": _n(target) if target else None,
 			"label": label,
-			"text": lane_text(actual, target or None, period, target / days if target else None),
+			"text": lane_text(actual, target or None, period, target / days if target else None,
+				target * share if target else None),
 			"needed_per_day": math.ceil(max(target - actual, 0) / left_days) if target else None,
 		}
 	return cells, headline
@@ -508,6 +539,7 @@ def compact(data: dict) -> dict:
 			item["progress"] = progress
 			# the compact race: only the viewer's own team has a bar (how far along the week's goals)
 			item["percent"] = None if r.get("progress") is None else max(0, min(100, r["progress"]))
+			item["pace_zone"] = r.get("pace_zone")
 		out_rows.append(item)
 	per_metric = []
 	for m in STANDING_METRICS:
@@ -527,7 +559,36 @@ def compact(data: dict) -> dict:
 		"rows": out_rows,
 		"metrics": per_metric,
 		"pace": data.get("pace"),
+		"me_line": place_line(rows, own),
 	}
+
+
+def place_line(rows: list[dict], own: dict | None) -> str:
+	"""My Work: "You're 2nd, 3 meetings behind Cornelius's team" (the team just above, by meetings held), or
+	"You're 1st, 2 meetings ahead of Jude's team"."""
+	if not own or not own.get("position"):
+		return ""
+	held = lambda r: flt(((r.get("metrics") or {}).get("meetings_held") or {}).get("actual"))  # noqa: E731
+	placed = sorted((r for r in rows if r.get("position") and r is not own), key=lambda r: r["position"])
+	above = [r for r in placed if r["position"] <= own["position"]]
+	me = _("You're {0}").format(own["position_label"])
+	level = [r for r in placed if r["position"] == own["position"]]
+	if level:  # ties share a place
+		return _("{0}, level with {1}").format(me, level[0]["label"])
+	if above and own["position"] > 1:
+		other = above[-1]
+		gap = held(other) - held(own)
+		if gap > 0:
+			return _("{0}, {1} behind {2}").format(me, _("{0} meetings").format(_n(gap)) if gap != 1 else
+				_("1 meeting"), other["label"])
+		return _("{0}, just behind {1}").format(me, other["label"])
+	below = [r for r in placed if r["position"] > own["position"]]
+	if below:
+		gap = held(own) - held(below[0])
+		if gap > 0:
+			return _("{0}, {1} ahead of {2}").format(me, _("{0} meetings").format(_n(gap)) if gap != 1 else
+				_("1 meeting"), below[0]["label"])
+	return me
 
 
 @frappe.whitelist()

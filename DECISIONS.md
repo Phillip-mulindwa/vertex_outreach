@@ -214,3 +214,12 @@ Choices made where the brief left room. One line each: decision — why.
   night on the small plan can't hit the default queue's 5-minute limit.
 - System health shows the scheduler On, Off or Paused, and each job's last run, how it ended, and its next run,
   so the reason is visible on live itself.
+
+## Race board, checked against the full spec (13 Dec)
+- A bar's colour is now against the dashed pace line (goal × share of the working period gone): green on or
+  ahead, amber up to 15% behind, red further behind. The place badge's ring keeps the rank colour (bottom red).
+- The line under each bar: "9 of 16 today · 3 behind pace" (this week / this month for the other periods).
+- Clicking a bar opens the records behind it (that team, the tab's metric, the period); elsewhere on the lane
+  opens the team's panel. On My Work the own bar opens the race.
+- My Work: "You're 2nd, 3 meetings behind <team above>" (measured in meetings held, the race's first tab);
+  "level with" on a tie, "ahead of" when 1st.

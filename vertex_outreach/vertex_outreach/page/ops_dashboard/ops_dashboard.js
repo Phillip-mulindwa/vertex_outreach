@@ -95,7 +95,9 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 
 	// The team race follows the dashboard's date and period; its tabs pick the metric that both the
 	// headline and the lanes show
-	const race = vertex_outreach.race_panel($main, { period: state.period, date: state.date, metric_tabs: true, head: render_race_head });
+	const race = vertex_outreach.race_panel($main, { period: state.period, date: state.date, metric_tabs: true, head: render_race_head,
+		// a bar opens the records behind it (the team, the tab's metric, the race's period)
+		open_records: (metric, team) => show_records(metric, null, team, null) });
 	// The page shell and grey placeholders show at once; each section fills when its data arrives
 	const sk = (n) => ui.skeleton(n);
 	const $body = $(`<div>

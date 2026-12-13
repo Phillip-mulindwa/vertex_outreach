@@ -236,7 +236,8 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			: "";
 		// the compact race: a place badge (1st–4th), the zone colour, and only the own team's bar against the pace
 		const track = p.mine && p.percent != null
-			? `<span class="vx-s-race-track" aria-hidden="true"><i class="${esc(p.zone || "green")}" style="width:${p.percent}%"></i>${pace != null ? `<b style="left:${pace}%"></b>` : ""}</span>`
+			? `<a class="vx-s-race-track" href="/app/ops-dashboard" title="${esc(__("Open the race and its records"))}"
+				aria-label="${esc(__("Open the race and its records"))}"><i class="${esc(p.pace_zone || p.zone || "green")}" style="width:${p.percent}%"></i>${pace != null ? `<b style="left:${pace}%"></b>` : ""}</a>`
 			: "";
 		return `<li class="${p.mine ? "mine" : ""}" ${p.mine ? 'aria-current="true"' : ""}>
 			<b class="vx-s-pos vx-place ${p.position && p.position <= 4 ? `p${p.position}` : ""}">${esc(p.position_label)}</b>${zone}
@@ -254,6 +255,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		return `<button type="button" class="vx-s-standings-head" aria-expanded="false">
 				<span><b>${__("Team standings")}</b> <small>${__("This week")}</small></span><span class="vx-s-chev" aria-hidden="true">▾</span>
 			</button>
+			${s.me_line ? `<p class="vx-s-me">${esc(s.me_line)}</p>` : ""}
 			<ol class="vx-s-places">${s.rows.map(place_html).join("")}</ol>
 			<div class="vx-s-standings-more" hidden>${more}</div>`;
 	}

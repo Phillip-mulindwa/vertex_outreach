@@ -619,8 +619,16 @@
 	position: absolute;
 	top: -6px;
 	bottom: -6px;
-	width: 2px;
-	background: rgba(255, 255, 255, 0.35);
+	width: 0;
+	border-left: 2px dashed rgba(255, 255, 255, 0.6);
+	z-index: 1;
+}
+.vertex-ui .vx-track.opens {
+	cursor: pointer;
+}
+.vertex-ui .vx-track.opens:focus-visible {
+	outline: 2px solid var(--vx-mint);
+	outline-offset: 4px;
 }
 .vertex-ui .vx-track .goalline {
 	position: absolute;
@@ -3780,4 +3788,19 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 .vertex-ui .vx-dr-table td,
 .vertex-ui .vx-table td {
 	overflow-wrap: anywhere;
+}
+/* My Work: "You're 2nd, 3 meetings behind ...", and the own bar opens the race */
+.vertex-ui .vx-s-me {
+	margin: 6px 0 4px;
+	font-weight: 600;
+	color: var(--vx-ink);
+}
+.vertex-ui a.vx-s-race-track:focus-visible {
+	outline: 2px solid var(--vx-brand);
+	outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.vertex-ui .vx-s-race-track i {
+		transition: none;
+	}
 }
