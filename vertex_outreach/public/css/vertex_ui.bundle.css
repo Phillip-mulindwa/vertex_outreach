@@ -1103,7 +1103,8 @@
 .vertex-ui .vx-mix {
 	display: flex;
 	gap: 3px;
-	width: 150px;
+	width: 100%;
+	max-width: 150px;
 	height: 8px;
 }
 .vertex-ui .vx-mix i {
@@ -3732,4 +3733,51 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	padding: 2px 0;
 	cursor: pointer;
 	text-align: left;
+}
+
+/* Width sweep (live, 13 Dec): no page scrolls sideways at 1280px or 1440px. Long unbroken text (error titles,
+   method paths, emails) wraps inside its box instead of widening it; flex and grid children may shrink. */
+.vertex-ui .vx-health-list li > div,
+.vertex-ui .vx-side-list > li > div,
+.vertex-ui .vx-side-list > li > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.vertex-ui .vx-health-list li > .vx-pill {
+	flex-shrink: 0;
+}
+.vertex-ui .vx-panel p,
+.vertex-ui .vx-panel .vx-small,
+.vertex-ui .vx-chk-body small,
+.vertex-ui .vx-s-what {
+	overflow-wrap: anywhere;
+}
+.vertex-ui .vx-row > *,
+.vertex-ui .vx-top > *,
+.vertex-ui .vx-ph > * {
+	min-width: 0;
+}
+@media (max-width: 1440px) {
+	/* tables fit the page: headers may wrap, cells are a little tighter; a table wider than its panel
+	   scrolls inside the panel, never the page */
+	.vertex-ui .vx-table th {
+		white-space: normal;
+	}
+	.vertex-ui .vx-table th,
+	.vertex-ui .vx-table td {
+		padding-left: 8px;
+		padding-right: 8px;
+	}
+	.vertex-ui .vx-main {
+		padding-left: 28px;
+		padding-right: 28px;
+	}
+}
+.vertex-ui .vx-dr-rows {
+	max-width: 100%;
+	overflow-x: auto;
+}
+.vertex-ui .vx-dr-table td,
+.vertex-ui .vx-table td {
+	overflow-wrap: anywhere;
 }

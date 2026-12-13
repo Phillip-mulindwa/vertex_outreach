@@ -264,12 +264,12 @@ vertex_outreach.team_panel = function (team, opts = {}) {
 				: `<p class="vx-muted">${__("No goals for this team yet.")}</p>`;
 			const places = d.people.some((p) => p.position_label != null);
 			const people = d.people.length
-				? `<table class="vx-table"><thead><tr>${places ? `<th>${__("Place")}</th>` : ""}<th>${__("Name")}</th><th class="r">${__("Held")}</th><th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th></tr></thead><tbody>${d.people
+				? `<div class="vx-table-wrap"><table class="vx-table"><thead><tr>${places ? `<th>${__("Place")}</th>` : ""}<th>${__("Name")}</th><th class="r">${__("Held")}</th><th class="r">${__("SLAs")}</th><th class="r">${__("Portal")}</th></tr></thead><tbody>${d.people
 						.map(
 							(p) => `<tr>${places ? `<td class="tn">${esc(p.position_label || "—")}</td>` : ""}<td>${esc(p.name)}</td>
 								<td class="r tn">${p.meetings_held}</td><td class="r tn">${p.slas_signed}</td><td class="r tn">${p.portal_given}</td></tr>`
 						)
-						.join("")}</tbody></table>`
+						.join("")}</tbody></table></div>`
 				: `<p class="vx-muted">${__("No members yet.")}</p>`;
 			const recent = d.recent.length
 				? `<ul class="vx-side-list">${d.recent
