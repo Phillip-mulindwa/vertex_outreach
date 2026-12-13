@@ -25,10 +25,43 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			load();
 		})
 		.appendTo($ctrl);
-	ui.date_control($ctrl, state.date, (value) => {
+	const date_ctl = ui.date_control($ctrl, state.date, (value) => {
 		state.date = value;
 		load();
 	});
+	// ‹ Yesterday · Today ›: a working day back or forward, yesterday being the last working day (the server's)
+	const days = { today: frappe.datetime.get_today(), yesterday: null };
+	const step = (iso, dir) => {
+		let d = moment(iso);
+		do d = d.add(dir, "days");
+		while (d.day() === 0 || d.day() === 6);
+		return d.format("YYYY-MM-DD");
+	};
+	const go = (iso) => {
+		if (!iso || iso === state.date) return;
+		state.date = iso;
+		date_ctl.set_value(iso);
+		load();
+	};
+	const $days = $(`<div class="vx-day-switch" role="group" aria-label="${__("Day")}">
+		<button type="button" class="vx-btn sm ghost" data-day-go="-1" aria-label="${__("Previous working day")}">‹</button>
+		<button type="button" class="vx-btn sm ghost" data-day-go="yesterday">${__("Yesterday")}</button>
+		<button type="button" class="vx-btn sm ghost" data-day-go="today">${__("Today")}</button>
+		<button type="button" class="vx-btn sm ghost" data-day-go="1" aria-label="${__("Next working day")}">›</button>
+	</div>`)
+		.on("click", "[data-day-go]", function () {
+			const how = this.dataset.dayGo;
+			if (how === "today") return go(days.today);
+			if (how === "yesterday") return go(days.yesterday || step(days.today, -1));
+			const next = step(state.date, Number(how));
+			if (next <= days.today) go(next);
+		})
+		.insertAfter(date_ctl.$input.closest(".vx-date"));
+	function mark_days() {
+		$days.find('[data-day-go="today"]').attr("aria-pressed", String(state.date === days.today));
+		$days.find('[data-day-go="yesterday"]').attr("aria-pressed", String(state.date === days.yesterday));
+		$days.find('[data-day-go="1"]').prop("disabled", state.date >= days.today);
+	}
 	ui.segmented(ui.PERIODS, state.period, (value) => {
 		state.period = value;
 		load();
@@ -57,6 +90,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		.prop("hidden", true)
 		.appendTo($ctrl);
 	// find any company and open everything it has been through (operations/company.py)
+	$(`<section class="vx-yday" aria-label="${__("Yesterday's reports")}" hidden></section>`).appendTo($main);
 	vertex_outreach.company_search($(`<section class="vx-cs-bar"></section>`).appendTo($main));
 
 	// The team race follows the dashboard's date and period; its tabs pick the metric that both the
@@ -85,7 +119,26 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		return `<a href="#" class="vo-cell ${opts.cls ?? `vx-num ${value ? "" : "zero"}`}" ${attrs}>${esc(opts.label ?? value)}</a>`;
 	}
 
+	// Mornings: which teams sent yesterday's report and which are missing; each opens that report
+	function render_yesterday(y) {
+		const $y = $main.find(".vx-yday");
+		if (!y || !y.teams.length) return $y.prop("hidden", true).empty();
+		const WORD = { on_time: __("Sent"), late: __("Sent late"), missing: __("Missing") };
+		const CLS = { on_time: "in", late: "warn", missing: "miss" };
+		const items = y.teams
+			.map((t) => {
+				const when = t.state === "missing" ? WORD.missing : [WORD[t.state], t.at, t.by].filter(Boolean).join(" · ");
+				return `<button type="button" class="vx-yday-team vx-cal-day-open" data-team="${esc(t.team)}" data-day="${esc(y.day)}"><span class="vx-pill ${CLS[t.state]}">${esc(t.label)}</span> <small>${esc(when)}</small></button>`;
+			})
+			.join("");
+		$y.html(`<b>${__("Yesterday's reports")}</b> <small class="vx-muted">${esc(ui.uk_date(y.day))}${y.missing ? ` · ${__("{0} missing", [y.missing])}` : ` · ${__("all in")}`}</small><div class="vx-yday-list">${items}</div>`).prop("hidden", false);
+	}
+
 	function render_head(data) {
+		days.today = data.today || days.today;
+		days.yesterday = data.yesterday || days.yesterday;
+		mark_days();
+		render_yesterday(data.yesterday_reports);
 		const updated = moment().format("HH:mm");
 		$when.text(`${ui.range_in_words(data.from_date, data.to_date)}, ${__("updated {0}", [updated])}`);
 		const label = (t) => data.team_labels[t] || t;
@@ -671,7 +724,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 	$main.on("click", ".vo-nop", () =>
 		vertex_outreach.company_list_panel(__("Signed, no portal access yet"), "vertex_outreach.central.health.signed_no_portal_list", { team: state.team || "" })
 	);
-	$main.on("click", ".vx-cal-day", function () {
+	$main.on("click", ".vx-cal-day, .vx-cal-day-open", function () {
 		frappe.route_options = { team: this.dataset.team, date: this.dataset.day };
 		frappe.set_route("vertex-reports");
 	});

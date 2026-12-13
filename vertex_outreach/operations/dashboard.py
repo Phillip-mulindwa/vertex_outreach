@@ -73,7 +73,36 @@ def get_dashboard(date: str | None = None, team: str | None = None, period: str 
 	key = metrics.cache_key("dashboard", day, team, period, scope)
 	data = metrics.cached(key, lambda: _build(day, team, period, scope))
 	return {**data, "numbers_check": numbers_check_summary(), "recently_taken": recently_taken_count(),
-		"reports_vs_system": rvs_count()}
+		"reports_vs_system": rvs_count(), **day_switch(day)}
+
+
+MORNING_UNTIL = 12  # o'clock, site time: until then the dashboard opens on yesterday's reports
+
+
+def day_switch(day) -> dict:
+	"""‹ Yesterday · Today ›: today, and yesterday as the last working day before it; and on mornings (looking at
+	today) Operations get "Yesterday's reports": each team sent or missing, each opening the report."""
+	from frappe.utils import now_datetime
+
+	from vertex_outreach.central.owner import is_manager
+	from vertex_outreach.operations.goals import london_today
+
+	today_ = london_today()
+	yesterday = metrics.last_working_day(today_ - timedelta(days=1))
+	out = {"today": str(today_), "yesterday": str(yesterday), "yesterday_reports": None}
+	if is_manager() and getdate(day) == today_ and now_datetime().hour < MORNING_UNTIL:
+		out["yesterday_reports"] = yesterday_reports(yesterday)
+	return out
+
+
+def yesterday_reports(day) -> dict:
+	from vertex_outreach.operations.daily_report import report_states
+	from vertex_outreach.operations.setup import display_team
+
+	teams = frappe.get_all("Team", filters={"active": 1}, pluck="name", order_by="name")
+	states = report_states(teams, [day])
+	rows = [{"team": t, "label": display_team(t), **states[t][str(day)]} for t in teams]
+	return {"day": str(day), "teams": rows, "missing": sum(1 for r in rows if r["state"] == "missing")}
 
 
 def rvs_count() -> int | None:

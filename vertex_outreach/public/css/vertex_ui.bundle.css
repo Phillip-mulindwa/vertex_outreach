@@ -3700,3 +3700,36 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 		padding-left: 0;
 	}
 }
+
+/* Ops Dashboard: ‹ Yesterday · Today › beside the date, and the morning strip of yesterday's reports */
+.vertex-ui .vx-day-switch {
+	display: inline-flex;
+	gap: 2px;
+	align-items: center;
+}
+.vertex-ui .vx-day-switch [aria-pressed="true"] {
+	background: var(--vx-mint);
+	color: var(--vx-forest);
+}
+.vertex-ui .vx-yday {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	margin: 0 0 16px;
+	padding: 12px 16px;
+	border-radius: 12px;
+	background: var(--vx-mint-2);
+}
+.vertex-ui .vx-yday-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 10px;
+}
+.vertex-ui .vx-yday-team {
+	border: 0;
+	background: transparent;
+	padding: 2px 0;
+	cursor: pointer;
+	text-align: left;
+}
