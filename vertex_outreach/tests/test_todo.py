@@ -35,7 +35,8 @@ class TestTodo(RecomputeTestCase):
 		cards = [c for c in out["cards"] if c["id"] == self.co]
 		self.assertEqual(len(cards), 1)
 		card = cards[0]
-		self.assertEqual(len(card["questions"]), 2)
+		# the SLA question is the journey's to ask (one question per thing); the data problem stays
+		self.assertEqual([q["type"] for q in card["questions"]], ["data"])
 		self.assertEqual(card["step"], L.STEP_EMAIL)
 		self.assertEqual(card["group"], L.DUE_TODAY)
 		self.assertEqual(card["journey"]["next"]["step"], L.STEP_EMAIL)
@@ -93,3 +94,27 @@ class TestTodo(RecomputeTestCase):
 		self.as_user(self.tess, todo.sla_chased, self.co)
 		self.assertTrue(frappe.db.exists("Company Event", {"lead": self.co, "event_type": "SLA chased"}))
 		self.assertEqual(frappe.db.get_value(CONTACT, self.co, "todo_group"), L.WAITING)
+
+
+class TestOneQuestionPerThing(TestTodo):
+	"""Live, 13 Dec: "SLA sent, no reply" and "Has X been followed up since 19/11?" on the same card."""
+
+	def test_a_journey_step_hides_the_old_questions_about_it_and_doing_it_closes_them(self):
+		self.held(self.co)
+		follow = self.item(lead=self.co, kind="Follow-up", problem="No follow-up since the meeting", severity="Medium")
+		sla = self.item(lead=self.co)
+		after = self.item(lead=self.co, kind="Data problem", category="No follow-up after meeting", problem="x")
+		data = self.item(lead=self.co, kind="Data problem", problem="Country is missing", severity="Low")
+		card = self.mine(self.todo())
+		self.assertEqual([q["name"] for q in card["questions"]], [data])
+		self.as_user(self.tess, journey.do_next_step, self.co, L.STEP_EMAIL)
+		for name in (follow, sla, after):
+			self.assertEqual(frappe.db.get_value("Needs Checking", name, "status"), "Resolved", name)
+		self.assertEqual(frappe.db.get_value("Needs Checking", data, "status"), "Open", "not about the journey")
+		self.assertTrue(frappe.db.exists("Company Event", {"lead": self.co,
+			"event_type": "Needs checking closed automatically", "reason": ["like", "Answered by the journey step%"]}))
+
+	def test_without_a_journey_step_the_question_stays(self):
+		follow = self.item(lead=self.co, kind="Follow-up", problem="Follow up", severity="Medium")
+		card = self.mine(self.todo())
+		self.assertIn(follow, [q["name"] for q in card["questions"]])

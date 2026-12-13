@@ -136,6 +136,9 @@ def do(main: str, step: str, note: str = "", win_date: str | None = None) -> dic
 	else:
 		frappe.throw(_("Log the meeting itself to do this step."))
 	changes.touch(main, ACTIONS[step], recompute=False)
+	from vertex_outreach.central.actions import close_covered
+
+	close_covered(main, _(step))  # one question per thing: the step answers the old items about it
 	recompute_company(main)
 	result["journey"] = journey(main)
 	return result

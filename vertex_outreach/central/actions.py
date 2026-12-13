@@ -300,6 +300,43 @@ def can_answer(c, user: str | None = None) -> bool:
 	return bool(c.get("owner_team") and c.owner_team in my_teams(user))
 
 
+# One question per thing: the journey's next step (follow-up email, WhatsApp group, SLA sent, chased, signed)
+# already asks what these items ask, so a company with a journey step shows the step only, and doing the step
+# closes them (close_covered).
+COVERED_CATEGORIES = ("no follow-up after meeting",)
+
+
+def covered_by_journey(r, f) -> bool:
+	kind = item_type(r)
+	if kind == SLA_UNCLEAR:
+		return True
+	if kind == FOLLOW_UP:
+		return flavour(r, f) in (None, SEND_SLA)
+	return kind == DATA and (r.get("category") or "").strip().lower() in COVERED_CATEGORIES
+
+
+def close_covered(main: str, what: str) -> list[str]:
+	"""A journey step was done: close the company's open items it answers, each with a Company Event."""
+	rows = open_rows(leads=company_groups.members(main) or [main], limit=200)
+	f = facts([main]).get(main) or frappe._dict()
+	closed = []
+	for r in rows:
+		if not covered_by_journey(r, f):
+			continue
+		doc = frappe.get_doc(CHECK, r.name)
+		why = _("Answered by the journey step: {0}").format(what)
+		_close(doc, CHECK_RESOLVED, "Closed automatically", why, "", None)
+		log_event(main, "Needs checking closed automatically", f"{doc.vertex_id or doc.name}: {doc.problem or ''}"[:500],
+			why)
+		closed.append(doc.name)
+	return closed
+
+
+def without_covered(questions: list[dict]) -> list[dict]:
+	"""The questions to show beside a journey step: never one the step already asks."""
+	return [q for q in questions if not q.get("covered")]
+
+
 def describe(rows: list, user: str | None = None) -> list[dict]:
 	"""Each open item as a question with its buttons, highest severity first, then oldest."""
 	if not rows:
@@ -317,6 +354,7 @@ def describe(rows: list, user: str | None = None) -> list[dict]:
 		out.append({
 			"name": r.name,
 			"type": kind,
+			"covered": covered_by_journey(r, f),
 			"kind": r.kind,
 			"category": r.category or "",
 			"severity": r.severity or "Low",

@@ -148,6 +148,8 @@ def cards_for(teams: list[str], day=None, user: str | None = None) -> list[dict]
 		c.update({"company": h.organization or main, "vertex_id": h.vertex_id or "", "stage": h.lifecycle_stage or L.NEW,
 			"whatsapp": bool(h.whatsapp_group), "for_log_meeting": {"email": h.email or "", "number": h.whatsapp or "",
 			"company": h.organization or "", "country": h.country}})
+		if c["step"]:
+			c["questions"] = A.without_covered(c["questions"])  # one question per thing
 		if c["due"]:
 			c["due_words"] = _(L.day_words(getdate(c["due"]), day))
 			c["overdue"] = getdate(c["due"]) < day
@@ -215,4 +217,7 @@ def sla_chased(lead: str, note: str | None = None) -> dict:
 	log_event(main, "SLA chased", _("{0} chased the SLA").format(frappe.utils.get_fullname()), (note or "").strip(),
 		team=team_of_user(frappe.session.user), direction="Vertex to Partner")
 	snooze(main)
+	from vertex_outreach.central.actions import close_covered
+
+	close_covered(main, _("SLA chased"))
 	return {"message": _("Chase recorded. It comes back in 3 days if they haven't signed.")}

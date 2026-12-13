@@ -462,6 +462,9 @@ def company_payload(id: str) -> dict:  # noqa: A002
 	from vertex_outreach.central.owner import is_manager
 
 	head = records[0]
+	checks = actions.company_items(groups[main])
+	if frappe.db.get_value(CONTACT, main, "next_step"):
+		checks = actions.without_covered(checks)  # beside a journey step, never a question it already asks
 	return {
 		"id": main,
 		"asked": id,
@@ -474,7 +477,7 @@ def company_payload(id: str) -> dict:  # noqa: A002
 		"profile": profile(head, records),
 		"contact_points": contact_points(records),
 		# open items as plain questions with the buttons that answer them (central/actions.py)
-		"checks": actions.company_items(groups[main]),
+		"checks": checks,
 		"attention": [m for m in lists.needing_attention() if m.get("lead") in groups[main]],
 		"teams": [{"team": t, "label": labels.get(t, t)} for t in labels],
 		"company": summary["company"],
