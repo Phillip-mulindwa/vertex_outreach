@@ -3531,3 +3531,20 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 	flex-wrap: wrap;
 	gap: 4px 14px;
 }
+
+/* search: likely duplicates folded under one result */
+.vertex-ui .vx-cs-similar {
+	font-size: 12px;
+	white-space: nowrap;
+}
+.vertex-ui .vx-cs-similar-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin-top: 2px;
+	font-size: 12px;
+}
+.vertex-ui .vx-cs-sim {
+	cursor: pointer;
+	text-decoration: underline;
+}

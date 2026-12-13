@@ -111,7 +111,7 @@ frappe.provide("vertex_outreach");
 		const $box = $(`<div class="vx-cs ${opts.compact ? "compact" : ""}" role="search">
 			<label class="sr-only" for="${id}">${__("Find a company")}</label>
 			<input id="${id}" type="search" class="vx-cs-input" autocomplete="off" spellcheck="false"
-				placeholder="${esc(opts.placeholder || __("Find a company: name, ID, email, WhatsApp or domain"))}"
+				placeholder="${esc(opts.placeholder || __("Find any company — name, email, number or website"))}"
 				role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list">
 			<div class="vx-cs-list" id="${id}-list" role="listbox" hidden></div>
 		</div>`).appendTo($parent);
@@ -145,6 +145,8 @@ frappe.provide("vertex_outreach");
 							: `<a class="vx-cs-item" role="option" id="${id}-o${i}" href="${vertex_outreach.company_url(r.id)}" data-i="${i}" aria-selected="false">
 							<span class="vx-cs-main"><b>${r.vertex_id ? `<span class="tn vx-id">${esc(r.vertex_id)}</span> ` : ""}${esc(r.company || __("(no company name)"))}</b>
 								<small>${esc([r.email, r.country].filter(Boolean).join(" · "))}</small></span>
+							${(r.similar || []).length ? `<span role="button" tabindex="0" class="vx-link vx-cs-similar" data-similar="${i}" title="${esc(r.similar.map((x) => [x.vertex_id, x.company, x.email].filter(Boolean).join(" ")).join("\n"))}">${esc(r.similar.length === 1 ? __("+1 similar record") : __("+{0} similar records", [r.similar.length]))}</span>
+							<span class="vx-cs-similar-list" hidden>${r.similar.map((x) => `<span role="link" tabindex="0" class="vx-cs-sim" data-sim="${esc(x.id)}">${x.vertex_id ? `<span class="tn vx-id">${esc(x.vertex_id)}</span> ` : ""}${esc(x.company || x.email || x.id)}</span>`).join("")}</span>` : ""}
 							<span class="vx-cs-side">${vertex_outreach.stage_pill(r.stage)}${vertex_outreach.whatsapp_badge(r)}${r.can_take ? ` <span role="button" tabindex="0" class="vx-btn sm ghost vx-cs-take" data-take="${esc(r.id)}">${__("Take")}</span>` : ""}
 								<small>${esc([r.owner_line, (r.also_met_by || []).length ? __("Also met by: {0}", [r.also_met_by.join(", ")]) : "", r.last_activity ? __("Last activity {0}", [vertex_outreach.ui.uk_date(r.last_activity)]) : ""].filter(Boolean).join(" · "))}</small></span>
 						</a>`
@@ -206,6 +208,21 @@ frappe.provide("vertex_outreach");
 			const lead = this.dataset.take;
 			close();
 			vertex_outreach.take_company(lead, (out) => out && out.taken && pick(lead));
+		});
+		// "+2 similar records": open the list under the result (never the result itself); each opens its record
+		$list.on("click keydown", ".vx-cs-similar", function (e) {
+			if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+			e.preventDefault();
+			e.stopPropagation();
+			const $l = $(this).siblings(".vx-cs-similar-list");
+			$l.prop("hidden", !$l.prop("hidden"));
+		});
+		$list.on("click keydown", ".vx-cs-sim", function (e) {
+			if (e.type === "keydown" && e.key !== "Enter") return;
+			e.preventDefault();
+			e.stopPropagation();
+			close();
+			pick(this.dataset.sim);
 		});
 		$list.on("click", ".vx-cs-item", function (e) {
 			e.preventDefault();

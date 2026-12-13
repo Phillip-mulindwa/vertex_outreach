@@ -278,8 +278,41 @@ def search(query: str | None = None, limit: int = MAX_RESULTS) -> dict:
 	others = [m for m in find("") if m not in info][:limit] if sc is not None else []
 	from vertex_outreach.central import status
 
-	out = {"query": query, "results": [info[m] for m in mains if m in info], "others": status.rows(others)}
+	results = group_similar([info[m] for m in mains if m in info])
+	out = {"query": query, "results": results, "others": status.rows(others)}
 	status.log_search(query, len(out["results"]) + len(out["others"]))
+	return out
+
+
+def group_similar(results: list[dict]) -> list[dict]:
+	"""Likely duplicates (not linked yet) as one result: records sharing a normalised name, a company email
+	domain or a WhatsApp number fold under the best match, as "+2 similar records" (live, 13 Dec)."""
+	if len(results) < 2:
+		return results
+	ids = [r["id"] for r in results]
+	keys = {r.name: r for r in frappe.get_all(CONTACT, filters={"name": ["in", ids]},
+		fields=["name", "organization_key", "domain", "whatsapp"])}
+
+	def marks(lead):
+		k = keys.get(lead) or {}
+		domain = (k.get("domain") or "").lower()
+		return {("name", k.get("organization_key")), ("phone", k.get("whatsapp")),
+			("domain", "" if company_groups.is_free_domain(domain) else domain)} - {
+			("name", None), ("name", ""), ("phone", None), ("phone", ""), ("domain", "")}
+
+	out, seen = [], {}
+	for r in results:
+		mine = marks(r["id"])
+		head = next((seen[m] for m in mine if m in seen), None)
+		if head is None:
+			r = {**r, "similar": []}
+			out.append(r)
+			head = r
+		else:
+			head["similar"].append({"id": r["id"], "vertex_id": r.get("vertex_id") or "", "company": r.get("company")
+				or "", "email": r.get("email") or ""})
+		for m in mine:
+			seen.setdefault(m, head)
 	return out
 
 
