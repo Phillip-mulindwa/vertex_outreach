@@ -224,8 +224,9 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
 - [x] 14 Width sweep (rules checked by test_width_sweep; no browser on the VM)
 - After deploy: migrate prints "Page access: ..." and "Finished companies: ..."; then open System health and
   check the scheduler reads On and the numbers check has a last run the next morning.
-- Hand-fixes done on live for item 1 were never sent ("[I will tell you]" placeholder): the patch makes them
-  unnecessary, but tell me what was changed by hand so nothing is doubled.
+- Live hand-fix for item 1 (13 Dec): roles added by hand to the Custom Roles on vertex-company (3er3og701u) and
+  check-leads (8eqv87osrl), VA Manager kept. The patch runs safely on top: it adds only roles still missing,
+  never removes one, never adds one twice (test_safe_on_top_of_the_hand_fix_done_on_live).
 
 ## For the inventory session
 - K4 drift: (1) inventory's team_label falls back to "<IT partner/lead>'s team" when Team.display_name is empty;

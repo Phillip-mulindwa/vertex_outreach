@@ -73,6 +73,28 @@ class TestPageAccess(FrappeTestCase):
 		self.assertTrue(self.check_everyone())
 		self.assertIn("check-leads", self.boot(self.users["pa-va"])[0], "the VA Manager keeps it")
 
+	def test_safe_on_top_of_the_hand_fix_done_on_live(self):
+		# live, 13 Dec: the two Custom Roles made for the VA Manager, with the roles added by hand
+		by_hand = {
+			"vertex-company": ["VA Manager", "Team Lead", "Daily Reporter", "Operations Director", "Outreach Manager",
+				"System Manager"],
+			"check-leads": ["VA Manager", "Outreach User", "Team Lead", "Daily Reporter", "Operations Director",
+				"Outreach Manager", "System Manager"],
+		}
+		names = {}
+		for page, roles in by_hand.items():
+			names[page] = frappe.get_doc({"doctype": "Custom Role", "page": page,
+				"roles": [{"role": r} for r in roles]}).insert(ignore_permissions=True).name
+		ensure_page_roles()
+		ensure_page_roles()
+		for page, roles in by_hand.items():
+			after = frappe.get_all("Has Role", filters={"parenttype": "Custom Role", "parent": names[page]},
+				pluck="role")
+			self.assertLessEqual(set(roles), set(after), f"{page}: nothing removed")
+			self.assertEqual(len(after), len(set(after)), f"{page}: no role twice")
+		self.assertEqual(ensure_page_roles(), [])
+		self.assertTrue(self.check_everyone())
+
 	def test_home_falls_back_when_the_page_is_closed(self):
 		frappe.get_doc({"doctype": "Custom Role", "page": "my-work", "roles": [{"role": "VA Manager"}]}).insert(
 			ignore_permissions=True)
