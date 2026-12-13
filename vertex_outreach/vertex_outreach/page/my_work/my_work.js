@@ -228,19 +228,25 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 			});
 	}
 
+	let pace = null;
 	function place_html(p) {
 		const zone = p.zone ? `<span class="vx-s-zone ${p.zone}" aria-hidden="true"></span>` : `<span class="vx-s-zone" aria-hidden="true"></span>`;
 		const progress = p.mine && p.progress && p.progress.length
 			? `<small>${p.progress.map((g) => esc(__("{0} {1} of {2}", [g.label, g.actual, g.target]))).join(" · ")}</small>`
 			: "";
+		// the compact race: a place badge (1st–4th), the zone colour, and only the own team's bar against the pace
+		const track = p.mine && p.percent != null
+			? `<span class="vx-s-race-track" aria-hidden="true"><i class="${esc(p.zone || "green")}" style="width:${p.percent}%"></i>${pace != null ? `<b style="left:${pace}%"></b>` : ""}</span>`
+			: "";
 		return `<li class="${p.mine ? "mine" : ""}" ${p.mine ? 'aria-current="true"' : ""}>
-			<b class="vx-s-pos">${esc(p.position_label)}</b>${zone}
-			<span class="vx-s-team">${esc(p.label)}${p.mine ? ` <em>${__("Your team")}</em>` : ""}${progress}</span>
+			<b class="vx-s-pos vx-place ${p.position && p.position <= 4 ? `p${p.position}` : ""}">${esc(p.position_label)}</b>${zone}
+			<span class="vx-s-team">${esc(p.label)}${p.mine ? ` <em>${__("Your team")}</em>` : ""}${progress}${track}</span>
 			${p.zone ? `<span class="sr-only">${esc(ZONE_TEXT[p.zone] || "")}</span>` : ""}
 		</li>`;
 	}
 
 	function standings_html(s) {
+		pace = s.pace;
 		if (!s.show) return `<p class="vx-s-empty vx-muted">${__("Standings start once goals are set")}</p>`;
 		const more = s.metrics
 			.map((m) => `<div class="vx-s-metric"><h3>${esc(m.label)}</h3><ol class="vx-s-places sm">${m.rows.map(place_html).join("")}</ol></div>`)

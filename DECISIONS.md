@@ -195,3 +195,13 @@ Choices made where the brief left room. One line each: decision — why.
   count. Inventory's Devices line is kept 30 s per person (inventory's summary costs ~0.4 s and has no hook
   into our cache). ~0.55–0.75 s, from 1.3–4.6 s.
 - My Work draws placeholders at once (no freeze) and asks for the To do alongside the page.
+
+## Race board (live, 13 Dec; built from the brief's summary, as the full race-board text never arrived)
+- Rows by place with 1st–4th badges (gold, silver, bronze, teal), the zone colouring each badge's ring; the pace
+  line and goal line as before. On an update rows slide to their new place and bars grow from where they were;
+  nothing moves for prefers-reduced-motion.
+- A daily goal is that number × the working days of the week or month, also when the day looked at is a
+  Saturday (it scaled to 0 before). Other goals scale by working days as before.
+- Today with nothing recorded by any team yet shows This week instead, with a line saying so.
+- My Work's card is a small race: every team's place badge and colour; only the person's own team has its bar
+  (against the pace mark) and numbers, as other teams' figures stay private to Operations.

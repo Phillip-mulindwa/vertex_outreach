@@ -40,6 +40,12 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		<div class="vx-race-foot"></div>
 	</section>`).appendTo($parent);
 
+	// 1st–4th as coloured badges (the zone colours the badge's ring), the rest a plain place
+	function badge(position, label, zone) {
+		const top = position && position <= 4 ? ` p${position}` : "";
+		return `<span class="vx-place${top} ${position ? esc(zone || "green") : "none"}" aria-hidden="true">${esc(label || "—")}</span>`;
+	}
+
 	// one metric's lane (the dashboard's tabs)
 	function metric_lane(r, data) {
 		const c = r.race[state.metric];
@@ -57,6 +63,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 			: "";
 		return `<div class="vx-lane expand ${r.mine ? "mine" : ""}" role="listitem" data-team="${esc(r.team)}"
 				tabindex="0" aria-haspopup="dialog" aria-label="${esc(label)}">
+				${badge(ranked ? c.position : null, ranked ? c.position_label : "—", zone)}
 				<div class="nm">${esc(name)}<small>${esc(c.text)}</small></div>
 				<div class="vx-track" aria-hidden="true">${track}</div>
 				<div class="sc tn">${ranked ? `${c.progress}<small>%</small>` : "—"}</div>
@@ -102,6 +109,7 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 			: "";
 		return `<div class="vx-lane expand ${r.mine ? "mine" : ""}" role="listitem" data-team="${esc(r.team)}"
 				tabindex="0" aria-haspopup="dialog" aria-label="${esc(label)}">
+				${badge(ranked ? r.position : null, ranked ? r.position_label : "—", zone)}
 				<div class="nm">${esc(name)}${r.mine ? ` <span class="sr-only">(${__("your team")})</span>` : ""}<small>${esc(figures || __("No goals this period"))}</small></div>
 				<div class="vx-track" aria-hidden="true">${track}</div>
 				<div class="sc tn">${ranked ? `${r.progress}<small>%</small>` : "—"}</div>
@@ -119,11 +127,16 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 					<small> · ${__("on your {0}", [__(me.basis)])}</small>`
 				: ""
 		).toggle(!!(opts.show_me && me));
-		$race.find(".vx-lanes").html(
+		const $lanes = $race.find(".vx-lanes");
+		const before = measure($lanes);
+		$lanes.html(
 			data.rows.length
 				? vertex_outreach.race_order(data.rows, opts.metric_tabs ? state.metric : null).map((r) => lane(r, data)).join("")
 				: `<div class="vx-race-empty">${__("No active teams.")}</div>`
 		);
+		if (state.animated) slide($lanes, before);
+		$race.find(".vx-race-note").remove();
+		if (data.fallback) $race.find(".vx-race-head").after(`<p class="vx-race-note">${esc(data.fallback.text)}</p>`);
 		$race.find(".vx-race-foot").html(`
 			<span><i style="width:2px;height:12px;background:rgba(255,255,255,.4)"></i>${__("Where teams should be by today")}</span>
 			<span><i style="width:10px;height:2px;background:repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 5px)"></i>${esc(GOAL_WORD[data.period])}</span>
@@ -135,6 +148,55 @@ vertex_outreach.race_panel = function ($parent, opts = {}) {
 		// one load animation (CSS skips it for prefers-reduced-motion)
 		$race.toggleClass("animate", !state.animated);
 		state.animated = true;
+	}
+
+	// Updates move: rows slide to their new place and bars grow from where they were (FLIP). Nothing moves for
+	// prefers-reduced-motion.
+	const still = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	function measure($lanes) {
+		const out = {};
+		$lanes.find(".vx-lane[data-team]").each(function () {
+			const fill = this.querySelector(".fill");
+			out[this.dataset.team] = { top: this.getBoundingClientRect().top, width: fill ? fill.style.width : null };
+		});
+		return out;
+	}
+	function slide($lanes, before) {
+		if (still()) return;
+		$lanes.find(".vx-lane[data-team]").each(function () {
+			const was = before[this.dataset.team];
+			if (!was) return;
+			const dy = was.top - this.getBoundingClientRect().top;
+			const fill = this.querySelector(".fill");
+			const pin = this.querySelector(".pin");
+			const width = fill ? fill.style.width : null;
+			const left = pin ? pin.style.left : null;
+			if (dy) {
+				this.style.transition = "none";
+				this.style.transform = `translateY(${dy}px)`;
+			}
+			if (fill && was.width != null && was.width !== width) {
+				fill.style.transition = "none";
+				fill.style.width = was.width;
+				if (pin) {
+					pin.style.transition = "none";
+					pin.style.left = `max(17px, ${was.width})`;
+				}
+			}
+			this.getBoundingClientRect(); // apply the starting point before moving
+			requestAnimationFrame(() => {
+				this.style.transition = "transform .5s ease";
+				this.style.transform = "";
+				if (fill) {
+					fill.style.transition = "width .6s ease";
+					fill.style.width = width;
+				}
+				if (pin) {
+					pin.style.transition = "left .6s ease";
+					pin.style.left = left;
+				}
+			});
+		});
 	}
 
 	$race.on("click keydown", ".vx-lane.expand", (e) => {

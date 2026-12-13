@@ -153,6 +153,10 @@ def scaled_target(goal, day: date, period: str) -> float:
 	target = flt(goal.target_value)
 	if goal.period == period:
 		return target
+	wanted_days = goals.working_days(*metrics.period_range(day, period))
+	if goal.period == "Day":
+		# a daily goal × the working days of the week or month (never 0 because `day` is a Saturday)
+		return target * wanted_days
 	own = goals.working_days(*metrics.period_range(day, goal.period))
 	wanted = goals.working_days(*metrics.period_range(day, period))
 	if not own:
@@ -427,9 +431,24 @@ def get_standings(period: str | None = None, date: str | None = None) -> dict:
 
 	def compute():
 		with metrics.shared_reads():
-			return for_viewer(build(day, period, viewer), viewer)
+			return for_viewer(with_quiet_fallback(day, period, viewer), viewer)
 
 	return metrics.cached(key, compute)
+
+
+def is_quiet(data: dict) -> bool:
+	"""Nothing recorded by any team in the period yet (a weekend, or early morning)."""
+	return not any(flt(cell.get("actual")) for r in data["rows"] for cell in (r.get("race") or {}).values())
+
+
+def with_quiet_fallback(day, period: str, viewer: str) -> dict:
+	"""Today's race with nothing in it yet shows This week instead, and says so (live, 13 Dec)."""
+	data = build(day, period, viewer)
+	if period == "Day" and is_quiet(data):
+		week = build(day, "Week", viewer)
+		week["fallback"] = {"from": "Day", "text": _("Nothing recorded yet today, so this is the week so far.")}
+		return week
+	return data
 
 
 def for_viewer(data: dict, viewer: str) -> dict:
@@ -487,6 +506,8 @@ def compact(data: dict) -> dict:
 		item = place(r)
 		if r["mine"]:
 			item["progress"] = progress
+			# the compact race: only the viewer's own team has a bar (how far along the week's goals)
+			item["percent"] = None if r.get("progress") is None else max(0, min(100, r["progress"]))
 		out_rows.append(item)
 	per_metric = []
 	for m in STANDING_METRICS:
@@ -505,6 +526,7 @@ def compact(data: dict) -> dict:
 		"to_date": data["to_date"],
 		"rows": out_rows,
 		"metrics": per_metric,
+		"pace": data.get("pace"),
 	}
 
 
