@@ -318,8 +318,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		const t = data.totals;
 		const base = Math.max(1, t.meetings_held, t.slas_signed, t.portal_given);
 		const w = (n) => (100 * n) / base;
-		const rate = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 		const n = data.signed_no_portal;
+		const j = data.journey || {};
 		const row = (label, metric, value, cls, note = "", extra = "") => `<div class="vx-jr">
 			<div class="l"><span>${label}</span><span>${num(metric, value, { cls: "tn" })}${extra}</span></div>
 			<div class="tr" role="img" aria-label="${esc(`${label}: ${value}`)}"><i class="${cls}" style="width:${w(value)}%"></i></div>
@@ -327,8 +327,8 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 		$body.find(".vx-journey-panel").html(`<div class="vx-ph"><div><h3>${__("Partner journey")}</h3><p>${__("From first meeting to portal access")}</p></div></div>
 			<div class="vx-journey">
 				${row(__("Meetings held"), "meetings_held", t.meetings_held, "vx-j-meet", "", ` <small class="vx-muted">${__("of")} ${num("meetings_booked", t.meetings_booked || 0, { cls: "tn", label: __("{0} booked", [t.meetings_booked || 0]) })}</small>`)}
-				${row(__("SLA signed"), "slas_signed", t.slas_signed, "vx-new", t.meetings_held ? __("{0}% of meetings led to a signed SLA", [rate(t.slas_signed, t.meetings_held)]) : "")}
-				${row(__("Portal active"), "portal_given", t.portal_given, "vx-second", t.slas_signed ? __("{0}% of signed companies have portal access", [rate(t.portal_given, t.slas_signed)]) : "")}
+				${row(__("SLA signed"), "slas_signed", t.slas_signed, "vx-new", j.sla_rate != null ? __("{0}% of meetings led to a signed SLA", [j.sla_rate]) : "")}
+				${row(__("Portal active"), "portal_given", t.portal_given, "vx-second", __("{0} portals given · {1} signed without portal", [j.portal_given || 0, j.signed_no_portal || 0]))}
 			</div>
 			${
 				n

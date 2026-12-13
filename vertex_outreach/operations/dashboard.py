@@ -207,6 +207,7 @@ def _build_payload(day, team, period, scope) -> dict:
 	sla = panels["sla_card"]
 	sla_left = max((sla["target"] or 0) - sla["actual"], 0)
 	prev_from, prev_to = metrics.period_range(from_date - timedelta(days=1), period)
+	no_portal = signed_without_portal(team, scope)
 	return {
 		"date": str(day),
 		"period": period,
@@ -240,7 +241,8 @@ def _build_payload(day, team, period, scope) -> dict:
 		"week": meetings_by_day(day, users),
 		"series": daily_series(day, period, users),
 		"sla_needed_per_day": math.ceil(sla_left / remaining_working_days(day, period)) if sla_left else 0,
-		"signed_no_portal": signed_without_portal(team, scope),
+		"signed_no_portal": no_portal,
+		"journey": metrics.journey_lines(metrics.total(rows), no_portal),
 	}
 
 

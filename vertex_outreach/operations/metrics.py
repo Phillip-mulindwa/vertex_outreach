@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 
 import frappe
-from frappe.utils import getdate
+from frappe.utils import cint, flt, getdate
 
 from vertex_outreach.meetings import DONE
 
@@ -434,6 +434,22 @@ def follow_up_rate(values: dict) -> int | None:
 def cache_key(*parts) -> str:
 	digest = hashlib.sha1(json.dumps(parts, default=str, sort_keys=True).encode()).hexdigest()
 	return f"{CACHE_PREFIX}:{digest}"
+
+
+def percent(part, whole) -> int:
+	"""A share as a whole percentage, never over 100 (a period's portals can follow SLAs signed earlier)."""
+	return 0 if not whole else max(0, min(100, round(100 * flt(part) / flt(whole))))
+
+
+def journey_lines(totals: dict, signed_no_portal: int) -> dict:
+	"""The Ops Dashboard's partner journey: counts, and percentages that are never over 100% (live, 13 Dec:
+	"Portal active 6 — 120%"). The portal line is counts: "6 portals given · 24 signed without portal"."""
+	held, signed, portal = (cint(totals.get(k)) for k in ("meetings_held", "slas_signed", "portal_given"))
+	return {
+		"sla_rate": percent(signed, held) if held else None,
+		"portal_given": portal,
+		"signed_no_portal": cint(signed_no_portal),
+	}
 
 
 def cached(key: str, compute):
