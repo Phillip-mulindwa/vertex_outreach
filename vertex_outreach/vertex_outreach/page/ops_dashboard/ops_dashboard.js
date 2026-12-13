@@ -555,7 +555,7 @@ frappe.pages["ops-dashboard"].on_page_load = function (wrapper) {
 			.map(
 				(t) => `<tr><th scope="row">${esc(t.label)}</th>${t.days
 					.map((x, i) => {
-						const title = `${t.label}, ${moment(c.days[i]).format("dddd D MMM")}: ${WORD[x.state]}${x.late_on ? ` (${moment(x.late_on).format("D MMM")})` : ""}${x.asked ? ` · ${__("Correction requested")}` : ""}`;
+						const title = `${t.label}, ${moment(c.days[i]).format("dddd D MMM")}: ${WORD[x.state]}${x.late_on ? ` (${ui.uk_date(x.late_on)})` : ""}${x.asked ? ` · ${__("Correction requested")}` : ""}`;
 						return `<td><button type="button" class="vx-cal-day ${CLS[x.state]}${x.asked ? " asked" : ""}" data-team="${esc(t.team)}" data-day="${esc(c.days[i])}" title="${esc(title)}" aria-label="${esc(title)}"></button></td>`;
 					})
 					.join("")}</tr>`

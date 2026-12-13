@@ -168,7 +168,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 							? __("Not sent · send it now")
 							: __("Not sent")
 						: x.late_on
-							? __("Sent late on {0} by {1}", [moment(x.late_on).format("D MMM"), x.by])
+							? __("Sent late on {0} by {1}", [ui.uk_date(x.late_on), x.by])
 							: __("Sent at {0} by {1}", [x.at, x.by]);
 				const asked = x.asked ? ` <span class="vx-pill warn">${__("Correction requested")}</span>` : "";
 				const dot = { on_time: "green", late: "amber", missing: "red" }[x.state];
