@@ -214,13 +214,22 @@ def steps_done(f: Facts) -> dict[str, bool]:
 	}
 
 
+# once the SLA is signed (or the portal is active) the steps before it are optional: never the next step, never
+# overdue or due today; the card shows them as quiet "Optional" ticks
+BEFORE_SIGNING = (STEP_EMAIL, STEP_WHATSAPP, STEP_SECOND, STEP_SLA_SENT)
+
+
+def is_optional(f: Facts, step: str) -> bool:
+	return step in OPTIONAL_STEPS or (step in BEFORE_SIGNING and (f.sla_signed or f.portal))
+
+
 def next_step(f: Facts, current_stage: str) -> str | None:
 	"""The next journey step to do, or None before a meeting, when done, or for a side state."""
 	if current_stage in SIDE_STATES or rank(current_stage) < rank(MET):
 		return None
 	done = steps_done(f)
 	for step in JOURNEY:
-		if step in OPTIONAL_STEPS or done[step]:
+		if is_optional(f, step) or done[step]:
 			continue
 		return step
 	return None

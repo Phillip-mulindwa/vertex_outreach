@@ -33,3 +33,4 @@ vertex_outreach.patches.v1_15.normalise_identity
 vertex_outreach.patches.v1_15.ensure_team_permissions
 vertex_outreach.patches.v1_15.team_leads_from_team
 vertex_outreach.patches.v1_16.page_roles_back
+vertex_outreach.patches.v1_16.finished_companies_off_todo

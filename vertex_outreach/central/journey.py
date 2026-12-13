@@ -59,7 +59,7 @@ def journeys(mains: list[str], day=None) -> dict[str, dict]:
 		out[main] = {
 			"stage": stage,
 			"whatsapp": bool(facts.whatsapp_group),
-			"steps": [{"step": s, "label": _(s), "done": bool(done[s]), "optional": s in L.OPTIONAL_STEPS}
+			"steps": [{"step": s, "label": _(s), "done": bool(done[s]), "optional": L.is_optional(facts, s)}
 				for s in L.JOURNEY] if L.rank(stage) >= L.rank(L.MET) and stage not in L.SIDE_STATES else [],
 			"next": {"step": step, "action": ACTIONS[step], "label": _(BUTTONS[step]),
 				"due": str(due) if due else None, "due_words": _(L.day_words(due, day)) if due else "",

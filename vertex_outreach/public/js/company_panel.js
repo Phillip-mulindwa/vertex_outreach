@@ -179,7 +179,7 @@ frappe.provide("vertex_outreach");
 	vertex_outreach.journey_html = function (j, can_work) {
 		if (!j || !(j.steps || []).length) return "";
 		const steps = j.steps
-			.map((s) => `<li class="${s.done ? "done" : ""}${s.optional ? " opt" : ""}${j.next && j.next.step === s.step ? " now" : ""}">${s.done ? "✓ " : ""}${esc(s.label)}</li>`)
+			.map((s) => `<li class="${s.done ? "done" : ""}${s.optional ? " opt" : ""}${j.next && j.next.step === s.step ? " now" : ""}">${s.done ? "✓ " : ""}${s.optional && !s.done ? esc(__("Optional: {0}", [s.label])) : esc(s.label)}</li>`)
 			.join("");
 		const n = j.next;
 		const due = n && n.due_words ? `<small class="${n.overdue ? "vx-bad" : "vx-muted"}">${n.overdue ? __("Overdue since {0}", [esc(n.due_words)]) : __("Due {0}", [esc(n.due_words)])}</small>` : "";
