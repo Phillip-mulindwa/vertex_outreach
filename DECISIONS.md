@@ -178,3 +178,9 @@ Choices made where the brief left room. One line each: decision — why.
   ownership question for Operations.
 - Merging, splitting, and taking a counted portal back are Operations only; a portal with a recorded win must be
   cancelled on the Wins page first.
+
+## Only actions that fit (live, 13 Dec)
+- A signed or portal-active company never offers Signed, SLA sent or Not interested (journey, To do card, SLA
+  question: "Yes, it is signed" only). Operations alone may record "Partner stopped working with us", under More,
+  with a reason: a new read-only Check partner_ended on Outreach Contact (additive, default 0) makes the stage
+  Declined; sla_status, wins and their credit stay as they were (P5). Undo (partner_back) clears it.

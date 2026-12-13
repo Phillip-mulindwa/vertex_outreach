@@ -183,12 +183,17 @@ frappe.provide("vertex_outreach");
 			.join("");
 		const n = j.next;
 		const due = n && n.due_words ? `<small class="${n.overdue ? "vx-bad" : "vx-muted"}">${n.overdue ? __("Overdue since {0}", [esc(n.due_words)]) : __("Due {0}", [esc(n.due_words)])}</small>` : "";
+		// only what fits: a signed partner is never "Not interested"; Operations may record that it stopped
+		// working with us, under More
+		const end = j.can_end ? `<details class="vx-chk-more"><summary>${__("More")}</summary><button type="button" class="vx-btn sm ghost" data-partner-ended="1">${__("Partner stopped working with us")}</button></details>` : "";
 		const btns =
 			can_work && n
 				? `<div class="vx-row-btns"><button type="button" class="vx-btn sm" data-next-step="${esc(n.step)}">${esc(n.label)}</button>
 					<button type="button" class="vx-btn sm ghost" data-snooze="1">${__("Snooze 3 days")}</button>
-					<button type="button" class="vx-btn sm ghost" data-not-interested="1">${__("Not interested")}</button></div>`
-				: "";
+					${j.signed ? "" : `<button type="button" class="vx-btn sm ghost" data-not-interested="1">${__("Not interested")}</button>`}${end}</div>`
+				: can_work && end
+					? `<div class="vx-row-btns">${end}</div>`
+					: "";
 		return `<div class="vx-jy">${vertex_outreach.whatsapp_badge({ stage: j.stage, whatsapp_group: j.whatsapp })}<ol class="vx-steps" aria-label="${__("Follow-up journey")}">${steps}</ol>${n ? `<p>${__("Next: {0}", [esc(n.label)])} ${due}</p>` : ""}${btns}</div>`;
 	};
 
@@ -225,6 +230,29 @@ frappe.provide("vertex_outreach");
 		$root.on("click", "[data-snooze]", function () {
 			lead = get_id(this);
 			if (lead) ui().busy(this, () => frappe.call({ method: J + "snooze", args: { lead } }).then(after));
+		});
+		$root.on("click", "[data-partner-ended]", function () {
+			const btn = this;
+			const id = get_id(btn);
+			if (!id) return;
+			frappe.prompt(
+				{ fieldname: "reason", fieldtype: "Small Text", label: __("Why did the partnership end?"), reqd: 1 },
+				(v) => {
+					lead = id;
+					ui().busy(btn, () =>
+						frappe.call({ method: J + "partner_stopped", args: { lead: id, reason: v.reason } }).then((r) => {
+							after(r);
+							const undo = $(`<button type="button" class="vx-link">${__("Undo")}</button>`).on("click", () =>
+								frappe.call({ method: J + "partner_back", args: { lead: id } }).then(after)
+							);
+							frappe.show_alert({ message: __("Recorded. You can undo it."), indicator: "orange" }, 10);
+							$(btn).closest(".vx-row-btns").empty().append(undo);
+						})
+					);
+				},
+				__("Partner stopped working with us"),
+				__("Save")
+			);
 		});
 		$root.on("click", "[data-not-interested]", function () {
 			const btn = this;

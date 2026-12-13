@@ -55,6 +55,7 @@
   "also_met_by",
   "conflict_settled_teams",
   "not_a_company",
+  "partner_ended",
   "team_sheet_source",
   "column_break_team_sheet",
   "sheet_meetings",
@@ -656,6 +657,14 @@
    "description": "Set by answering \"Not a company, hide it\" on Needs Checking. Hidden from every count, list and search; never deleted. Undo or \"It is a real partner\" brings it back."
   },
   {
+   "fieldname": "partner_ended",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Partner stopped working with us",
+   "read_only": 1,
+   "description": "Set by Operations (\"Partner stopped working with us\", with a reason and a Company Event). The company shows as Declined; its wins stay counted where they were won. Undo clears it."
+  },
+  {
    "fieldname": "team_sheet_source",
    "fieldtype": "Data",
    "label": "Team sheet source",
@@ -786,7 +795,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-11 16:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vertex Outreach",
  "name": "Outreach Contact",

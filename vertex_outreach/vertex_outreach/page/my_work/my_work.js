@@ -308,7 +308,7 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 		const ns = c.no_show
 			? `<div class="vx-td-line"><b>${__("No-show on {0}", [esc(ui.uk_date(c.no_show.date))])}</b>
 				<div class="vx-row-btns"><button type="button" class="vx-s-btn" data-td-rebook="${esc(c.id)}">${__("Rebooked")}</button>
-				<button type="button" class="vx-s-btn ghost" data-td-no="${esc(c.id)}">${__("Not interested")}</button>
+				${c.journey && c.journey.signed ? "" : `<button type="button" class="vx-s-btn ghost" data-td-no="${esc(c.id)}">${__("Not interested")}</button>`}
 				<button type="button" class="vx-s-btn ghost" data-td-later="${esc(c.id)}">${__("Try again later")}</button></div></div>`
 			: "";
 		const sla = c.sla_waiting

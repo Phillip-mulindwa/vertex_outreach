@@ -352,8 +352,8 @@ def buttons(kind: str, c, f, labels: dict, manager: bool, flav=None) -> list[dic
 
 	# only what still makes sense (E5): a signed company is never asked to send its SLA
 	if kind == SLA_UNCLEAR:
-		if f.get("signed"):
-			return [b(A.SIGNED), b(A.NOT_A_PROBLEM)]
+		if f.get("signed"):  # never "Signed" again on a signed company (live, 13 Dec)
+			return [b(A.ITS_RIGHT, "Yes, it is signed")]
 		return [b(A.SIGNED), b(A.SENT), b(A.NOT_SENT), b(A.NOT_A_PROBLEM)]
 	if kind == FOLLOW_UP:
 		first = {PORTAL_PENDING: [] if f.get("portal") else [b(A.PORTAL_GIVEN)],

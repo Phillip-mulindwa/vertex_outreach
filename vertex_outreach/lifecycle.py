@@ -117,6 +117,7 @@ class Facts:
 	merged: bool = False
 	not_a_company: bool = False
 	do_not_contact: bool = False
+	partner_ended: bool = False  # Operations: "Partner stopped working with us"
 	contacted_on: date | None = None  # last outbound contact
 	replied_on: date | None = None  # last inbound reply
 	meeting_booked: bool = False  # an upcoming meeting
@@ -177,6 +178,8 @@ def stage(f: Facts, stored: str | None = None) -> str:
 		return MERGED
 	if f.not_a_company:
 		return NOT_A_COMPANY
+	if f.partner_ended:
+		return DECLINED  # only Operations sets it, with a reason; its wins stay counted
 	derived = path_stage(f)
 	floor = stored if stored in MAIN_PATH else None
 	on_path = furthest(derived, floor)

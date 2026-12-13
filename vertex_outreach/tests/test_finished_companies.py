@@ -49,3 +49,50 @@ class TestFinishedCompanies(RecomputeTestCase):
 		self.assertEqual(self.status(follow), "Resolved")
 		self.assertNotIn(self.head().todo_group, (L.OVERDUE, L.DUE_TODAY))
 		patch.execute()  # again: nothing breaks
+
+
+class TestValidActionsOnly(RecomputeTestCase):
+	"""A signed or portal-active company never offers Signed, SLA sent or Not interested; Operations may record
+	that the partner stopped working with us, under More, with a reason, and undo it."""
+
+	def signed(self):
+		self.held()
+		frappe.db.set_value(CONTACT, self.oak, "sla_status", "Signed")
+		recompute.recompute_company(self.oak)
+
+	def test_the_buttons_a_signed_company_gets(self):
+		from vertex_outreach.central import actions as X
+		from vertex_outreach.central import journey as J
+		from vertex_outreach.operations import panel
+
+		self.signed()
+		j = self.as_user(self.tess, J.journey, self.oak)
+		self.assertTrue(j["signed"])
+		self.assertFalse(j["can_end"], "a team can't end a partnership")
+		self.assertTrue(self.as_user(self.dina, J.journey, self.oak)["can_end"])
+		head = panel._head(self.oak)
+		acts = self.as_user(self.dina, panel.actions_for, head)
+		self.assertNotIn(panel.SLA_SIGNED, acts)
+		self.assertNotIn(panel.SLA_SENT, acts)
+		sla = self.item(lead=self.oak)
+		item = next(i for i in self.as_user(self.dina, X.describe, X.open_rows(leads=[self.oak]), self.dina)
+			if i["name"] == sla)
+		self.assertNotIn("signed", [b["action"] for b in item["buttons"]])
+		self.assertNotIn("sent", [b["action"] for b in item["buttons"]])
+		self.assertRaises(frappe.ValidationError, self.as_user, self.tess, J.not_interested, self.oak)
+		js = (frappe.get_app_path("vertex_outreach", "public", "js", "company_panel.js"))
+		self.assertIn('j.signed ? "" :', open(js).read())
+
+	def test_partner_stopped_working_with_us(self):
+		from vertex_outreach.central import journey as J
+
+		self.signed()
+		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, J.partner_stopped, self.oak, "gone")
+		self.assertRaises(frappe.ValidationError, self.as_user, self.dina, J.partner_stopped, self.oak, "")
+		self.as_user(self.dina, J.partner_stopped, self.oak, "They closed their agency")
+		self.assertEqual(self.head().lifecycle_stage, L.DECLINED)
+		self.assertTrue(frappe.db.exists("Company Event", {"lead": self.oak,
+			"event_type": "Partner stopped working with us", "reason": "They closed their agency"}))
+		self.assertEqual(frappe.db.get_value(CONTACT, self.oak, "sla_status"), "Signed", "history kept")
+		self.as_user(self.dina, J.partner_back, self.oak)
+		self.assertEqual(self.head().lifecycle_stage, L.SLA_SIGNED)

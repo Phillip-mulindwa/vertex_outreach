@@ -49,7 +49,10 @@ def journeys(mains: list[str], day=None) -> dict[str, dict]:
 	for these companies, in the same handful of queries recompute uses."""
 	from vertex_outreach.central.recompute import gather, today
 
+	from vertex_outreach.central.owner import is_manager
+
 	day = day or today()
+	manager = is_manager()
 	out = {}
 	for main, (facts, head) in gather(mains, day).items():
 		stage = L.stage(facts, head.lifecycle_stage)
@@ -65,6 +68,11 @@ def journeys(mains: list[str], day=None) -> dict[str, dict]:
 				"due": str(due) if due else None, "due_words": _(L.day_words(due, day)) if due else "",
 				"overdue": bool(due and due < day)} if step else None,
 			"snoozed_until": str(head.snoozed_until) if head.get("snoozed_until") else None,
+			# only actions that fit (live, 13 Dec): a signed partner is never "Not interested"; only Operations
+			# can record that it stopped working with us, under More
+			"signed": L.rank(stage) >= L.rank(L.SLA_SIGNED) and stage not in L.SIDE_STATES,
+			"can_end": manager and L.rank(stage) >= L.rank(L.SLA_SIGNED) and stage not in L.SIDE_STATES,
+			"ended": bool(facts.partner_ended),
 		}
 	return out
 
@@ -219,6 +227,49 @@ def not_interested(lead: str, note: str | None = None) -> dict:
 		direction="Partner to Vertex")
 	recompute_company(main)
 	return {"message": _("{0} marked not interested.").format(head.organization or main)}
+
+
+@frappe.whitelist(methods=["POST"])
+def partner_stopped(lead: str, reason: str | None = None) -> dict:
+	"""Operations: a signed partner stopped working with us. The company shows as Declined from now on; the
+	wins stay counted where and when they were won (P5). A reason is needed; Undo (partner_back) clears it."""
+	from vertex_outreach.central.owner import is_manager, log_event
+	from vertex_outreach.central.recompute import recompute_company
+
+	if not is_manager():
+		raise frappe.PermissionError(_("Only Operations can record that a partner stopped working with us."))
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("Say why the partnership ended."), title=_("Reason needed"))
+	main = company_groups.main_of(lead) or lead
+	head = frappe.db.get_value(CONTACT, main, ["organization", "lifecycle_stage", "partner_ended"], as_dict=True)
+	if not head:
+		raise frappe.DoesNotExistError(_("This company isn't in the system."))
+	if head.partner_ended:
+		return {"message": _("Already recorded.")}
+	frappe.db.set_value(CONTACT, main, "partner_ended", 1, update_modified=False)
+	log_event(main, "Partner stopped working with us", _("{0} → Declined").format(head.lifecycle_stage or ""),
+		reason)
+	recompute_company(main)
+	return {"message": _("{0}: recorded as no longer working with us.").format(head.organization or main),
+		"undo": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def partner_back(lead: str) -> dict:
+	"""Operations: undo "Partner stopped working with us" (or the partner came back)."""
+	from vertex_outreach.central.owner import is_manager, log_event
+	from vertex_outreach.central.recompute import recompute_company
+
+	if not is_manager():
+		raise frappe.PermissionError(_("Only Operations can change this."))
+	main = company_groups.main_of(lead) or lead
+	if not frappe.db.get_value(CONTACT, main, "partner_ended"):
+		return {"message": _("Nothing to undo.")}
+	frappe.db.set_value(CONTACT, main, {"partner_ended": 0, "lifecycle_stage": None}, update_modified=False)
+	log_event(main, "Partner working with us again", _("Partner stopped working with us: undone"))
+	recompute_company(main)
+	return {"message": _("Undone: a partner again.")}
 
 
 MET_ONWARDS = (L.MET, L.FOLLOWING_UP, L.SLA_SENT, L.SLA_SIGNED, L.PORTAL_ACTIVE)

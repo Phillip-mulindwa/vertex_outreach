@@ -42,6 +42,7 @@ COUNTED_WIN = ("`removed_from_source` = 0 and ifnull(`duplicate_of`, '') = '' "
 	"and ifnull(`review_status`, '') not in ('Rejected', 'Superseded', 'Cancelled')")
 DERIVED = ("lifecycle_stage", "next_step", "next_step_due", "todo_group", "whatsapp_group", "responding", "met_on")
 HEAD_FIELDS = ("name", "company_group", "company_status", "sla_status", "portal_status", "not_a_company", "status",
+	"partner_ended",
 	"email", "replied_on", "last_contacted_on", "sla_first_sent", "sla_last_sent", "snoozed_until", "owner_type",
 	"owner_team", *DERIVED)
 
@@ -88,7 +89,8 @@ def gather(mains: list[str], day: date | None = None) -> dict[str, tuple[L.Facts
 		main_of[m.name] = m.company_group
 	records = _sql_in(main_of)
 	f = {name: L.Facts(company_status=h.company_status, merged=bool(h.company_group),
-		not_a_company=bool(h.not_a_company), snoozed_until=_d(h.snoozed_until)) for name, h in heads.items()}
+		not_a_company=bool(h.not_a_company), partner_ended=bool(h.get("partner_ended")),
+		snoozed_until=_d(h.snoozed_until)) for name, h in heads.items()}
 
 	emails = defaultdict(set)
 	for row in [*heads.values(), *member_rows]:
