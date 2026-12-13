@@ -154,3 +154,41 @@ class TestChips(TestTodo):
 		self.assertIsNone(card["no_show"])
 		js = (frappe.get_app_path("vertex_outreach", "vertex_outreach", "page", "my_work", "my_work.js"))
 		self.assertIn('c.hide_step ? "" :', open(js).read())
+
+
+class TestSpeed(TestTodo):
+	"""Live, 13 Dec: get_todo took 1.34 s (two queries per item). The number of queries no longer grows with
+	the number of items, and My Work asks for the To do alongside the page."""
+
+	def queries(self, fn):
+		count = [0]
+		real = frappe.db.sql
+
+		def counting(*args, **kwargs):
+			count[0] += 1
+			return real(*args, **kwargs)
+
+		frappe.db.sql = counting
+		try:
+			self.as_user(self.tess, fn)
+		finally:
+			frappe.db.sql = real
+		return count[0]
+
+	def test_queries_do_not_grow_with_the_items(self):
+		def companies(n, start):
+			for i in range(start, start + n):
+				lead = frappe.get_doc({"doctype": CONTACT, "organization": f"Speed Co {i}",
+					"email": f"s{i}@speed-vo.example", "owner_type": "Team", "owner_team": "Team 1",
+					"owner_basis": "Assigned"}).insert(ignore_permissions=True).name
+				self.item(lead=lead, kind="Data problem", problem="Country is missing", severity="Low")
+
+		companies(5, 0)
+		few = self.queries(todo.get_todo)
+		companies(20, 5)
+		many = self.queries(todo.get_todo)
+		self.assertLessEqual(many, few + 3, (few, many))
+		js = (frappe.get_app_path("vertex_outreach", "vertex_outreach", "page", "my_work", "my_work.js"))
+		text = open(js).read()
+		self.assertIn("const todo = first ? fetch_todo()", text)
+		self.assertNotIn('call("get_home", {}, { freeze', text)

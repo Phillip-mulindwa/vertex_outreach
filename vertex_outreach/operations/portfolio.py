@@ -369,8 +369,16 @@ def my_portfolio() -> dict | None:
 	if not owners:
 		return None
 	day = goals.london_today()
+	if frappe.flags.in_test:  # the cache outlives a test's rollback
+		return _my_portfolio(owners, day)
+	# the same for everyone who sees these teams; kept 30 s and cleared by any change (metrics.clear_cache)
+	key = f"{metrics.CACHE_PREFIX}|my_portfolio|{'|'.join(owners)}|{day}|{frappe.local.lang}"
+	return metrics.cached(key, lambda: _my_portfolio(owners, day))
+
+
+def _my_portfolio(owners: list[str], day) -> dict:
 	rows = metrics.portfolio_companies(owners, day)
-	counts = metrics.portfolio(owners, day)
+	counts = metrics.portfolio(owners, day, rows)
 	card = counts[owners[0]] if len(owners) == 1 else counts[metrics.TOTAL_KEY]
 	return {
 		"owner": owners[0] if len(owners) == 1 else TOTAL,

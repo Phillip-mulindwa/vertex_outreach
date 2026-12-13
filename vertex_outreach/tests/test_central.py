@@ -471,8 +471,10 @@ class TestScope(CentralTestCase):
 		self.assertEqual(self.as_user(self.tess, C.search, "CMP-90004")["results"], [])
 		self.assertEqual(self.as_user(self.tess, C.search, "MTG-90005")["results"][0]["vertex_id"], "CMP-90001")
 		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, C.get_company, date_palm)
-		work = self.as_user(self.tess, quick.team_work, self.tess)
-		self.assertEqual({c["company_vertex_id"] for c in work["checks"]}, {"CMP-90001"})
+		from vertex_outreach.central import actions as X
+
+		mine = self.as_user(self.tess, X.get_my_answers)["items"]
+		self.assertEqual({c["company_vertex_id"] for c in mine}, {"CMP-90001"})
 		other_team = frappe.db.get_value(CHECK, {"vertex_id": "DQI-90001"})
 		self.assertRaises(frappe.PermissionError, self.as_user, self.tess, lists.resolve_check, other_team,
 			"Resolved", "done")
@@ -489,7 +491,9 @@ class TestScope(CentralTestCase):
 		self.assertEqual(page["vertex_id"], "CMP-90001")
 		self.assertTrue(page["owner_line"].startswith("Owned by"))
 		self.assertEqual(page["owner_kind"], "met")
-		self.assertEqual([c["vertex_id"] for c in page["checks"]][:1], ["FUP-90001"])  # High first
+		# the follow-up is the journey step's question (one question per thing), so the data check comes first
+		self.assertNotIn("FUP-90001", [c["vertex_id"] for c in page["checks"]])
+		self.assertEqual([c["vertex_id"] for c in page["checks"]][:1], ["DQI-90002"])
 		self.assertTrue(page["profile"]["provenance"]["imported"])
 		self.assertEqual(page["profile"]["sla"]["sent_by"], "Legal")
 		self.assertTrue(page["can"]["change_owner"])

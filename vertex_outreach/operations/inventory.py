@@ -128,5 +128,17 @@ def team_line_from(data: dict | None) -> dict | None:
 	return {"text": " · ".join(parts), "missing": missing, "url": f"/app/{TEAM_KIT_PAGE}"}
 
 
+LINE_SECONDS = 30
+
+
 def team_line() -> dict | None:
-	return team_line_from(summary())
+	"""My Work's one Devices line. Inventory's summary takes ~0.4 s on the live data, so it is kept 30 s per
+	person (a change in inventory shows within 30 s; inventory has no hook into our cache)."""
+	if frappe.flags.in_test:
+		return team_line_from(summary())
+	key = f"vo_inventory_line|{frappe.session.user}|{frappe.local.lang}"
+	hit = frappe.cache.get_value(key, expires=True)
+	if hit is None:
+		hit = {"line": team_line_from(summary())}
+		frappe.cache.set_value(key, hit, expires_in_sec=LINE_SECONDS)
+	return hit["line"]

@@ -678,10 +678,10 @@ def next_action(c: dict) -> str:
 	return _("Follow up")
 
 
-def portfolio(owners: list[str] | None = None, day=None) -> dict:
+def portfolio(owners: list[str] | None = None, day=None, rows: list[dict] | None = None) -> dict:
 	"""{owner: {card: count, "today": {card: count}}} for every owner with a company (and the
-	given owners even without one), plus "total"."""
-	rows = portfolio_companies(owners, day)
+	given owners even without one), plus "total". rows: portfolio_companies already read."""
+	rows = portfolio_companies(owners, day) if rows is None else rows
 	cards = (OWNED, *BUCKETS)
 
 	def blank():

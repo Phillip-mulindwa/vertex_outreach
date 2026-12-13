@@ -355,11 +355,14 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	}
 
 	// Load (or refresh in place) the To do: same filter, same number shown, so nothing jumps
-	function load_todo() {
+	function fetch_todo() {
+		return frappe.call({ method: T + "get_todo", args: { chip: state.todo_chip || "", start: 0, limit: state.todo_shown }, type: "GET" });
+	}
+	// pending: a request already on its way (the first load asks for the To do alongside the page)
+	function load_todo(pending) {
 		const $box = $main.find(".vx-s-todo");
 		if (!$box.length) return Promise.resolve();
-		return frappe
-			.call({ method: T + "get_todo", args: { chip: state.todo_chip || "", start: 0, limit: state.todo_shown }, type: "GET" })
+		return (pending || fetch_todo())
 			.then((r) => {
 				const t = r && r.message;
 				if (!t || t.operations) return $box.remove();
@@ -375,11 +378,11 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	$main.on("click", "[data-td-chip]", function () {
 		state.todo_chip = this.dataset.tdChip || null;
 		state.todo_shown = ANSWERS_PAGE;
-		ui.busy(this, load_todo);
+		ui.busy(this, () => load_todo());
 	});
 	$main.on("click", "[data-td-more]", function () {
 		state.todo_shown += ANSWERS_PAGE;
-		ui.busy(this, load_todo);
+		ui.busy(this, () => load_todo());
 	});
 	const todo_card = (id) => ((state.todo && state.todo.cards) || []).find((c) => c.id === id) || {};
 	const J = "vertex_outreach.central.journey.";
@@ -1025,13 +1028,18 @@ frappe.pages["my-work"].on_page_load = function (wrapper) {
 	// Loading
 	// -------
 
+	// never a grey screen: the page shows at once with placeholders, and each part fills in as it arrives
 	function load() {
-		call("get_home", {}, { freeze: !state.home }).then((d) => {
+		const first = !state.home;
+		if (first) $main.html(`<div class="vx-s-loading" aria-busy="true">${ui.skeleton(2)}${ui.skeleton(4)}</div>`);
+		// the To do is asked for at the same time as the page, not after it
+		const todo = first ? fetch_todo().catch(() => null) : null;
+		call("get_home", {}).then((d) => {
 			if (!d) return;
 			state.home = d;
 			vertex_outreach.live.around($main, render_home);
 			load_standings();
-			load_todo();
+			load_todo(todo);
 			load_past();
 		});
 	}

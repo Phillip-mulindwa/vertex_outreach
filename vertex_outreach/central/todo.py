@@ -141,7 +141,8 @@ def cards_for(teams: list[str], day=None, user: str | None = None) -> list[dict]
 	if shows:
 		from vertex_outreach import company_groups
 
-		main_of = {s.lead: company_groups.main_of(s.lead) or s.lead for s in shows if s.lead}
+		groups = company_groups.mains_of([s.lead for s in shows if s.lead])
+		main_of = {s.lead: groups.get(s.lead) or s.lead for s in shows if s.lead}
 		later = frappe.db.sql("""select `lead`, max(`meeting_date`) from `tabMeeting Log`
 			where `lead` in %(l)s and `status` in ('Done', 'Upcoming') and `removed_from_source` = 0
 			group by `lead`""", {"l": tuple(main_of) or ("",)})
@@ -185,6 +186,24 @@ def cards_for(teams: list[str], day=None, user: str | None = None) -> list[dict]
 	return out
 
 
+CARDS_SECONDS = 30
+
+
+def cached_cards(teams: list[str]) -> list[dict]:
+	"""cards_for, kept 30 s per person (their buttons depend on who they are) and dropped the moment any company
+	changes (changes.bump_todo): a To do of ~300 companies costs ~300 ms to work out (P11)."""
+	from vertex_outreach.central.changes import todo_gen
+
+	if frappe.flags.in_test:
+		return cards_for(teams)
+	key = f"vo_todo_cards|{todo_gen()}|{frappe.session.user}|{'|'.join(sorted(teams))}"
+	hit = frappe.cache.get_value(key, expires=True)
+	if hit is None:
+		hit = cards_for(teams)
+		frappe.cache.set_value(key, hit, expires_in_sec=CARDS_SECONDS)
+	return [dict(c) for c in hit]
+
+
 @frappe.whitelist()
 def get_todo(chip: str | None = None, start: int | str = 0, limit: int | str = PAGE) -> dict:
 	"""One page of the To do: {"cards", "total", "counts": {chip: n}, "chips": [...], "chip", "start", "more"}."""
@@ -197,7 +216,7 @@ def get_todo(chip: str | None = None, start: int | str = 0, limit: int | str = P
 	teams = A._scope_teams()
 	if teams is None:
 		return {"operations": True, "cards": [], "total": 0, "counts": {}, "chips": []}
-	all_cards = cards_for(teams)
+	all_cards = cached_cards(teams)
 	counts = {k: sum(1 for c in all_cards if k in c["chips"]) for k in CHIPS}
 	chip = chip if chip in CHIPS else None
 	shown = [c for c in all_cards if chip in c["chips"]] if chip else all_cards

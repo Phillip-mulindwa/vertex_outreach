@@ -424,16 +424,26 @@ def candidate_teams(c, f) -> list[str]:
 	return list(dict.fromkeys([*named, *met]))[:4]
 
 
-def can_answer(c, user: str | None = None) -> bool:
+def can_answer(c, user: str | None = None, mine: set | None = None) -> bool:
+	"""`mine`: the person's teams, worked out once by the caller for a whole list (my_teams costs queries)."""
 	if is_manager(user):
 		return True
 	if item_type(c) in OPERATIONS_TYPES:
 		return False
 	from vertex_outreach.operations.panel import is_va_reader, my_teams
 
-	if is_va_reader(user):
-		return False
-	return bool(c.get("owner_team") and c.owner_team in my_teams(user))
+	if mine is None:
+		if is_va_reader(user):
+			return False
+		mine = my_teams(user)
+	return bool(c.get("owner_team") and c.owner_team in mine)
+
+
+def answering_teams(user: str | None = None) -> set:
+	"""The teams whose items the person may answer (empty for the read-only VA Manager)."""
+	from vertex_outreach.operations.panel import is_va_reader, my_teams
+
+	return set() if is_va_reader(user) else my_teams(user)
 
 
 # One question per thing: the journey's next step (follow-up email, WhatsApp group, SLA sent, chased, signed)
@@ -477,16 +487,18 @@ def describe(rows: list, user: str | None = None) -> list[dict]:
 	"""Each open item as a question with its buttons, highest severity first, then oldest."""
 	if not rows:
 		return []
-	mains = {r.name: company_groups.main_of(r.lead) or r.lead for r in rows if r.get("lead")}
+	groups = company_groups.mains_of([r.lead for r in rows if r.get("lead")])  # one query for the whole list
+	mains = {r.name: groups.get(r.lead) or r.lead for r in rows if r.get("lead")}
 	known = facts(list(mains.values()))
 	labels = _labels()
 	manager = is_manager(user)
+	teams_of_user = None if manager else answering_teams(user)
 	out = []
 	for r in rows:
 		f = known.get(mains.get(r.name)) or frappe._dict()
 		kind = item_type(r)
 		flav = flavour(r, f) if kind == FOLLOW_UP else None
-		mine = can_answer(r, user)
+		mine = can_answer(r, user, teams_of_user)
 		out.append({
 			"name": r.name,
 			"type": kind,

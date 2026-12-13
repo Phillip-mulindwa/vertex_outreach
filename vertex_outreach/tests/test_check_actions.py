@@ -183,7 +183,8 @@ class TestWhereTheyShow(ChecksTestCase):
 		a, b = self.item(severity="Low"), self.item(kind="Follow-up", problem="No follow-up", severity="High")
 		work = self.as_user(self.tess, quick.get_home)["work"]
 		self.assertEqual(work["checks_count"], 2)
-		self.assertEqual([c["name"] for c in work["checks"]], [b, a])  # highest severity first
+		mine = [i["name"] for i in self.as_user(self.tess, X.get_my_answers)["items"]]
+		self.assertEqual(mine, [b, a])  # highest severity first
 		self.answer(self.tess, a, "not_a_problem")
 		self.assertEqual(self.as_user(self.tess, quick.get_home)["work"]["checks_count"], 1)
 

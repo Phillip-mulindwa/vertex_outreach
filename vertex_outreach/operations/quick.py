@@ -100,6 +100,12 @@ def _devices_line(user: str) -> dict | None:
 @frappe.whitelist()
 def get_home() -> dict:
 	only_for(roles())
+	# one read of each shared figure (team names, goals, totals) for the whole page (P11)
+	with metrics.shared_reads():
+		return _home()
+
+
+def _home() -> dict:
 	user = frappe.session.user
 	day = goals.london_today()
 	from vertex_outreach.operations.dashboard import first_report_times, sent_by
@@ -167,13 +173,11 @@ def team_work(user: str) -> dict | None:
 		return None
 	from vertex_outreach.central import actions
 
-	# "Needs your answer": the team's open items as plain questions, highest severity first
-	checks = actions.team_items(teams, user)
+	# the questions themselves are on the To do (central/todo.py, its own call): here only how many, cheaply
 	return {
 		"attention": lists.needing_attention(teams),
 		"from_pool": pool.assigned_to_teams(teams),
-		"checks": checks[:100],
-		"checks_count": len(checks),
+		"checks_count": actions.answer_count(user),
 	}
 
 

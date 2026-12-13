@@ -184,3 +184,14 @@ Choices made where the brief left room. One line each: decision — why.
   question: "Yes, it is signed" only). Operations alone may record "Partner stopped working with us", under More,
   with a reason: a new read-only Check partner_ended on Outreach Contact (additive, default 0) makes the stage
   Declined; sla_status, wins and their credit stay as they were (P5). Undo (partner_back) clears it.
+
+## My Work speed (live, 13 Dec)
+- get_todo was 1.34 s live (5.8 s on the live copy): the person's teams were looked up per item and each item's
+  main record read one by one. Both are read once per list now; the card list is also kept 30 s per person and
+  dropped the moment any company changes (changes.bump_todo moves a generation on). Live copy, Dorothy: ~0.2 s
+  cold, ~0.03–0.05 s cached.
+- get_home shares one read of each figure (metrics.shared_reads), reads the portfolio once (and keeps it 30 s,
+  cleared by any change), and no longer builds the full "Needs your answer" list (the To do has it): only its
+  count. Inventory's Devices line is kept 30 s per person (inventory's summary costs ~0.4 s and has no hook
+  into our cache). ~0.55–0.75 s, from 1.3–4.6 s.
+- My Work draws placeholders at once (no freeze) and asks for the To do alongside the page.

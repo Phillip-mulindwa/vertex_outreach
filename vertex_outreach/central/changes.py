@@ -56,6 +56,7 @@ def touch(lead: str | None, what: str = "", recompute: bool = True):
 		frappe.db.after_commit.add(_after_commit)
 		frappe.db.after_rollback.add(_forget)
 	metrics.clear_cache()
+	bump_todo()
 	main = company_groups.main_of(lead) or lead
 	clear_panel(main)
 	if lead != main:
@@ -77,9 +78,29 @@ def _after_commit():
 	if not changed:
 		return
 	metrics.clear_cache()
+	bump_todo()
 	for main in changed:
 		clear_panel(main)
 	notify(changed)
+
+
+TODO_GEN = "vo_todo_gen"
+
+
+def bump_todo():
+	"""Every cached To do (central/todo.py) is stale from now: any change to any company moves the generation
+	on, so the next request works the cards out again (P3)."""
+	try:
+		frappe.cache.incrby(TODO_GEN, 1)
+	except Exception:
+		frappe.cache.delete_value(TODO_GEN)
+
+
+def todo_gen() -> int:
+	try:
+		return int(frappe.cache.get(TODO_GEN) or 0)
+	except Exception:
+		return 0
 
 
 def notify(changed: dict[str, set]):
