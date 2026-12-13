@@ -13,11 +13,25 @@ frappe.provide("vertex_outreach");
 	const PILL = { High: "miss", Medium: "warn", Low: "off" };
 	const UNDO_MS = 10 * 60 * 1000;
 
+	// the real fixes first; "Resolve with a note" and "Not a problem" only under More
 	vertex_outreach.check_buttons_html = function (item) {
-		return `<div class="vx-chk-acts" role="group" aria-label="${esc(item.question)}">${(item.buttons || [])
-			.map((b, n) => `<button type="button" class="vx-s-btn ${n ? "ghost" : ""}" data-chk="${esc(item.name)}" data-chk-act="${esc(b.action)}" data-value="${esc(b.value || "")}">${esc(b.label)}</button>`)
-			.join("")}</div>`;
+		const btn = (b, cls) => `<button type="button" class="vx-s-btn ${cls}" data-chk="${esc(item.name)}" data-chk-act="${esc(b.action)}" data-value="${esc(b.value || "")}">${esc(b.label)}</button>`;
+		const all = item.buttons || [];
+		const main = all.filter((b) => !b.more);
+		const more = all.filter((b) => b.more);
+		return `<div class="vx-chk-acts" role="group" aria-label="${esc(item.question)}">${main.map((b, n) => btn(b, n ? "ghost" : "")).join("")}${
+			more.length ? `<details class="vx-chk-more"><summary>${__("More")}</summary>${more.map((b) => btn(b, "ghost")).join("")}</details>` : ""
+		}</div>`;
 	};
+
+	// a possible duplicate: both records side by side, so "Same company" is an informed click
+	function pair_html(item) {
+		if (!(item.pair || []).length) return "";
+		const row = (label, key) => `<tr><th>${esc(label)}</th>${item.pair.map((p) => `<td>${esc(p[key] || "—")}</td>`).join("")}</tr>`;
+		return `<table class="vx-chk-pair"><thead><tr><th></th>${item.pair
+			.map((p) => `<th>${vertex_outreach.company_link(p.organization || p.vertex_id, p.name)} <small class="vx-muted">${esc(p.vertex_id || p.name)}</small></th>`)
+			.join("")}</tr></thead><tbody>${row(__("Email"), "email")}${row(__("WhatsApp"), "whatsapp")}${row(__("Country"), "country")}${row(__("Owner"), "owner_label")}${row(__("Status"), "company_status")}</tbody></table>`;
+	}
 
 	// One card. opts.company: show the company name (off inside the company panel)
 	vertex_outreach.check_card_html = function (item, opts = {}) {
@@ -29,7 +43,8 @@ frappe.provide("vertex_outreach");
 				${company}
 				${item.problem && item.problem !== item.question ? `<small class="vx-muted">${esc(item.problem)}</small>` : ""}
 				${item.evidence ? `<small class="vx-muted">${esc(item.evidence)}</small>` : ""}
-				${item.recommended ? `<small>${esc(__("Suggested: {0}", [item.recommended]))}</small>` : ""}
+				${pair_html(item)}
+				${item.recommended ? `<small>${esc(item.fix === "policy" ? __("The rule: {0}", [item.recommended]) : __("Suggested: {0}", [item.recommended]))}</small>` : ""}
 				${(item.buttons || []).length ? vertex_outreach.check_buttons_html(item) : ""}
 			</div></li>`;
 	};
@@ -84,6 +99,29 @@ frappe.provide("vertex_outreach");
 			if (action === "edit") return item.id && vertex_outreach.edit_company(item.id, () => reload && reload());
 			if (action === "resolve") {
 				return frappe.prompt({ fieldname: "note", fieldtype: "Small Text", label: __("How was it resolved?"), reqd: 1 }, (v) => run(button, name, action, { note: v.note }), __("Resolve"), __("Save"));
+			}
+			if (action === "add_earlier_meeting") {
+				const prefill = { ...(item.for_log_meeting || {}), meeting_type: "New" };
+				return vertex_outreach.log_meeting(prefill, () => {
+					$(document).trigger("vx:checks-changed", [name]);
+					reload && reload();
+				});
+			}
+			if (action === "fix_contact") {
+				const cur = item.current || {};
+				return frappe.prompt(
+					{ fieldname: "value", fieldtype: "Data", label: __("The right email or WhatsApp number (with country code)"), default: cur.whatsapp || cur.email || "", description: item.evidence ? __("Recorded: {0}", [item.evidence]) : "", reqd: 1 },
+					(v) => run(button, name, action, { value: v.value }),
+					item.question,
+					__("Save")
+				);
+			}
+			if (action === "set_date") {
+				return frappe.prompt({ fieldname: "value", fieldtype: "Date", label: __("Date of the meeting"), default: item.suggested_date || "", reqd: 1 }, (v) => run(button, name, action, { value: v.value }), item.question, __("Save"));
+			}
+			if (action === "merge") {
+				const names = (item.pair || []).map((p) => p.organization || p.vertex_id).join(" + ");
+				return frappe.confirm(__("Merge {0} into one company? Their meetings and wins then count once, for {1}. You can undo this for 10 minutes.", [esc(names), esc(item.company)]), () => run(button, name, action, { value: button.dataset.value }));
 			}
 			if (action === "add_contact") {
 				return frappe.prompt({ fieldname: "value", fieldtype: "Data", label: __("Email or WhatsApp number (with country code)"), reqd: 1 }, (v) => run(button, name, action, { value: v.value }), item.question, __("Save"));

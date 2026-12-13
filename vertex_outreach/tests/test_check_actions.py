@@ -48,8 +48,10 @@ class TestQuestions(ChecksTestCase):
 		self.assertEqual(items[sla]["question"], "Has Afrique Conseil signed the SLA?")
 		self.assertEqual([b["action"] for b in items[sla]["buttons"]], ["signed", "sent", "not_sent", "not_a_problem"])
 		self.assertEqual([b["action"] for b in items[follow]["buttons"]], ["follow_up_sent", "book_meeting", "not_needed"])
-		self.assertEqual([b["action"] for b in items[data]["buttons"]], ["use_fix", "keep", "edit", "not_a_problem"])
-		self.assertEqual([b["action"] for b in items[odd]["buttons"]], ["resolve", "keep", "edit", "not_a_problem"])
+		self.assertEqual([b["action"] for b in items[data]["buttons"]], ["use_fix", "keep", "edit", "resolve", "not_a_problem"])
+		# "Resolve with a note" only under More (live, 13 Dec)
+		self.assertEqual([b["action"] for b in items[odd]["buttons"] if not b["more"]], ["keep", "edit"])
+		self.assertEqual([b["action"] for b in items[odd]["buttons"] if b["more"]], ["resolve", "not_a_problem"])
 
 	def test_suggested_fixes_we_can_read(self):
 		self.assertEqual(X.parse_fix("Set country to Kenya."), ("country", "Kenya"))

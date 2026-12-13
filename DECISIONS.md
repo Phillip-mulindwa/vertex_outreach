@@ -163,3 +163,18 @@ Choices made where the brief left room. One line each: decision — why.
 - A Custom Role for a page replaces the page's own roles in Frappe. Every migrate puts the page's own roles back
   into any Custom Role on our pages and inventory's (central/page_access.py); it only adds.
 - get_vertex_home never sends anyone to a page Frappe won't open for them: it falls back to the next page they can.
+
+## Fix buttons per category (live, 13 Dec)
+- The category says what fixes an item (central/actions.fix_kind). Meeting sequence: Change to New / Add the
+  earlier meeting / It's right. Contact details: Fix contact. Duplicates: side by side, Same company — merge /
+  Different companies (split again when already joined). Ownership: Keep it / Give to <team> / Take it
+  (Operations). No follow-up after meeting: the follow-up buttons. Portal inconsistent: Portal is active / No
+  portal yet. Wrong date: a date picker. Policy: the rule and Done. "Resolve with a note" and "Not a problem" sit
+  under More.
+- A fix finds its record from the item's words (MTG-/ML-/LEAD-/CMP- ids, or the date it names), changes it
+  through the answer's Undo record, and writes a Company Event.
+- "Incomplete or conflicting contact details" is the team's data, not an ownership question (it matched on
+  "conflict"): the owning team now sees and fixes it. "Duplicated outreach" (two teams met one company) stays an
+  ownership question for Operations.
+- Merging, splitting, and taking a counted portal back are Operations only; a portal with a recorded win must be
+  cancelled on the Wins page first.

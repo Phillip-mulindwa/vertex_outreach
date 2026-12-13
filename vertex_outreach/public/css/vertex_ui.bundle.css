@@ -3106,6 +3106,42 @@ body[data-route^="vertex-teams"] #navbar-breadcrumbs {
 .vertex-ui .vx-chk-tick {
 	margin-top: 4px;
 }
+.vertex-ui .vx-chk-more {
+	position: relative;
+}
+.vertex-ui .vx-chk-more > summary {
+	cursor: pointer;
+	list-style: none;
+	padding: 4px 8px;
+	color: var(--vx-muted);
+	font-size: 12px;
+}
+.vertex-ui .vx-chk-more[open] {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+.vertex-ui .vx-chk-pair {
+	width: 100%;
+	table-layout: fixed;
+	margin: 6px 0;
+	font-size: 12px;
+	border-collapse: collapse;
+}
+.vertex-ui .vx-chk-pair th,
+.vertex-ui .vx-chk-pair td {
+	padding: 3px 6px;
+	border-bottom: 1px solid var(--vx-line);
+	text-align: left;
+	overflow-wrap: anywhere;
+	vertical-align: top;
+}
+.vertex-ui .vx-chk-pair tbody th {
+	width: 76px;
+	color: var(--vx-muted);
+	font-weight: 500;
+}
 .vertex-ui .vx-chk-list > li.vx-chk-done {
 	background: var(--vx-mint-2);
 	color: var(--vx-on-mint);

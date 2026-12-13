@@ -57,6 +57,10 @@ A = frappe._dict(
 	USE_FIX="use_fix", KEEP="keep", EDIT="edit", RESOLVE="resolve",
 	KEEP_OWNER="keep_owner", MOVE="move", TO_OPERATIONS="to_operations",
 	NOT_COMPANY="not_company", REAL_PARTNER="real_partner",
+	# real fixes per category (live, 13 Dec): each changes the record the item is about
+	TO_NEW="to_new_meeting", ADD_EARLIER="add_earlier_meeting", ITS_RIGHT="its_right", FIX_CONTACT="fix_contact",
+	MERGE="merge", DIFFERENT="different_companies", PORTAL_NONE="no_portal_yet", SET_DATE="set_date",
+	DONE="done",
 )
 LABELS = {
 	A.SIGNED: "Signed", A.SENT: "Sent, not signed yet", A.NOT_SENT: "Not sent", A.NOT_A_PROBLEM: "Not a problem",
@@ -65,11 +69,16 @@ LABELS = {
 	A.USE_FIX: "Use suggested fix", A.KEEP: "Keep what's there", A.EDIT: "Edit", A.RESOLVE: "Resolve",
 	A.KEEP_OWNER: "Keep with {0}", A.MOVE: "Move to {0}", A.TO_OPERATIONS: "Give to Operations",
 	A.NOT_COMPANY: "Not a company, hide it", A.REAL_PARTNER: "It is a real partner",
+	A.TO_NEW: "Change to New meeting", A.ADD_EARLIER: "Add the earlier meeting", A.ITS_RIGHT: "It's right",
+	A.FIX_CONTACT: "Fix contact", A.MERGE: "Same company — merge", A.DIFFERENT: "Different companies",
+	A.PORTAL_NONE: "No portal yet", A.SET_DATE: "Set the date", A.DONE: "Done",
 }
+# shown under "More", never as a main button
+MORE = (A.RESOLVE, A.NOT_A_PROBLEM)
 # answers that need a note
 NOTE_NEEDED = (A.RESOLVE,)
 # answers done in the browser only (the item stays open until the work is recorded)
-CLIENT_ONLY = (A.BOOK, A.EDIT)
+CLIENT_ONLY = (A.BOOK, A.EDIT, A.ADD_EARLIER)
 
 OWNERSHIP_WORDS = ("ownership", "owner team", "duplicate", "alias", "conflicting", "conflict", "matched by phone only",
 	"duplicated outreach")
@@ -101,6 +110,8 @@ def item_type(c) -> str:
 	category = (c.get("category") or "").strip().lower()
 	if category == JUNK_CATEGORY.lower():
 		return JUNK
+	if "contact details" in category:  # "conflicting contact details" is the team's data, not ownership
+		return DATA
 	if c.get("kind") == "Ownership" or any(w in category for w in OWNERSHIP_WORDS):
 		return OWNERSHIP
 	if c.get("kind") == "SLA unclear":
@@ -108,6 +119,88 @@ def item_type(c) -> str:
 	if c.get("kind") == "Follow-up":
 		return FOLLOW_UP
 	return DATA
+
+
+# What fixes an item: by its category (the live register's words)
+FIX_SEQUENCE, FIX_CONTACT_KIND, FIX_DUPLICATE, FIX_AFTER_MEETING, FIX_PORTAL, FIX_DATE, FIX_POLICY = (
+	"sequence", "contact", "duplicate", "after_meeting", "portal", "date", "policy")
+FIX_WORDS = (
+	(FIX_SEQUENCE, ("meeting sequence",)),
+	(FIX_CONTACT_KIND, ("contact details",)),
+	(FIX_DUPLICATE, ("duplicate", "alias", "similar name", "matched by phone only", "merged on name")),
+	(FIX_AFTER_MEETING, ("no follow-up after meeting",)),
+	(FIX_PORTAL, ("portal status inconsistent",)),
+	(FIX_DATE, ("wrong or uncertain date",)),
+	(FIX_POLICY, ("policy",)),
+)
+ID_RE = re.compile(r"\b(?:LEAD|CMP|MTG|ML)-\d+\b")
+DATE_RE = re.compile(r"\b(20\d\d-\d\d-\d\d)\b")
+
+
+def fix_kind(c) -> str | None:
+	category = (c.get("category") or "").strip().lower()
+	if "duplicated outreach" in category:  # two teams met one company: who owns it, not a duplicate
+		return None
+	for kind, words in FIX_WORDS:
+		if any(w in category for w in words):
+			return kind
+	return None
+
+
+def ids_in(c) -> list[str]:
+	return list(dict.fromkeys(ID_RE.findall(" ".join(str(c.get(k) or "") for k in ("problem", "evidence")))))
+
+
+def meeting_of(c, main: str | None) -> str | None:
+	"""The meeting an item is about: named on it (MTG- id or ML- name), else the company's meeting on the
+	date the item names, else its latest."""
+	for x in ids_in(c):
+		name = x if x.startswith("ML-") else frappe.db.get_value("Meeting Log", {"vertex_id": x}, "name") if \
+			x.startswith("MTG-") else None
+		if name and frappe.db.exists("Meeting Log", name):
+			return name
+	if not main:
+		return None
+	leads = company_groups.members(main) or [main]
+	day = DATE_RE.findall(_text(c))
+	if day:
+		hit = frappe.db.get_value("Meeting Log", {"lead": ["in", leads], "meeting_date": day[0]}, "name")
+		if hit:
+			return hit
+	hit = frappe.get_all("Meeting Log", filters={"lead": ["in", leads]}, order_by="meeting_date desc", limit=1,
+		pluck="name")
+	return hit[0] if hit else None
+
+
+def other_company(c, main: str | None) -> str | None:
+	"""For a duplicate: the other record (LEAD- name or CMP- id on the item), never this company."""
+	mine = set(company_groups.members(main) or [main]) if main else set()
+	for x in ids_in(c):
+		name = x if x.startswith("LEAD-") else frappe.db.get_value(CONTACT, {"vertex_id": x}, "name") if \
+			x.startswith("CMP-") else None
+		if name and name not in mine and frappe.db.exists(CONTACT, name):
+			return name
+	return None
+
+
+def joined_other(main: str | None) -> str | None:
+	"""For a duplicate already joined (merged on name and country): the record that would be split off."""
+	group = company_groups.members(main) if main else []
+	return next((n for n in group if n != main), None) if len(group or []) > 1 else None
+
+
+def side_by_side(main: str | None, other: str | None) -> list[dict]:
+	fields = ["name", "vertex_id", "organization", "email", "whatsapp", "country", "owner_team", "owner_type",
+		"company_status"]
+	labels = _labels()
+	out = []
+	for name in (main, other):
+		row = frappe.db.get_value(CONTACT, name, fields, as_dict=True) if name else None
+		if row:
+			team = row.owner_team
+			row["owner_label"] = labels.get(team, team) if team else _(row.owner_type or "")
+			out.append(row)
+	return out if len(out) == 2 else []
 
 
 def flavour(c, f) -> str | None:
@@ -217,6 +310,21 @@ def question(kind: str, c, f, flav=None) -> str:
 		if since:
 			return _("Has {0} been followed up since {1}?").format(name, _uk(since))
 		return _("Has {0} been followed up?").format(name)
+	fk = fix_kind(c)
+	if fk == FIX_SEQUENCE:
+		return _("Was there an earlier meeting with {0}?").format(name)
+	if fk == FIX_CONTACT_KIND:
+		return _("Which contact details are right for {0}?").format(name)
+	if fk == FIX_DUPLICATE:
+		return _("Are these the same company as {0}?").format(name)
+	if fk == FIX_AFTER_MEETING:
+		return _("Has {0} been followed up since the meeting?").format(name)
+	if fk == FIX_PORTAL:
+		return _("Does {0} have portal access?").format(name)
+	if fk == FIX_DATE:
+		return _("When was the meeting with {0}?").format(name)
+	if fk == FIX_POLICY:
+		return _("{0}: noted?").format((c.get("problem") or "").strip().rstrip(".?") or name)
 	if kind == OWNERSHIP:
 		return _("Who should own {0}?").format(name)
 	if kind == JUNK:
@@ -239,7 +347,9 @@ def field_label(field: str) -> str:
 
 def buttons(kind: str, c, f, labels: dict, manager: bool, flav=None) -> list[dict]:
 	"""[{action, label, value?}] in the order shown."""
-	b = lambda action, label=None, value=None: {"action": action, "label": _(label or LABELS[action]), "value": value}  # noqa: E731
+	def b(action, label=None, value=None):
+		return {"action": action, "label": _(label or LABELS[action]), "value": value, "more": action in MORE}
+
 	# only what still makes sense (E5): a signed company is never asked to send its SLA
 	if kind == SLA_UNCLEAR:
 		if f.get("signed"):
@@ -250,27 +360,53 @@ def buttons(kind: str, c, f, labels: dict, manager: bool, flav=None) -> list[dic
 			SEND_SLA: [] if f.get("signed") else [b(A.SENT, "SLA sent")],
 			CONTACT_MISSING: [b(A.ADD_CONTACT)]}.get(flav, [])
 		return [*first, b(A.FOLLOW_UP_SENT), b(A.BOOK), b(A.NOT_NEEDED)]
+	more = [b(A.RESOLVE, "Resolve with a note"), b(A.NOT_A_PROBLEM)]
+	fk = fix_kind(c)
+	if fk == FIX_DUPLICATE:
+		if not manager:
+			return []
+		other = other_company(c, f.get("name"))
+		if other:
+			return [b(A.MERGE, value=other), b(A.DIFFERENT), *more]
+		joined = joined_other(f.get("name"))
+		if joined:  # already one company: keep it so, or split them again
+			return [b(A.ITS_RIGHT, "Same company"), b(A.DIFFERENT, "Different companies — split", joined), *more]
+		return [b(A.ITS_RIGHT, "Same company"), b(A.DIFFERENT), *more]
 	if kind == OWNERSHIP:
+		# Operations decides who owns a company across teams
 		if not manager:
 			return []
 		out = []
 		current = f.get("owner_team") if f.get("owner_type") == "Team" else None
 		current_label = labels.get(current, current) if current else _("Operations") if f.get("owner_type") == "Operations" else None
 		if current_label:
-			out.append(b(A.KEEP_OWNER, _(LABELS[A.KEEP_OWNER]).format(current_label)))
+			out.append(b(A.KEEP_OWNER, _("Keep it ({0})").format(current_label)))
 		for team in candidate_teams(c, f):
 			if team != current:
-				out.append(b(A.MOVE, _(LABELS[A.MOVE]).format(labels.get(team, team)), team))
+				out.append(b(A.MOVE, _("Give to {0}").format(labels.get(team, team)), team))
 		if f.get("owner_type") != "Operations":
-			out.append(b(A.TO_OPERATIONS))
-		out.append(b(A.NOT_A_PROBLEM))
-		return out
+			out.append(b(A.TO_OPERATIONS, "Take it (Operations)"))
+		return [*out, *more]
+	if fk == FIX_SEQUENCE:
+		return [b(A.TO_NEW), b(A.ADD_EARLIER), b(A.ITS_RIGHT), *more]
+	if fk == FIX_CONTACT_KIND:
+		return [b(A.FIX_CONTACT), b(A.ITS_RIGHT), *more]
+	if fk == FIX_AFTER_MEETING:
+		return [b(A.FOLLOW_UP_SENT), b(A.BOOK), b(A.NOT_NEEDED), *more]
+	if fk == FIX_PORTAL:
+		# taking a counted portal back is a correction: Operations only
+		none = [b(A.PORTAL_NONE)] if manager or not f.get("portal") else []
+		return [*([] if f.get("portal") else [b(A.PORTAL_GIVEN, "Portal is active")]), *none, *more]
+	if fk == FIX_DATE:
+		return [b(A.SET_DATE), b(A.ITS_RIGHT, "The date is right"), *more]
+	if fk == FIX_POLICY:
+		return [b(A.DONE), *more]
 	if kind == JUNK:
 		return [b(A.NOT_COMPANY), b(A.REAL_PARTNER)]
 	fix = parse_fix(c.get("recommended_resolution"))
 	if fix:
-		return [b(A.USE_FIX, value=fix[1]), b(A.KEEP), b(A.EDIT), b(A.NOT_A_PROBLEM)]
-	return [b(A.RESOLVE), b(A.KEEP), b(A.EDIT), b(A.NOT_A_PROBLEM)]
+		return [b(A.USE_FIX, value=fix[1]), b(A.KEEP), b(A.EDIT), *more]
+	return [b(A.KEEP), b(A.EDIT), *more]
 
 
 def candidate_teams(c, f) -> list[str]:
@@ -371,6 +507,12 @@ def describe(rows: list, user: str | None = None) -> list[dict]:
 			"owner_label": labels.get(r.owner_team, r.owner_team or "") if r.owner_team else _(r.owner_type or ""),
 			"date": str(getdate(r.creation)) if r.get("creation") else "",
 			"missing": [x for x in ("email", "whatsapp") if not f.get(x)] if flav == CONTACT_MISSING else [],
+			"fix": fix_kind(r),
+			"pair": side_by_side(mains.get(r.name), other_company(r, mains.get(r.name))
+				or joined_other(mains.get(r.name))) if fix_kind(r) == FIX_DUPLICATE and manager else [],
+			"suggested_date": (DATE_RE.findall(_text(r)) or [""])[0] if fix_kind(r) == FIX_DATE else "",
+			"current": {"email": f.get("email") or "", "whatsapp": f.get("whatsapp") or ""}
+			if fix_kind(r) == FIX_CONTACT_KIND else {},
 			"for_log_meeting": {"email": f.get("email") or "", "number": f.get("whatsapp") or "",
 				"company": f.get("organization") or r.company or "", "country": f.get("country"), "meeting_type": "Second"},
 		})
@@ -587,12 +729,113 @@ def apply(ans: Answer, kind: str, action: str, note: str, value: str | None) -> 
 	if action in (A.KEEP_OWNER, A.MOVE, A.TO_OPERATIONS):
 		return ownership(ans, head, action, value, note)
 
+	if action in (A.TO_NEW, A.SET_DATE, A.FIX_CONTACT, A.MERGE, A.DIFFERENT, A.PORTAL_NONE):
+		return apply_fix(ans, head, action, value, note)
+	if action in (A.ITS_RIGHT, A.DONE):
+		return _(LABELS[action])
+
 	if action == A.NOT_COMPANY:
 		ans.set(CONTACT, main, {"not_a_company": 1})
 		return _("Not a company: hidden and left out of every count")
 	if action == A.REAL_PARTNER:
 		ans.set(CONTACT, main, {"not_a_company": 0})
 		return _("It is a real partner")
+	frappe.throw(_("Unknown answer."))
+
+
+def apply_fix(ans: Answer, head, action: str, value: str | None, note: str) -> str:
+	"""The real fixes (live, 13 Dec): each changes the record the item is about; Undo puts it back."""
+	from vertex_outreach.identifiers import normalize_email, normalize_phone
+
+	main, check = ans.main, ans.check
+	if action in (A.TO_NEW, A.SET_DATE):
+		meeting = meeting_of(check, main)
+		if not meeting:
+			frappe.throw(_("No meeting is recorded for this company. Log the meeting instead."))
+		m = frappe.db.get_value("Meeting Log", meeting, ["vertex_id", "meeting_type", "meeting_date"], as_dict=True)
+		label = m.vertex_id or meeting
+		if action == A.TO_NEW:
+			ans.set("Meeting Log", meeting, {"meeting_type": "New"})
+			what = _("Meeting {0} changed from {1} to New").format(label, _(m.meeting_type or "no type"))
+		else:
+			if not value:
+				frappe.throw(_("Pick the date of the meeting."))
+			day = getdate(value)
+			if day > _today():
+				frappe.throw(_("A meeting that was held can't be in the future."))
+			ans.set("Meeting Log", meeting, {"meeting_date": day})
+			what = _("Meeting {0} moved from {1} to {2}").format(label, _uk(m.meeting_date), _uk(day))
+		ans.event("Meeting corrected", what, note)
+		return what
+	if action == A.FIX_CONTACT:
+		text = (value or "").strip()
+		if "@" in text:
+			clean, field = normalize_email(text), "email"
+			if not clean:
+				frappe.throw(_("That email doesn't look right."))
+		else:
+			clean, field = normalize_phone(text, head.whatsapp_country or None).e164, "whatsapp"
+			if not clean:
+				frappe.throw(_("Type the WhatsApp number with its country code, like +256 772 123456."))
+		other = frappe.db.get_value(CONTACT, {field: clean, "name": ["!=", main]}, "name")
+		if other and company_groups.main_of(other) != main:
+			frappe.throw(_("Another company already has this {0}. If it is the same company, merge them.").format(
+				_("email") if field == "email" else _("number")))
+		before = head.get(field)
+		ans.set(CONTACT, main, {field: clean})
+		what = _("{0} set to {1}").format(_("Email") if field == "email" else _("WhatsApp number"), clean) + (
+			_(" (was {0})").format(before) if before and before != clean else "")
+		ans.event("Contact details corrected", what, note)
+		return what
+	if action == A.MERGE:
+		if not is_manager():
+			raise frappe.PermissionError(_("Only Operations can merge companies."))
+		if not value or not frappe.db.exists(CONTACT, value):
+			frappe.throw(_("The other record isn't in the system any more."))
+		target, moving = company_groups.planned_group(main, [value])
+		if not moving:
+			return _("Already the same company")
+		for name in moving:
+			ans.set(CONTACT, name, {"company_group": target, "lifecycle_stage": "Merged"})
+		names = frappe.get_all(CONTACT, filters={"name": ["in", moving]},
+			fields=["name", "organization", "vertex_id"])
+		what = _("Merged into this company: {0}").format(
+			", ".join(f"{n.organization or n.name} ({n.vertex_id or n.name})" for n in names))
+		ans.event("Merged", what, note)
+		from vertex_outreach.central.health import clear_duplicates
+
+		clear_duplicates()
+		return what
+	if action == A.DIFFERENT and value and value != main and value in (company_groups.members(main) or []):
+		if not is_manager():
+			raise frappe.PermissionError(_("Only Operations can split companies."))
+		ans.set(CONTACT, value, {"company_group": None, "lifecycle_stage": None})
+		from vertex_outreach.central.recompute import recompute_company
+
+		recompute_company(value)
+		what = _("Split: {0} is a company on its own again").format(
+			frappe.db.get_value(CONTACT, value, "organization") or value)
+		ans.event("Unmerged", what, note)
+		return what
+	if action == A.DIFFERENT:
+		other = other_company(check, main)
+		what = _("Not the same company as {0}").format(
+			frappe.db.get_value(CONTACT, other, "organization") or other) if other else _("Different companies")
+		ans.event("Not the same company", what, note)
+		return what
+	if action == A.PORTAL_NONE:
+		f = facts([main]).get(main) or {}
+		if f.get("portal") and not is_manager():
+			raise frappe.PermissionError(_("Only Operations can take a portal back. Ask them on the Ops Dashboard."))
+		from vertex_outreach.operations import wins
+		from vertex_outreach.operations.distribute import credited_win
+
+		if credited_win(main, wins.PORTAL_GIVEN):
+			frappe.throw(_("A portal win is recorded for this company. Cancel it on the Wins page first."))
+		ans.set(CONTACT, main, {"portal_status": "Not invited"})
+		what = _("No portal yet (was {0})").format(_(head.portal_status or "blank"))
+		ans.event("Portal corrected", what, note)
+		return what
 	frappe.throw(_("Unknown answer."))
 
 
@@ -789,6 +1032,14 @@ def close_by_evidence(lead: str | None, evidence: str, day=None, what: str = "",
 	for r in rows:
 		if r.name in (keep, frappe.flags.vo_resolving):
 			continue
+		if evidence == "meeting" and fix_kind(r) == FIX_SEQUENCE and _earlier_meeting(r, main):
+			doc = frappe.get_doc(CHECK, r.name)
+			why = _("Closed automatically: the earlier meeting is now recorded")
+			_close(doc, CHECK_RESOLVED, "Closed automatically", why, "", None)
+			log_event(main, "Needs checking closed automatically",
+				f"{doc.vertex_id or doc.name}: {doc.problem or ''}"[:500], why)
+			closed.append(doc.name)
+			continue
 		kind = item_type(r)
 		flavours = wanted.get(kind)
 		if not flavours:
@@ -808,6 +1059,16 @@ def close_by_evidence(lead: str | None, evidence: str, day=None, what: str = "",
 			why)
 		closed.append(doc.name)
 	return closed
+
+
+def _earlier_meeting(r, main: str) -> bool:
+	"""A "Second meeting with no earlier one" item is answered once a held meeting before it is recorded."""
+	meeting = meeting_of(r, main)
+	if not meeting:
+		return False
+	day = frappe.db.get_value("Meeting Log", meeting, "meeting_date")
+	return bool(day and frappe.db.exists("Meeting Log", {"lead": ["in", company_groups.members(main) or [main]],
+		"name": ["!=", meeting], "status": "Done", "meeting_date": ["<=", day], "removed_from_source": 0}))
 
 
 def close_answered(main: str, answered: str):
