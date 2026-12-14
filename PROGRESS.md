@@ -13,16 +13,14 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   patch reload_doc'd it, and the DDL committed the fixture users. Never edit doctype JSON during a run.
 
 ## Blocked on the user
-- The live backup is not on the VM yet (~/vertex_data/backups does not exist). The user's file is
-  20261210_231520-vertex-outreach_l_frappe_cloud-stream-database.sql.gz on their own machine. Until it
-  arrives, vertex.localhost is not restored and the livecopy dry runs and click-through wait.
+- Nothing: the live backup arrived on 11 Dec and vertex.localhost was restored from it.
 
 ## A. Foundations
 - [x] Docs: CLAUDE.md (sections 2–4), PROGRESS.md, DECISIONS.md
 - [x] A1 Test-site guard (c999075). Fresh-install cause found: it is inventory's required_apps (see "For the
   inventory session"); outreach alone installs fine. Inventory installed on tests.localhost through a console
-  that bypasses the GitHub lookup. [ ] Restore vertex.localhost from the live backup: waits for the backup
-  (see Blocked).
+  that bypasses the GitHub lookup. [x] vertex.localhost restored from the live backup of 10 Dec
+  (~/vertex_data/backups/live-db.sql.gz; 8,763 companies, 1,668 meetings; scheduler paused, emails muted).
 - [x] A2 lifecycle.py (P2), central/recompute.py (P3), central/numbers.py (check numbers: bench
   vertex-check-numbers, Ops Dashboard button + attention line, nightly), Auto re-check switch, patch
   v1_15.fill_lifecycle, dashboard counts made one with the portfolio / My Work, search shows the one stage.
@@ -171,7 +169,15 @@ Branch ops-fixes. Resume from the first unchecked item. One commit per item. Cho
   which goes with the next inventory deploy)
 
 ## Testing (section 6)
-- [ ] Seeded dataset fixture  - [ ] role tests  - [ ] livecopy click-through and dry runs
+- [x] Seeded dataset fixture (tests/seed.py): Team 1 companies New -> SLA signed and Declined, Team 2's, Operations',
+  one Needs Checking item per kind, all recorded through the pages' own calls
+- [x] Role tests (tests/test_roles.py): as team lead, daily reporter, other team, Operations and VA Manager, every
+  button the server offers (panel actions, next steps, To do cards, answers + undo) is pressed and must save;
+  what isn't offered must be refused in plain words. Found and fixed: Portal given was offered before the SLA
+  was signed and could only answer "needs its SLA first" (live copy: ~1,170 companies showed that dead button)
+- [x] Livecopy server-side click-through (12 Dec, and 14 Dec as each real team lead: To do, questions and panels
+  load, read only) and dry runs (Preview re-check, recompute dry run, identity list). A browser click-through at
+  360-1600 px still needs a person (no browser on the VM).
 
 ## Past reports (addendum, 12 Dec)
 - [x] My Work: "‹ Yesterday" and a Pick a day calendar next to the report line, and a Past reports list (last two
