@@ -93,7 +93,8 @@ def actions_for(head, user: str | None = None) -> list[str]:
 		return []
 	roles = set(frappe.get_roles(user or frappe.session.user))
 	admin = (user or frappe.session.user) == "Administrator"
-	# only what makes sense now (E5): nothing to send or sign once signed, no portal twice
+	# only what makes sense now (E5): nothing to send or sign once signed, no portal twice, and no portal before
+	# the SLA is signed (the win would be refused with "needs its SLA first": a button that can't work)
 	signed = head.get("sla_status") == SIGNED_SLA or head.get("company_status") in C.metrics.SIGNED_STATUSES
 	portal = head.get("portal_status") == PORTAL_ACTIVATED
 	out = []
@@ -102,7 +103,7 @@ def actions_for(head, user: str | None = None) -> list[str]:
 	if not signed:
 		out.append(SLA_SENT)
 	if admin or roles & set(wins.WIN_ROLES):
-		out += [a for a, done in ((SLA_SIGNED, signed), (PORTAL_GIVEN, portal)) if not done]
+		out += [a for a, show in ((SLA_SIGNED, not signed), (PORTAL_GIVEN, signed and not portal)) if show]
 	out.append(NOTE)
 	return out
 
@@ -295,6 +296,8 @@ def company_action(lead: str, action: str, note: str | None = None, win_date: st
 	main = company_groups.main_of(lead) or lead
 	if action not in actions_for(_head(main)):
 		# the owner asking for something already done: say so (E5), never move it back
+		if owns(_head(main)) and action == PORTAL_GIVEN and _head(main).get("portal_status") != PORTAL_ACTIVATED:
+			frappe.throw(_("Mark the SLA signed first; portal access comes after it."), title=_("SLA first"))
 		if owns(_head(main)) and action in (SLA_SENT, SLA_SIGNED, PORTAL_GIVEN):
 			frappe.throw(_("Already done: this company's SLA is signed.") if action != PORTAL_GIVEN
 				else _("Already done: this company is on the portal."), title=_("Already done"))

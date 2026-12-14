@@ -42,7 +42,8 @@ class TestWhoSeesWhat(PanelTestCase):
 		self.assertEqual(d["company"], "Afrique Conseil")
 		self.assertEqual(d["owner_team"], "Team 1")
 		self.assertIn("contact@cabinet-africo-vo.example", d["contacts"]["emails"])
-		self.assertEqual(d["can"]["actions"], list(P.ACTIONS))
+		# no Portal given before the SLA is signed (it would be refused)
+		self.assertEqual(d["can"]["actions"], [a for a in P.ACTIONS if a != P.PORTAL_GIVEN])
 		self.assertTrue(d["can"]["full_page"])
 		self.assertTrue(d["timeline"])
 		for key in ("company_status", "sla_status", "portal_status", "sla_ref", "mcl_no", "also_met_by", "vertex_id",
@@ -100,9 +101,10 @@ class TestQuickActions(PanelTestCase):
 		self.assertEqual(frappe.db.get_value("Outreach Contact", self.africo, "portal_status"), "Account activated")
 		self.assertIn("Portal given marked", self.events())
 
-	def test_portal_without_an_sla_is_refused_and_changes_nothing(self):
-		result = self.act(self.tess, P.PORTAL_GIVEN, win_date="2026-11-27")
-		self.assertFalse(result["ok"])
+	def test_portal_without_an_sla_is_not_offered_refused_and_changes_nothing(self):
+		self.assertNotIn(P.PORTAL_GIVEN, self.panel(self.africo, self.tess)["can"]["actions"])
+		with self.assertRaisesRegex(frappe.ValidationError, "Mark the SLA signed first"):
+			self.act(self.tess, P.PORTAL_GIVEN, win_date="2026-11-27")
 		self.assertNotEqual(frappe.db.get_value("Outreach Contact", self.africo, "portal_status"), "Account activated")
 		self.assertNotIn("Portal given marked", self.events())
 
